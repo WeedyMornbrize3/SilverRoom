@@ -7,7 +7,7 @@
 //
 // 注意：frontend/bindings/ 是 wails3 generate bindings 生成的（已被 .gitignore 忽略），
 // 新克隆仓库后必须先跑一次生成命令，否则下面的 import 会解析失败。
-import { MetaApiService } from '../../bindings/WeedyBox/internal/service/getMeta'
+import { MetaApiService } from '../../bindings/SilverRoom/internal/service/getMeta'
 
 /** 后端返回的作品数据（DLsiteWork 的 json 形态）。字段与后端 json tag 一一对应。 */
 export interface WorkMeta {

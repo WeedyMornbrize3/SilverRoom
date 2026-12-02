@@ -15,8 +15,8 @@ import (
 	"strings"
 	"testing"
 
-	"WeedyBox/internal/database"
-	"WeedyBox/internal/model"
+	"SilverRoom/internal/database"
+	"SilverRoom/internal/model"
 )
 
 // steamFixture 是按 appdetails 真实结构裁出来的样本（schinese）。

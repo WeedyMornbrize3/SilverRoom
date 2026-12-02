@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"WeedyBox/internal/database"
-	"WeedyBox/internal/model"
+	"SilverRoom/internal/database"
+	"SilverRoom/internal/model"
 	"github.com/wailsapp/wails/v3/pkg/services/sqlite"
 )
 

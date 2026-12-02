@@ -8,27 +8,27 @@
         AllowPromptForPassword="false">
     </Settings>
     <Installer
-        Path="weedybox.exe"
+        Path="SilverRoom.exe"
         Arguments=""
-        InstallLocation="C:\Program Files\My Company\My Product">
+        InstallLocation="C:\Program Files\SilverRoom">
     </Installer>
     <PackageInformation
-        PackageName="My Product"
-        PackageDisplayName="My Product"
-        PublisherName="CN=My Company"
-        PublisherDisplayName="My Company"
+        PackageName="SilverRoom"
+        PackageDisplayName="SilverRoom"
+        PublisherName="CN=SilverRoom"
+        PublisherDisplayName="SilverRoom"
         Version="0.1.0.0"
-        PackageDescription="A WeedyBox application">
+        PackageDescription="SilverRoom 桌面客户端">
         <Capabilities>
             <Capability Name="runFullTrust" />
             
         </Capabilities>
         <Applications>
             <Application
-                Id="com.example.weedybox"
-                Description="A WeedyBox application"
-                DisplayName="My Product"
-                ExecutableName="weedybox.exe"
+                Id="com.silverroom.app"
+                Description="SilverRoom 桌面客户端"
+                DisplayName="SilverRoom"
+                ExecutableName="SilverRoom.exe"
                 EntryPoint="Windows.FullTrustApplication">
                 
             </Application>
@@ -41,13 +41,13 @@
         </Dependencies>
         <Properties>
             <Framework>false</Framework>
-            <DisplayName>My Product</DisplayName>
-            <PublisherDisplayName>My Company</PublisherDisplayName>
-            <Description>A WeedyBox application</Description>
+            <DisplayName>SilverRoom</DisplayName>
+            <PublisherDisplayName>SilverRoom</PublisherDisplayName>
+            <Description>SilverRoom 桌面客户端</Description>
             <Logo>Assets\AppIcon.png</Logo>
         </Properties>
     </PackageInformation>
-    <SaveLocation PackagePath="weedybox.msix" />
+    <SaveLocation PackagePath="SilverRoom.msix" />
     <PackageIntegrity>
         <CertificatePath></CertificatePath>
     </PackageIntegrity>

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"WeedyBox/internal/model"
+	"SilverRoom/internal/model"
 )
 
 func TestPlayStats_InitialQuitIsAddTime(t *testing.T) {

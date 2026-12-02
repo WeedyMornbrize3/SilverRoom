@@ -7,7 +7,7 @@
 //                  一旦非空，优先于图标类名渲染，用来替换成自定义 svg/png。
 //   · LOGO_ICON —— UnoCSS 图标类名（构建期内联的 lucide svg）。LOGO_SRC 为空时用它，
 //                  也就是现在侧边栏上显示的那个「包裹」图形。
-export const APP_NAME = 'WeedyBox'
+export const APP_NAME = 'SilverRoom'
 
 /** 自定义 logo 图（留空 = 用 LOGO_ICON 的图标图形） */
 export const LOGO_SRC = ''

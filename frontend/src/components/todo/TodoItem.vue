@@ -92,7 +92,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { NButton, NCheckbox, NPopconfirm } from 'naive-ui'
-import type { Todo } from '../../../bindings/WeedyBox/internal/model'
+import type { Todo } from '../../../bindings/SilverRoom/internal/model'
 
 const props = defineProps<{
   todo: Todo

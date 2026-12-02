@@ -3,7 +3,7 @@
 import { defineStore } from 'pinia'
 import { ref, reactive, computed } from 'vue'
 import { todoApi } from '../services/todoService'
-import type { Todo } from '../../bindings/WeedyBox/internal/model'
+import type { Todo } from '../../bindings/SilverRoom/internal/model'
 
 // ===== 筛选类型 =====
 // 「完成状态」筛选已随完成功能一起移除（用户 2026-11-23 要求删掉完成相关功能）。

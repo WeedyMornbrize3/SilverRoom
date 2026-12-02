@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"WeedyBox/internal/database"
-	"WeedyBox/internal/model"
+	"SilverRoom/internal/database"
+	"SilverRoom/internal/model"
 )
 
 // newTestDB 定义在 library_remove_test.go（真实临时库文件），这里直接复用。

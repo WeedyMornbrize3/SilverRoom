@@ -17,7 +17,7 @@
 package database
 
 import (
-	"WeedyBox/internal/model"
+	"SilverRoom/internal/model"
 	"context"
 	"fmt"
 	"strings"

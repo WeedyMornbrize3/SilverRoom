@@ -1,4 +1,4 @@
-# WeedyBox — 跨工作区项目上下文（精简/机器可读）
+# SilverRoom — 跨工作区项目上下文（精简/机器可读）
 
 > 用途：给**另一个工作区 / 另一个 agent 会话**快速加载本项目现状，避免重新通读源码。
 > 本文件是「现状 + 决策 + 坑」的单一入口；`doc/*.md` 是逐函数行号速查（部分已过期，见 §9）。
@@ -137,8 +137,8 @@ Wails v3 (Go) + Vue 3 + Pinia + UnoCSS 的无边框 Windows 桌面应用。功�
 
 | 层 | 技术 | 版本（实测） |
 | --- | --- | --- |
-| 桌面框架 | Wails v3 | `go.mod` 声明 `v3.0.0-beta.10`；**本机 CLI 实为 `v3.0.0-beta.20`** |
-| 后端 | Go | 1.25.0（go.mod）/ 本机 toolchain 1.26.2 windows/amd64 |
+| 桌面框架 | Wails v3 | `go.mod` 声明 **`v3.1.0`**；本机 CLI 同为 **`v3.1.0`**（2026-12-02 升级） |
+| 后端 | Go | 1.26.0（go.mod，v3.1.0 强制要求）/ 本机 toolchain 1.26.2 windows/amd64 |
 | 数据库 | SQLite | 经 **Wails 内置 `pkg/services/sqlite`**（内部用 modernc.org/sqlite，纯 Go，无 CGO）；`modernc.org/sqlite v1.44.3` 在 go.mod 里是 **indirect** |
 | 前端 | Vue / Pinia / vue-router | 3.5.41 / 2.3.1 / 4.6.4 |
 | 构建 | Vite / vue-tsc | vite **`~8.2.2`（必须锁死，见 §7.1）** / typescript `~5.4.0` |
@@ -150,12 +150,12 @@ Wails v3 (Go) + Vue 3 + Pinia + UnoCSS 的无边框 Windows 桌面应用。功�
 
 ### 1.2 仓库与工作区状态
 
-- 远程：`origin = https://github.com/WeedyMornbrize3/WeedyBox.git`，分支 `main`。
+- 远程：`origin = https://github.com/WeedyMornbrize3/WeedyBox.git`，分支 `main`（2026-12-02 本地已全面改名 SilverRoom，GitHub 仓库是否改名由用户决定；改名后需 `git remote set-url origin <新地址>`）。
 - 最新提交：`b621c2c 托盘点击改为「只唤回不隐藏」；移除关闭行为里的最小化选项`。
 - **工作区有大量未提交改动**（2026-11-23：TODO 完成功能删除、游戏库批量操作 UI、`/works` Steam 式排版、DLsite 预览图解析、Steam hero 背景图、Steam 启动方式等），接手前先 `git status` 看实际状态，不要按旧提交理解代码。
 - **`frontend/bindings/` 与 `go.sum` 都被 `.gitignore` 忽略且不在版本控制内**（`.gitignore:18` 是 `go.sum`）。
   → 换机器 / 重新 clone 后**必须先**：`wails3 generate bindings -clean=true -ts -i`，否则前端找不到 `HideWindow` 等新方法。
-  该命令恒输出 1 条无害警告：`package WeedyBox/internal/database: function types are not supported by encoding/json`。
+  该命令恒输出 1 条无害警告：`package SilverRoom/internal/database: function types are not supported by encoding/json`。
   实测输出（2026-11-23，本次改动后）：`Processed: 282 Packages, 8 Services, 68 Methods, 0 Enums, 24 Models, 1 Event`（新增 `LibraryService.SteamHeroImage`）。
 - 本机环境坑：未装 Docker；`gh` CLI 已装但**未登录**；`task` CLI **未安装**（用 `wails3 task <name>` 替代）；系统代理 `127.0.0.1:7890` 会偶发拦截 TLS（`SELF_SIGNED_CERT_IN_CHAIN`），重试即可。
 - 本机 `devicePixelRatio = 1.25`：**源码里的 `1px`/`2px` 是正确写法**，DevTools 显示 `0.8px`/`1.6px` 只是缩放后的计算值。
@@ -268,7 +268,7 @@ doc/                             README/backend/frontend/styles/conventions + ne
 
 `WorkRequest{keyword, workId string}` 是前端入参——Wails 绑定不擅长可选参数，所以两个字段都给、服务端自己选。
 
-**图片落地位置**：`const coversDir = "covers"` 是**相对路径**，实际落点取决于进程工作目录（开发态从仓库根目录跑 → `WeedyBox/covers/`）。旧版本叫 `preImg/`，`MetaApiService.ServiceStartup` 会调 `MigrateLegacyCoverDir` 自动改名并把库里 `cover_*` / `library_cover_files` 的旧路径一起替换（幂等）。返回值同时给 `path`（相对，展示用）和 `absPath`（绝对，对照用）。**格式策略**：不引图像编码库；下载时给 `jpg/jpeg/png` URL 拼出同名 `.webp` 候选并优先探测，拿到 webp 就用，服务器没有/不是 webp 就静默回落到原图（原样保存），后缀始终按**真实内容**判定（RIFF/WEBP、JPEG SOI、PNG 签名…）。
+**图片落地位置**：`const coversDir = "covers"` 是**相对路径**，实际落点取决于进程工作目录（开发态从仓库根目录跑 → `SilverRoom/covers/`）。旧版本叫 `preImg/`，`MetaApiService.ServiceStartup` 会调 `MigrateLegacyCoverDir` 自动改名并把库里 `cover_*` / `library_cover_files` 的旧路径一起替换（幂等）。返回值同时给 `path`（相对，展示用）和 `absPath`（绝对，对照用）。**格式策略**：不引图像编码库；下载时给 `jpg/jpeg/png` URL 拼出同名 `.webp` 候选并优先探测，拿到 webp 就用，服务器没有/不是 webp 就静默回落到原图（原样保存），后缀始终按**真实内容**判定（RIFF/WEBP、JPEG SOI、PNG 签名…）。
 
 **缩略图缓存目录 `cache/`**（`const cacheDir = "cache"`，也是相对路径）与 `covers/` 分开：`covers/` 是**入库后的正式封面**（记账、不覆盖、不能丢）；`cache/` 只是搜索列表里瞄一眼用的临时图，可在退出时整体清掉（`getmeta.ClearCacheDir`），`.gitignore` 已忽略。**搜索结果每页 10 个，只给当前页下预览图**；DLsite 源数据每面 30 条，因此第 1~3 页用第 1 面、4~6 页用第 2 面……**用到哪面才取哪面**，翻到组末页（3/6/9…）时预取下一面（见 §4.3 `loadSourcePage` / `setCandidatePage`）。
 
@@ -309,7 +309,7 @@ doc/                             README/backend/frontend/styles/conventions + ne
 
 ### 3.8 本地扫描服务（`internal/service/scan/`，package `scan`，`ScanService`）
 
-**已在 `main.go` 注册**为 Wails 服务 `ScanService`（`application.NewService(scanService)`，import `WeedyBox/internal/service/scan`）：绑定生成后前端经 `services/scanService.ts`（`scanApi`）调用，用于游戏库的「扫描添加」。**无状态**：根目录每次作为参数传入（游戏库可能挂多个根）。**放在独立子包 `scan`**（用户要求把扫描服务合并到一个文件夹），不要再往 `internal/service` 根目录塞扫描相关文件。
+**已在 `main.go` 注册**为 Wails 服务 `ScanService`（`application.NewService(scanService)`，import `SilverRoom/internal/service/scan`）：绑定生成后前端经 `services/scanService.ts`（`scanApi`）调用，用于游戏库的「扫描添加」。**无状态**：根目录每次作为参数传入（游戏库可能挂多个根）。**放在独立子包 `scan`**（用户要求把扫描服务合并到一个文件夹），不要再往 `internal/service` 根目录塞扫描相关文件。
 
 | 方法 | 签名 | 行为 |
 | --- | --- | --- |
@@ -333,11 +333,11 @@ doc/                             README/backend/frontend/styles/conventions + ne
 - `PickDirectory(title string) (string, error)`：`app.Dialog.OpenFile().CanChooseFiles(false).CanChooseDirectories(true)` 打开系统「选择文件夹」框，`AttachToWindow(app.Window.Current())` 让它贴着主窗口。前端封装是 `scanApi.pickDirectory()`，只在「扫描添加 → 选择文件夹」用。
 - `PickExecutable(title string) (string, error)`：`CanChooseFiles(true).CanChooseDirectories(false).AllowsOtherFileTypes(false).AddFilter("可执行程序", "*.exe")`，给「游戏启动」第一次没有位置 / 更换位置时选 `.exe`。前端封装是 `gameApi.pickExecutable()`。
 
-**用户取消返回空串 + nil**（不是错误），只有应用实例未就绪/对话框创建失败才报错。`PromptForSingleSelection` 内部走 `InvokeSync` 切到主线程，所以从服务 goroutine 调用不会死锁。为什么不塞进 WindowService：窗口操作与"问用户要一个路径"是两类事。**注意 `go.mod` 的 beta.10 里 `application.Get()` 是包级全局实例**，服务里直接取即可。
+**用户取消返回空串 + nil**（不是错误），只有应用实例未就绪/对话框创建失败才报错。`PromptForSingleSelection` 内部走 `InvokeSync` 切到主线程，所以从服务 goroutine 调用不会死锁。为什么不塞进 WindowService：窗口操作与"问用户要一个路径"是两类事。**注意 `go.mod` 的 v3.1.0 里 `application.Get()` 是包级全局实例**，服务里直接取即可。
 
 ### 3.10 游戏启动服务（`internal/service/game/`，package `game`，`GameService`）
 
-已注册为第 8 个服务（`application.NewService(gameService)`，import `WeedyBox/internal/service/game`）。位置就是 `library_works.game_path` 一列（用户要求「游戏路径和 library_repo.go 合并在一个表内」），不单开表；`GameService` 只负责校验与起进程，DB 读写仍走 `database/library_repo.go` 的 `GetGamePath` / `SetGamePath` / `GetLaunchMode` / `SetLaunchMode`。
+已注册为第 8 个服务（`application.NewService(gameService)`，import `SilverRoom/internal/service/game`）。位置就是 `library_works.game_path` 一列（用户要求「游戏路径和 library_repo.go 合并在一个表内」），不单开表；`GameService` 只负责校验与起进程，DB 读写仍走 `database/library_repo.go` 的 `GetGamePath` / `SetGamePath` / `GetLaunchMode` / `SetLaunchMode`。
 
 **启动方式（2026-11-23，用户要求）**：`library_works.launch_mode` 一列，取值 `''`（没选过）/ `'steam'` / `'exe'`。**默认按来源解析**：Steam 源 → `steam`（跑 `steam://rungameid/<appid>`，交给 Steam 客户端，不需要本地 exe）；其它源 → `exe`（跑 `game_path` 里的程序）。前端 `/works` 的启动方式下拉（「游戏启动」右端的分体按钮右段）只在 Steam 源、已入库时出现。
 
@@ -348,7 +348,7 @@ doc/                             README/backend/frontend/styles/conventions + ne
 | `SetLaunchMode` | `(ctx, req SetLaunchModeRequest) (GameLaunchModeState, error)` | `{workId, source, mode}`；`mode` 只接受 `steam/exe/''`；`steam` 仅对 Steam 源开放（dlsite 没有 appid）且要求作品已在库里。返回 `{workId, mode}`（生效值）。只改「下次怎么启动」，不启动游戏 |
 | `Launch` | `(ctx, workID, source string) (GameLaunchResult, error)` | 先解析生效方式：**steam** → 校验编号是纯数字 appid → `startURL("steam://rungameid/<appid>")`（`ShellExecute "open"`）→ `{started:true, mode:'steam', message:"已请求 Steam 启动游戏（…）"}`，**不看也要求 `game_path`**；**exe** → 读 `game_path`：空 → `{started:false, missing:true, message:"还没有记录…"}`；文件不存在 → `missing:true`（**不报 error**，前端据此弹选 exe 框）；否则 `startDetached` 起独立进程 → `{started:true, running:true, path, mode:'exe'}`，并把 PID 载入运行缓存。进程起不来（权限/损坏）→ error |
 
-启动实现（`launch_windows.go`）：`exec.Command(exe)` + `cmd.Dir = filepath.Dir(exe)`（很多游戏按相对路径找资源）+ `SysProcAttr.CreationFlags = windows.DETACHED_PROCESS`（独立进程、关掉 WeedyBox 不带走游戏、不闪控制台）+ `Process.Release()`，返回 PID；**steam URL 走 `windows.ShellExecute(0, "open", url, …)`**（由系统转交 Steam 客户端，不闪控制台、不产生子进程 PID）。非 Windows 用 `launch_other.go` 空平台实现（build tag），只为 `GOOS=darwin` 检查不炸。
+启动实现（`launch_windows.go`）：`exec.Command(exe)` + `cmd.Dir = filepath.Dir(exe)`（很多游戏按相对路径找资源）+ `SysProcAttr.CreationFlags = windows.DETACHED_PROCESS`（独立进程、关掉 SilverRoom 不带走游戏、不闪控制台）+ `Process.Release()`，返回 PID；**steam URL 走 `windows.ShellExecute(0, "open", url, …)`**（由系统转交 Steam 客户端，不闪控制台、不产生子进程 PID）。非 Windows 用 `launch_other.go` 空平台实现（build tag），只为 `GOOS=darwin` 检查不炸。
 
 **运行检测**（`process_windows.go`）：**不引 gopsutil**（项目约定不新增依赖；`golang.org/x/sys` 本来就在 go.mod）——`CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS)` 枚举进程，先用 `ExeFile` 基名粗筛，再 `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` + `QueryFullProcessImageName` 比对完整路径（同名 exe 不会误判）。`GameService` 持 `mu sync.Mutex` + `running map[归一化小写路径]pid` 运行缓存：查询命中先 `processAlive` 复核，游戏退出/文件删除就从缓存移除。前端进入作品详情调一次 `Status`，`WorksPage` 每 5 秒轮询 + 窗口 focus 时刷新，按钮在「游戏启动 ↔ 运行中」之间实时切换（Steam 方式启动后由 Steam 拉起游戏进程，几秒内同样能被检测到）。测试见 `game/game_service_test.go`（路径校验、SetPath 写入、Upsert 不丢位置、未入库拒绝、Launch `missing` 分支、Status 无位置/文件被删清缓存、运行缓存、**启动方式默认解析 / 切换与写入 / 非数字 appid 拒绝 / exe 方式 missing**）与 `process_windows_test.go`（真起一个 `cmd.exe`/ping 进程，验证按完整路径能认出运行中，查完即杀）。
 
@@ -476,7 +476,7 @@ type CoverFile struct {     // 每次下载一行，作品表的 cover_* 指向�
 
 `UpsertLibraryWork` 用 `INSERT … ON CONFLICT(source, work_id) DO UPDATE SET …`，且**不覆盖 `cover_*` / `game_path` / `launch_mode` 列**（封面由 `RecordCoverFile` 维护，启动位置由 `SetGamePath` / 扫描入库维护，启动方式由 `SetLaunchMode` 维护；重新抓元数据不该把它们清空）。
 
-DB 文件 `WeedyBoxDB.db` 建在**可执行文件同目录**（`sqlite.Config{DBSource: "WeedyBoxDB.db"}`）。
+DB 文件 `SilverRoomDB.db` 建在**可执行文件同目录**（`sqlite.Config{DBSource: "SilverRoomDB.db"}`）。
 
 ---
 
@@ -710,8 +710,8 @@ rules 是**精确字符串匹配**：`bg-secondary/50`、`text-primary/70`、`w-
 | 命令 | 说明 |
 | --- | --- |
 | `wails3 dev` | 开发模式（装依赖 → 生成绑定 → 生成图标 → 构建后端 → Vite 端口 **9245** `strictPort` → 开窗口） |
-| `wails3 build` | 生产构建 → `bin/weedybox.exe` |
-| `wails3 package` | NSIS 安装包 → `bin/WeedyBox-amd64-installer.exe` |
+| `wails3 build` | 生产构建 → `bin/SilverRoom.exe` |
+| `wails3 package` | NSIS 安装包 → `bin/SilverRoom-amd64-installer.exe` |
 | `wails3 task <name>` | 等价 `task <name>`（本机未装独立 `task` CLI） |
 | `cd frontend; npm run dev` | 只跑前端（**无后端**，只能调样式） |
 | `cd frontend; npm run build` | `vue-tsc && vite build --mode production` |
@@ -782,7 +782,7 @@ rules 是**精确字符串匹配**：`bg-secondary/50`、`text-primary/70`、`w-
 - `doc/frontend.md` 提到 MainLayout 有 `overflow-y-auto` —— 实际 `frontend/src/layouts/MainLayout.vue:6` 只有 `overflow-hidden`。
 - `doc/conventions.md` 称 `global.css:8` 的 body 背景硬编码深色 —— 实际在 `global.css:29`（且是设计上的启动底色，非缺陷）。
 - `doc/conventions.md` 与 `README.md` 称数据库走 `modernc.org/sqlite` —— 实际走 **Wails 内置 `pkg/services/sqlite`**，modernc 只是传递依赖（indirect）。
-- `doc/conventions.md` 的「扫描范围」列表里 `vendor/`、`frontend/build/`、`build/{android,ios,linux,docker}/`、`.wails/`、`wails-build/`、`logs/`、`.vscode/`、`.idea/`、`dist/` **本机均不存在**；实际被忽略且存在的只有 `node_modules/`、`bin/`、`.task/`、`frontend/dist/`、`frontend/node_modules/`、`frontend/bindings/`、`build/darwin/`、根 `WeedyBoxDB.db`、`go.sum`。
+- `doc/conventions.md` 的「扫描范围」列表里 `vendor/`、`frontend/build/`、`build/{android,ios,linux,docker}/`、`.wails/`、`wails-build/`、`logs/`、`.vscode/`、`.idea/`、`dist/` **本机均不存在**；实际被忽略且存在的只有 `node_modules/`、`bin/`、`.task/`、`frontend/dist/`、`frontend/node_modules/`、`frontend/bindings/`、`build/darwin/`、根 `SilverRoomDB.db`、`go.sum`。
 - `README.md` 与 `doc/conventions.md` 称 `go.sum` 被忽略 —— **正确**（早前「go.sum 已被跟踪」的判断是错的，实测 `git ls-files go.sum` 为空）。
 
 ---

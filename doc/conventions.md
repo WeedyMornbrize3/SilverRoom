@@ -5,7 +5,7 @@
 | 命令 | 说明 |
 | --- | --- |
 | `wails3 dev` | 开发模式（热重载前后端） |
-| `wails3 build` | 生产构建 → `bin/weedybox.exe` |
+| `wails3 build` | 生产构建 → `bin/SilverRoom.exe` |
 | `wails3 package` | 打包（Windows → NSIS 安装包） |
 | `task dev` | 等价 `wails3 dev -config ./build/config.yml -port 9245` |
 | `task build` / `task package` / `task run` | 分发到 `build/<GOOS>/Taskfile.yml`，**本项目已裁剪为只有 windows** |
@@ -47,7 +47,7 @@
 - 被裁剪平台对应的 `build/<os>/` 目录（`android`/`ios`/`linux` 为空壳，`darwin` 已删除）**不在版本控制内**，
   需要重建某平台时用 `wails3 update build-assets` 重新生成，再把 include 加回来、并把 `GOOS` 改回 `'{{.GOOS | default OS}}'`。
 - 验证：`wails3 task --list` 只应出现 `windows:*` 与 `common:*` 命名空间；
-  构建日志中会出现 `[windows:generate:syso]` 与 `[windows:build:native] ... -o "bin/weedybox.exe"`。
+  构建日志中会出现 `[windows:generate:syso]` 与 `[windows:build:native] ... -o "bin/SilverRoom.exe"`。
 
 #### ⚠️ 图标任务：`build/darwin/` 必须存在
 
@@ -100,7 +100,7 @@ cmds:
 > 仍保留 `common:build:server` / `common:run:server`：它们用 `go build -tags server` **纯 Go 编译、不依赖 Docker**，
 > 在本机可用（产出 Windows 可执行文件），不属于"坏任务"。
 
-Go 模块：`WeedyBox`，`go.mod` 声明 Wails v3 `v3.0.0-beta.10`（本机 CLI 实为 `v3.0.0-beta.20`）。
+Go 模块：`SilverRoom`，`go.mod` 声明 Wails v3 **`v3.1.0`**（本机 CLI 同为 `v3.1.0`，2026-12-02 升级；该版本强制 `go 1.26.0`）。
 SQLite 实际走 **Wails 内置 `github.com/wailsapp/wails/v3/pkg/services/sqlite`**（见 `main.go` 的 `sqlite.NewWithConfig`），
 `modernc.org/sqlite` 只是它带进来的**传递依赖（indirect）**，不是本项目直接使用——早前记成「走 modernc.org/sqlite」不准确。
 底层仍是纯 Go、无需 CGO。

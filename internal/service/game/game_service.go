@@ -27,7 +27,7 @@ import (
 	"sync"
 	"time"
 
-	"WeedyBox/internal/database"
+	"SilverRoom/internal/database"
 )
 
 // GameService 是暴露给前端的游戏启动服务。

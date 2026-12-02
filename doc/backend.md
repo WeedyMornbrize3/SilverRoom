@@ -168,10 +168,10 @@
 
 ## 前端可调用的绑定
 
-`frontend/bindings/WeedyBox/internal/service/`（**自动生成，勿手改**）
+`frontend/bindings/SilverRoom/internal/service/`（**自动生成，勿手改**）
 - `TodoService.*`：`Create, GetByID, GetAll, GetByStatus, Update, ToggleComplete, Delete, DeleteAll, GetStats`
 - `WindowService.*`：`MinimizeWindow, ToggleMaximizeWindow, CloseWindow, IsWindowMaximised`
-- `ScanService.*`：`ScanExecutablesInSubfolders, ScanSubfolderNames, ScanSteamGameFolders`（`frontend/bindings/WeedyBox/internal/service/scan/`）
+- `ScanService.*`：`ScanExecutablesInSubfolders, ScanSubfolderNames, ScanSteamGameFolders`（`frontend/bindings/SilverRoom/internal/service/scan/`）
 - `DialogService.*`：`PickDirectory`
 
 导出名规则：Go 方法名首字母大写即前端函数名。

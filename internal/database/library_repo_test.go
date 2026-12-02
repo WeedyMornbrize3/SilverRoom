@@ -11,7 +11,7 @@
 package database
 
 import (
-	"WeedyBox/internal/model"
+	"SilverRoom/internal/model"
 	"context"
 	"os"
 	"path/filepath"
@@ -167,7 +167,7 @@ func TestUpsertLibraryWork_NoDuplicateAndKeepsCover(t *testing.T) {
 		WorkID:   "RJ01721474",
 		Dir:      "covers",
 		Path:     "covers/RJ01721474_cover.jpg",
-		AbsPath:  `F:\Code\WeedyBox\covers\RJ01721474_cover.jpg`,
+		AbsPath:  `F:\Code\SilverRoom\covers\RJ01721474_cover.jpg`,
 		Bytes:    12345,
 		Suffix:   ".jpg",
 		CoverURL: "https://img.dlsite.jp/main.jpg",

@@ -19,14 +19,14 @@
 //
 // 注意：frontend/bindings/ 是 wails3 generate bindings 生成的（已被 .gitignore 忽略），
 // 新克隆仓库后必须先跑一次生成命令，否则下面的 import 会解析失败。
-import { StatsService } from '../../bindings/WeedyBox/internal/service/stats'
-import type { RangeRequest, RankRequest } from '../../bindings/WeedyBox/internal/service/stats/models.js'
+import { StatsService } from '../../bindings/SilverRoom/internal/service/stats'
+import type { RangeRequest, RankRequest } from '../../bindings/SilverRoom/internal/service/stats/models.js'
 import type {
   PlayDayTotal,
   PlayHourBucket,
   PlayOverview,
   PlayWorkRank,
-} from '../../bindings/WeedyBox/internal/model/models.js'
+} from '../../bindings/SilverRoom/internal/model/models.js'
 
 export type { PlayDayTotal, PlayHourBucket, PlayOverview, PlayWorkRank, RangeRequest, RankRequest }
 

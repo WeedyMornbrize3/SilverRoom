@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"WeedyBox/internal/model"
+	"SilverRoom/internal/model"
 )
 
 // seedSession 写一段会话（同时按会话的起止写日桶，模拟真实结算路径）。

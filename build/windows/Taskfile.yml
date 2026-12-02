@@ -139,16 +139,19 @@ tasks:
     deps:
       - task: build
     cmds:
+      # 本项目没有 wails.json，配置只有 build/config.yml；--name 传的是「包内可执行文件名」，
+      # 必须带 .exe（wails3 的 MSIX 工具会把它原样写进 AppxManifest 的 Executable 字段）。
+      # 另外 USE_MSIX_TOOL 是字符串变量，判断要跟字符串比较，不能直接 `{{if .USE_MSIX_TOOL}}`（恒为真）。
       - |-
         wails3 tool msix \
-          --config "{{.ROOT_DIR}}/wails.json" \
-          --name "{{.APP_NAME}}" \
+          --config "{{.ROOT_DIR}}/build/config.yml" \
+          --name "{{.APP_NAME}}.exe" \
           --executable "{{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}}.exe" \
           --arch "{{.ARCH}}" \
           --out "{{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}}-{{.ARCH}}.msix" \
           {{if .CERT_PATH}}--cert "{{.CERT_PATH}}"{{end}} \
           {{if .PUBLISHER}}--publisher "{{.PUBLISHER}}"{{end}} \
-          {{if .USE_MSIX_TOOL}}--use-msix-tool{{else}}--use-makeappx{{end}}
+          {{if eq .USE_MSIX_TOOL "true"}}--use-msix-tool{{else}}--use-makeappx{{end}}
     vars:
       ARCH: '{{.ARCH | default ARCH}}'
       CERT_PATH: '{{.CERT_PATH | default ""}}'

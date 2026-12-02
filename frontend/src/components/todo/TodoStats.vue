@@ -27,7 +27,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Todo } from '../../../bindings/WeedyBox/internal/model'
+import type { Todo } from '../../../bindings/SilverRoom/internal/model'
 
 const props = defineProps<{
   /** 当前列表（已按筛选条件过滤：统计跟着"看得见的"走） */

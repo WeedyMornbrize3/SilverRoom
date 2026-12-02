@@ -14,9 +14,9 @@
 //
 // 注意：frontend/bindings/ 是 wails3 generate bindings 生成的（已被 .gitignore 忽略），
 // 新克隆仓库后必须先跑一次生成命令，否则下面的 import 会解析失败。
-import { ScanService } from '../../bindings/WeedyBox/internal/service/scan'
-import type { GameScanResult, SteamApp, Subfolder } from '../../bindings/WeedyBox/internal/service/scan'
-import { DialogService } from '../../bindings/WeedyBox/internal/service'
+import { ScanService } from '../../bindings/SilverRoom/internal/service/scan'
+import type { GameScanResult, SteamApp, Subfolder } from '../../bindings/SilverRoom/internal/service/scan'
+import { DialogService } from '../../bindings/SilverRoom/internal/service'
 
 export type { GameScanResult, SteamApp, Subfolder }
 

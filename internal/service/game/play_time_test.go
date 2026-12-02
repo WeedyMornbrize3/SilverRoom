@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"WeedyBox/internal/database"
+	"SilverRoom/internal/database"
 )
 
 // 23:40 玩到次日 00:20：当天 20 分钟、明天 20 分钟（用户要求"超出当日的记到明天"）。

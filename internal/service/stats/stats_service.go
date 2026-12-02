@@ -32,8 +32,8 @@ import (
 	"strings"
 	"time"
 
-	"WeedyBox/internal/database"
-	"WeedyBox/internal/model"
+	"SilverRoom/internal/database"
+	"SilverRoom/internal/model"
 )
 
 // StatsService 是暴露给前端的分析服务。

@@ -2,8 +2,8 @@
 package service
 
 import (
-	"WeedyBox/internal/database"
-	"WeedyBox/internal/model"
+	"SilverRoom/internal/database"
+	"SilverRoom/internal/model"
 	"context"
 	"errors"
 	"fmt"

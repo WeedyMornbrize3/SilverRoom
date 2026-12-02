@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"WeedyBox/internal/database"
-	"WeedyBox/internal/model"
+	"SilverRoom/internal/database"
+	"SilverRoom/internal/model"
 )
 
 func span(start, end time.Time) database.PlaySessionSpan {

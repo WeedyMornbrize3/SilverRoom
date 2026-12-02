@@ -23,7 +23,7 @@ import (
 	"strings"
 	"time"
 
-	"WeedyBox/internal/model"
+	"SilverRoom/internal/model"
 )
 
 // statsQueryTimeout 给聚合查询的上限：报表是整表扫描，但库很小（几千行量级），

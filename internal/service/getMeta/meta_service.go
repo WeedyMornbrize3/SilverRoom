@@ -9,8 +9,8 @@
 package getmeta
 
 import (
-	"WeedyBox/internal/database"
-	"WeedyBox/internal/model"
+	"SilverRoom/internal/database"
+	"SilverRoom/internal/model"
 	"bytes"
 	"context"
 	"encoding/base64"

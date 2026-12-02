@@ -1,6 +1,6 @@
 # Steam 接口清单（2026-11-22 实测）
 
-本文件记录 **WeedyBox 可能用到、且这次逐条实测过的 Steam 接口**。结论全部来自 2026-11-22 在本机（Windows 11、Go `net/http`、UA 伪装成 Chrome、无登录态、无 Web API key）直连的实测，不是抄文档。
+本文件记录 **SilverRoom 可能用到、且这次逐条实测过的 Steam 接口**。结论全部来自 2026-11-22 在本机（Windows 11、Go `net/http`、UA 伪装成 Chrome、无登录态、无 Web API key）直连的实测，不是抄文档。
 
 代码里的入口常量在 [`internal/service/getMeta/steam_endpoints.go`](../internal/service/getMeta/steam_endpoints.go)，命名与本文件的「接口」一列一一对应；已经接入的实现见 [`internal/service/getMeta/steam_browse.go`](../internal/service/getMeta/steam_browse.go)。
 
@@ -101,7 +101,7 @@ GET https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=<UR
 
 - `ids[]` 里每项可以是 `appid` / `packageid` / `bundleid` / `tagid` / `creatorid` / `hubcategoryid`。
 - `data_request` 可用开关（xPaw 文档 + 实测都在）：`include_assets` `include_assets_without_overrides` `include_release` `include_platforms` `include_all_purchase_options` `include_best_purchase_option` `include_screenshots` `include_trailers` `include_ratings` `include_tag_count`(int) `include_reviews` `include_basic_info` `include_supported_languages` `include_full_description` `include_included_items` `include_links` `include_extra_details` `apply_user_filters` `include_optin_registration_tags`。
-- **实测免 key 可用**（文档把 `key` 标成 required，但匿名请求照样 200）——这是未公开行为，接入时必须有容错：真被收紧就退回原来的行为（WeedyBox 里就是"标签退回 appdetails 那套"）。
+- **实测免 key 可用**（文档把 `key` 标成 required，但匿名请求照样 200）——这是未公开行为，接入时必须有容错：真被收紧就退回原来的行为（SilverRoom 里就是"标签退回 appdetails 那套"）。
 - **实测一次 100 个 id 全部返回**（`store_items` 100 条；测试里 100 个 id 是由 30 个 appid 循环拼的，所以只证明了**数量没被截断**）。上限没探到，建议按 ≤ 100 批。
 - 返回（`response.store_items[]`）实测字段：
 
@@ -110,10 +110,10 @@ GET https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=<UR
 | `item_type` / `type` | 0 = app / 1 = package；`type` 0 是 game，1 是 demo/dlc 之类 |
 | `name` `store_url_path` `appid` `visible` `is_early_access` | 基础 |
 | `basic_info.short_description` `developers[]` `publishers[]` | 简介、开发商、发行商 |
-| `tagids[]` + `tags[{tagid,weight}]` | **玩家标签**（带权重），中文名用 2.3 的字典换；WeedyBox 按权重降序排在最前 |
+| `tagids[]` + `tags[{tagid,weight}]` | **玩家标签**（带权重），中文名用 2.3 的字典换；SilverRoom 按权重降序排在最前 |
 | `categories.supported_player_categoryids` `feature_categoryids` `controller_categoryids` | 单人/多人、功能分类 |
 | `reviews.summary_filtered.review_count/percent_positive/review_score/review_score_label` | 评价汇总，`label` 随 `context.language` 本地化（实测 `好评如潮`）；另有 `summary_language_specific`（按语言） |
-| `assets.asset_url_format` + `main_capsule` `small_capsule` `header` `hero_capsule` `library_capsule` `library_capsule_2x` `library_hero` | **竖版 600×900 就在 `library_capsule`**（WeedyBox 还没用，见 §2.2 末尾） |
+| `assets.asset_url_format` + `main_capsule` `small_capsule` `header` `hero_capsule` `library_capsule` `library_capsule_2x` `library_hero` | **竖版 600×900 就在 `library_capsule`**（SilverRoom 还没用，见 §2.2 末尾） |
 | `release.steam_release_date`（Unix 秒） `is_early_access` | 发售时间 |
 | `platforms.windows` `vr_support` `steam_deck_compat_category` … | 平台 / Deck 兼容 |
 | `best_purchase_option` / `purchase_options[]` | 价格（`final_price_in_cents`、`formatted_final_price`、折扣率、bundle 列表） |
@@ -127,7 +127,7 @@ GET https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=<UR
   strings.ReplaceAll(assets.asset_url_format, "${FILENAME}", assets.library_capsule)
   ```
 
-  `asset_url_format` 形如 `steam/apps/1229490/${FILENAME}?t=1792046802`，拼出来就是 600×900 的 `library_600x900.jpg`。**注意**：WeedyBox 的封面仍按用户要求只取本机 `appcache\librarycache`，没有就不使用图像；联网兜底与那条决定冲突，没做。
+  `asset_url_format` 形如 `steam/apps/1229490/${FILENAME}?t=1792046802`，拼出来就是 600×900 的 `library_600x900.jpg`。**注意**：SilverRoom 的封面仍按用户要求只取本机 `appcache\librarycache`，没有就不使用图像；联网兜底与那条决定冲突，没做。
 - 已用于：`enrichSteamWork`（标签 + 评价汇总 + 原始数据 `steamBrowse`）、`FetchSteamStats`（评价）。
 - **匹配策略（文件夹名 → appid）**：清洗（去【】/[]/() 注释、去结尾 `v1.0` 这类点分版本号、下划线换空格）→ 搜索词按 0.75 / 0.5 / 0.35 逐级截短、用第一个有结果的词 → 归一化（只留字母数字，含中文）后打分：完全一致 = 2，否则 = 公共前缀长度 / 文件夹名长度且要求前缀 ≥ 3 字、占比 ≥ 0.6，最终阈值 0.75；「原声 / 试玩 / 工具 / 升级包」等陪跑条目降权。实测：`黑神话悟空→2358720`、`艾尔登法环黄金树幽影→2778580`、`ULTRAKILL v1.0→1229490`、`Hades→1145360`、`Stardew_Valley→413150`。
 
@@ -137,7 +137,7 @@ GET https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=<UR
 GET https://api.steampowered.com/IStoreService/GetMostPopularTags/v1/?language=schinese
 ```
 
-返回 `{"response":{"tags":[{"tagid":492,"name":"独立"},{"tagid":19,"name":"动作"},…]}}`，约 15 KB、免 key、一次拿全。GetItems 的 `tagids` / `tags[].tagid` 靠它翻译；`language` 换语言即得对应文字。WeedyBox 在进程内缓存 24 小时（`steamTagCache`）。
+返回 `{"response":{"tags":[{"tagid":492,"name":"独立"},{"tagid":19,"name":"动作"},…]}}`，约 15 KB、免 key、一次拿全。GetItems 的 `tagids` / `tags[].tagid` 靠它翻译；`language` 换语言即得对应文字。SilverRoom 在进程内缓存 24 小时（`steamTagCache`）。
 
 ### 2.4 GetStoreCategories —— categoryid → 中文名（暂未用）
 
@@ -153,7 +153,7 @@ GET https://api.steampowered.com/IStoreBrowseService/GetStoreCategories/v1/?lang
 GET https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=1229490&count=3&maxlength=200
 ```
 
-返回 `{"appnews":{"appid":…,"newsitems":[{"gid","title","url","author","contents","feedlabel","date","feedname"}],"count":N}}`，`date` 是 Unix 秒，`contents` 受 `maxlength` 截断（BBcode 纯文本）。免 key。WeedyBox 取最近 3 条显示在 `/works` 的「Steam 动态」里。
+返回 `{"appnews":{"appid":…,"newsitems":[{"gid","title","url","author","contents","feedlabel","date","feedname"}],"count":N}}`，`date` 是 Unix 秒，`contents` 受 `maxlength` 截断（BBcode 纯文本）。免 key。SilverRoom 取最近 3 条显示在 `/works` 的「Steam 动态」里。
 
 ### 2.6 GetNumberOfCurrentPlayers —— 在线人数（**已接**）
 
@@ -208,7 +208,7 @@ GET https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?a
 
 ```go
 // GOCACHE 指到工作区里，避免沙箱拒绝写 %LOCALAPPDATA%\go-build
-// $env:GOCACHE='F:\Code\WeedyBox\.tmp\gocache'; $env:CGO_ENABLED='0'; go run .\main.go
+// $env:GOCACHE='F:\Code\SilverRoom\.tmp\gocache'; $env:CGO_ENABLED='0'; go run .\main.go
 req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0")
 ```
 

@@ -20,8 +20,8 @@ import (
 	"strings"
 	"testing"
 
-	"WeedyBox/internal/database"
-	"WeedyBox/internal/model"
+	"SilverRoom/internal/database"
+	"SilverRoom/internal/model"
 )
 
 // tinyJPEG 生成一张可解码的小图（HeroBlur 要真的解码它，不能用假字节）。

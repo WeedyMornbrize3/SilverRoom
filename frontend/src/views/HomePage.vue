@@ -4,7 +4,7 @@
     <n-card size="medium" class="max-w-[420px] text-center">
       <div class="flex flex-col items-center gap-4">
         <span class="i-lucide-sprout icon-xl text-brand" aria-hidden="true" />
-        <h2 class="text-lg font-semibold text-primary m-0">WeedyBox</h2>
+        <h2 class="text-lg font-semibold text-primary m-0">SilverRoom</h2>
         <p class="text-sm text-tertiary m-0 leading-relaxed">
           一个本地优先的待办工具。数据存在本机 SQLite，不联网、不上传。
         </p>

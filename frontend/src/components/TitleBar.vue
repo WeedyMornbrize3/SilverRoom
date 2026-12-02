@@ -91,7 +91,7 @@ import {
   ToggleMaximizeWindow,
   CloseWindow,
   IsWindowMaximised
-} from '../../bindings/WeedyBox/internal/service/windowservice'
+} from '../../bindings/SilverRoom/internal/service/windowservice'
 import { useAppStore, type CloseAction } from '../stores/App'
 
 const appStore = useAppStore()

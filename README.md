@@ -1,6 +1,6 @@
 <div align="center">
 
-# WeedyBox
+# SilverRoom
 
 **Wails v3 + Vue 3 + UnoCSS + SQLite 桌面应用**
 
@@ -12,7 +12,7 @@
 
 ## 项目简介
 
-WeedyBox 是一个基于 **Wails v3** 的跨平台桌面应用（当前**只构建 Windows**）。
+SilverRoom 是一个基于 **Wails v3** 的跨平台桌面应用（当前**只构建 Windows**）。
 后端 Go 直连本地 SQLite（`modernc.org/sqlite`，**纯 Go 实现，无需 CGO**），
 前端 Vue 3 + Pinia + UnoCSS，界面为无边框窗口 + 自绘标题栏。
 
@@ -20,8 +20,8 @@ WeedyBox 是一个基于 **Wails v3** 的跨平台桌面应用（当前**只构�
 
 | 层 | 技术 |
 | --- | --- |
-| 桌面框架 | Wails v3（`v3.0.0-beta.10`） |
-| 后端 | Go 1.25+ |
+| 桌面框架 | Wails v3（`v3.1.0`） |
+| 后端 | Go 1.26+ |
 | 数据库 | SQLite（`modernc.org/sqlite`，无 CGO） |
 | 前端 | Vue 3.5 + Vue Router 4 + Pinia 2 |
 | 样式 | UnoCSS 66（`presetUno` / `presetAttributify` / `presetIcons`） |
@@ -41,9 +41,9 @@ WeedyBox 是一个基于 **Wails v3** 的跨平台桌面应用（当前**只构�
 
 | 依赖 | 版本 | 说明 |
 | --- | --- | --- |
-| [Go](https://go.dev/dl/) | **1.25+** | `go.mod` 要求 `go 1.25.0` |
+| [Go](https://go.dev/dl/) | **1.26+** | `go.mod` 要求 `go 1.26.0`（Wails v3.1.0 强制） |
 | [Node.js](https://nodejs.org/en/download/) | 20+（开发用 v24） | 需带 npm |
-| [Wails3 CLI](https://v3.wails.io/quick-start/installation/) | `v3.0.0-beta.20` | 见下方安装步骤 |
+| [Wails3 CLI](https://v3.wails.io/quick-start/installation/) | `v3.1.0` | 见下方安装步骤 |
 | [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) | — | **仅 Windows 需要**；Win11 通常已内置，可用 `wails3 doctor` 检查 |
 
 > 确保 `%USERPROFILE%\go\bin` 已加入 `PATH`（Wails3 CLI 会安装到那里）。
@@ -60,7 +60,7 @@ go install -v github.com/wailsapp/wails/v3/cmd/wails3@latest
 如需与本项目开发环境一致的版本：
 
 ```powershell
-go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.20
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 ```
 
 安装后**重开终端**，然后检查环境：
@@ -99,7 +99,7 @@ wails3 dev
 wails3 build
 ```
 
-产物：**`bin/weedybox.exe`**
+产物：**`bin/SilverRoom.exe`**
 
 ### 打包安装程序
 
@@ -107,7 +107,10 @@ wails3 build
 wails3 package
 ```
 
-产物：`bin/WeedyBox-amd64-installer.exe`（NSIS 安装包）
+产物：`bin/SilverRoom-amd64-installer.exe`（NSIS 安装包）
+
+> Wails 3.1.0 起 CLI 把 `wails3 package` 标为 deprecated，但那套新入口（`wails3 build --formats ...`）只对 `wails.yaml` 项目生效；
+> 本项目是 Taskfile 项目（无 `wails.yaml`），**继续用 `wails3 package` 出安装包**，行为不变。
 
 ### 只跑前端（调试 UI 用）
 
@@ -125,7 +128,7 @@ npm run dev
 | 命令 | 说明 |
 | --- | --- |
 | `wails3 dev` | 开发模式（热重载） |
-| `wails3 build` | 生产构建 → `bin/weedybox.exe` |
+| `wails3 build` | 生产构建 → `bin/SilverRoom.exe` |
 | `wails3 package` | 打包 Windows 安装程序 |
 | `wails3 doctor` | 检查环境依赖 |
 | `wails3 task --list` | 列出所有可用任务 |
@@ -137,7 +140,7 @@ npm run dev
 ## 项目结构
 
 ```
-WeedyBox/
+SilverRoom/
 ├── main.go                  # 应用入口：注册服务、创建窗口
 ├── go.mod / go.sum          # Go 依赖
 ├── Taskfile.yml             # 构建任务（已裁剪为仅 Windows）
@@ -162,7 +165,7 @@ WeedyBox/
 └── doc/                     # 源码文档（函数位置速查）
 ```
 
-数据库文件 `WeedyBoxDB.db` 会在首次运行时于**可执行文件同目录**创建，表结构由 `internal/database/sql_service.go` 的 `initAllTables` 自动初始化。
+数据库文件 `SilverRoomDB.db` 会在首次运行时于**可执行文件同目录**创建，表结构由 `internal/database/sql_service.go` 的 `initAllTables` 自动初始化。
 
 ## 文档
 

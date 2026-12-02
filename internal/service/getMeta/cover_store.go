@@ -21,8 +21,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"WeedyBox/internal/database"
-	"WeedyBox/internal/model"
+	"SilverRoom/internal/database"
+	"SilverRoom/internal/model"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 

@@ -8,15 +8,15 @@
   IgnorableNamespaces="uap3">
   
   <Identity 
-    Name="com.example.weedybox"
-    Publisher="CN=My Company"
-    Version="0.1.0.0" 
+    Name="com.silverroom.app"
+    Publisher="CN=SilverRoom"
+    Version="0.1.0.0"
     ProcessorArchitecture="x64" />
   
   <Properties>
-    <DisplayName>My Product</DisplayName>
-    <PublisherDisplayName>My Company</PublisherDisplayName>
-    <Description>A WeedyBox application</Description>
+    <DisplayName>SilverRoom</DisplayName>
+    <PublisherDisplayName>SilverRoom</PublisherDisplayName>
+    <Description>SilverRoom 桌面客户端</Description>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
   
@@ -29,10 +29,10 @@
   </Resources>
   
   <Applications>
-    <Application Id="com.example.weedybox" Executable="weedybox.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="com.silverroom.app" Executable="SilverRoom.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
-        DisplayName="My Product"
-        Description="A WeedyBox application"
+        DisplayName="SilverRoom"
+        Description="SilverRoom 桌面客户端"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">
@@ -41,7 +41,7 @@
       </uap:VisualElements>
       
       <Extensions>
-        <desktop:Extension Category="windows.fullTrustProcess" Executable="weedybox.exe" />
+        <desktop:Extension Category="windows.fullTrustProcess" Executable="SilverRoom.exe" />
         
         
       </Extensions>

@@ -15,10 +15,10 @@
 package service
 
 import (
-	"WeedyBox/internal/database"
-	"WeedyBox/internal/model"
-	getmeta "WeedyBox/internal/service/getMeta"
-	"WeedyBox/internal/service/scan"
+	"SilverRoom/internal/database"
+	"SilverRoom/internal/model"
+	getmeta "SilverRoom/internal/service/getMeta"
+	"SilverRoom/internal/service/scan"
 	"context"
 	"encoding/base64"
 	"encoding/json"

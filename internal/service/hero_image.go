@@ -30,10 +30,10 @@ import (
 	"strings"
 	"time"
 
-	"WeedyBox/internal/database"
-	"WeedyBox/internal/model"
-	getmeta "WeedyBox/internal/service/getMeta"
-	"WeedyBox/internal/service/scan"
+	"SilverRoom/internal/database"
+	"SilverRoom/internal/model"
+	getmeta "SilverRoom/internal/service/getMeta"
+	"SilverRoom/internal/service/scan"
 )
 
 // HeroImage 返回详情页 hero 大图的 data URL（只从本地缓存/本地 Steam 缓存取，

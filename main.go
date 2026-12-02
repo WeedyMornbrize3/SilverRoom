@@ -3,12 +3,12 @@ package main
 import (
 	"embed"
 
-	"WeedyBox/internal/database"
-	"WeedyBox/internal/service"
-	"WeedyBox/internal/service/game"
-	"WeedyBox/internal/service/getMeta"
-	"WeedyBox/internal/service/scan"
-	"WeedyBox/internal/service/stats"
+	"SilverRoom/internal/database"
+	"SilverRoom/internal/service"
+	"SilverRoom/internal/service/game"
+	"SilverRoom/internal/service/getMeta"
+	"SilverRoom/internal/service/scan"
+	"SilverRoom/internal/service/stats"
 	"log"
 	"time"
 
@@ -46,7 +46,7 @@ func main() {
 	windowService := &service.WindowService{}
 
 	sqliteService := sqlite.NewWithConfig(&sqlite.Config{
-		DBSource: "WeedyBoxDB.db",
+		DBSource: "SilverRoomDB.db",
 	})
 	dbService := &database.SQLiteService{
 		DB: sqliteService,
@@ -97,8 +97,8 @@ func main() {
 	}
 
 	app := application.New(application.Options{
-		Name:        "WeedyBox",
-		Description: "A demo of using raw HTML & CSS",
+		Name:        "SilverRoom",
+		Description: "SilverRoom 桌面客户端",
 		Services:    applicationServices,
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -109,7 +109,7 @@ func main() {
 	})
 
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: "WeedyBox",
+		Title: "SilverRoom",
 		// Window sized to the golden ratio (1000 / 618 ≈ 1.618).
 		Width:     1200,
 		Height:    741,
@@ -131,7 +131,7 @@ func main() {
 	// 菜单里额外给一个明确的「退出程序」，否则隐藏后只能靠任务管理器结束。
 	tray := app.SystemTray.New()
 	tray.SetIcon(trayIcon)
-	tray.SetTooltip("WeedyBox")
+	tray.SetTooltip("SilverRoom")
 	tray.AttachWindow(win)
 
 	// 左键点击托盘的语义：**只负责唤回，不负责隐藏**。

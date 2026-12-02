@@ -5,13 +5,13 @@ version: '3'
 
 # This information is used to generate the build assets.
 info:
-  companyName: "My Company" # The name of the company
-  productName: "My Product" # The name of the application
-  productIdentifier: "com.mycompany.myproduct" # The unique product identifier
-  description: "A program that does X" # The application description
-  copyright: "(c) 2025, My Company" # Copyright text
-  comments: "Some Product Comments" # Comments
-  version: "0.0.1" # The application version
+  companyName: "SilverRoom" # The name of the company
+  productName: "SilverRoom" # The name of the application
+  productIdentifier: "com.silverroom.app" # The unique product identifier
+  description: "SilverRoom 桌面客户端" # The application description
+  copyright: "(c) 2026, SilverRoom" # Copyright text
+  comments: "由 Wails v3 构建" # Comments
+  version: "0.1.0" # The application version
   # cfBundleIconName: "appicon" # The macOS icon name in Assets.car icon bundles (optional)
   #                               # Should match the name of your .icon file without the extension
   #                               # If not set and Assets.car exists, defaults to "appicon"
@@ -56,8 +56,12 @@ dev_mode:
       type: blocking
     - cmd: wails3 task common:dev:frontend
       type: background
+      # wails3 3.1.0 起会给这条标准前端任务自动加就绪门（等 Vite 端口可连再起应用），
+      # 不需要手写 readiness；自定义命令才需要自己写。
     - cmd: wails3 task run
       type: primary
+      # 应用退出 = 结束整个 dev 会话（3.1.0 的默认策略，这里写出来是新模板的口径）
+      exit_policy: shutdown
 
 # File Associations
 # More information at: https://v3.wails.io/noit/done/yet

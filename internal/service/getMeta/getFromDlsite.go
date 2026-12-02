@@ -53,7 +53,7 @@ const (
 	// 响应体读取上限，防止异常页面把内存吃满
 	maxBodyBytes = 8 << 20
 	// 默认 UA 里带上项目名，便于对方识别
-	defaultUserAgent = "WeedyBox/0.1 (+https://github.com/WeedyMornbrize3/WeedyBox)"
+	defaultUserAgent = "SilverRoom/0.1 (+https://github.com/WeedyMornbrize3/WeedyBox)"
 )
 
 // RJ/RE/VJ + 至少 4 位数字；新编号是 8 位数字（含前导零）

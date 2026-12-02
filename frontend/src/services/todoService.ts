@@ -2,12 +2,12 @@
 // TODO 的前端封装。2026-11-23 起「完成」功能已移除：
 // 不再有 toggleComplete / getStats（后端接口仍在，只是前端不用了）。
 
-import { TodoService } from '../../bindings/WeedyBox/internal/service'
+import { TodoService } from '../../bindings/SilverRoom/internal/service'
 import type { 
     Todo, 
     CreateTodoDTO, 
     UpdateTodoDTO 
-} from '../../bindings/WeedyBox/internal/model'
+} from '../../bindings/SilverRoom/internal/model'
 
 // 辅助函数：确保返回值不为 null
 function ensure<T>(value: T | null, message: string): T {

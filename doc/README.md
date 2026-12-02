@@ -1,4 +1,4 @@
-# WeedyBox 源码文档索引
+# SilverRoom 源码文档索引
 
 Wails v3 (Go) + Vue 3 + Pinia + UnoCSS 桌面应用。本目录只记录**常用函数及其位置**，不含教程与实现细节。
 
