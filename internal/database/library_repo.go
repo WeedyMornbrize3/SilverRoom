@@ -20,6 +20,7 @@ import (
 	"SilverRoom/internal/model"
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -43,12 +44,61 @@ const (
 	LaunchModeExe   = "exe"
 )
 
+// PlayStatus* 是「玩家游玩状态」的取值（library_works.play_status），
+// 2026-12-03 用户要求，界面在作品详情 hero 右上角。
+//
+//   - PlayStatusWishlist 想玩（**入库默认值**：用户要求「默认想玩，必须选一个」）
+//   - PlayStatusPlaying  在玩
+//   - PlayStatusFinished 玩过
+//   - PlayStatusOnHold   搁置
+//   - PlayStatusDropped  弃坑
+//
+// 取值用英文短词而不是中文：状态同时要当筛选键与可能的 URL/排序键用，
+// 中文在库文件、日志、前端比较里都更容易出岔子；显示文案由前端映射。
+const (
+	PlayStatusWishlist = "wishlist"
+	PlayStatusPlaying  = "playing"
+	PlayStatusFinished = "finished"
+	PlayStatusOnHold   = "onhold"
+	PlayStatusDropped  = "dropped"
+)
+
+// PlayStatusValues 是全部合法游玩状态（按界面显示顺序）。
+var PlayStatusValues = []string{
+	PlayStatusWishlist,
+	PlayStatusPlaying,
+	PlayStatusFinished,
+	PlayStatusOnHold,
+	PlayStatusDropped,
+}
+
+// NormalizePlayStatus 归一化游玩状态：承认大小写与别名，非法值退回「想玩」。
+//
+// 为什么不返回错误：用户要求「必须选一个」，所以任何不认识的输入都当作
+// "还没选过" 落到默认值 —— 这比让前端在切换状态时报错更符合这个字段的语义。
+func NormalizePlayStatus(status string) string {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case PlayStatusWishlist, "want", "wish":
+		return PlayStatusWishlist
+	case PlayStatusPlaying, "inprogress":
+		return PlayStatusPlaying
+	case PlayStatusFinished, "played", "done":
+		return PlayStatusFinished
+	case PlayStatusOnHold, "hold", "paused":
+		return PlayStatusOnHold
+	case PlayStatusDropped, "drop", "abandoned":
+		return PlayStatusDropped
+	}
+	return PlayStatusWishlist
+}
+
 // workColumns 列顺序固定在这里，读写共用，免得多处手写漏列。
 const workColumns = `source, work_id, name, maker, maker_id, series, series_id,
 	work_type, age_rating, release_date, cover_url, source_url, raw_json, fetched_at,
 	cover_dir, cover_path, cover_abs_path, cover_bytes, cover_suffix, game_path, launch_mode,
-	hero_dir, hero_path, hero_abs_path, hero_bytes, hero_suffix, hero_url,
+	play_status, hero_dir, hero_path, hero_abs_path, hero_bytes, hero_suffix, hero_url,
 	quit_game_time_stamp, last_launch_at, play_time_total_seconds,
+	web_rating, web_rating_count, user_rating,
 	created_at, updated_at`
 
 // normalizeSource 统一来源标识：空值一律当 dlsite（历史数据/老调用都只可能是它）。
@@ -99,6 +149,7 @@ func (s *SQLiteService) ensureLibraryTables(ctx context.Context) error {
 			cover_suffix TEXT DEFAULT '',
 			game_path TEXT DEFAULT '',
 			launch_mode TEXT DEFAULT '',
+			play_status TEXT DEFAULT 'wishlist',
 			hero_dir TEXT DEFAULT '',
 			hero_path TEXT DEFAULT '',
 			hero_abs_path TEXT DEFAULT '',
@@ -108,6 +159,9 @@ func (s *SQLiteService) ensureLibraryTables(ctx context.Context) error {
 			quit_game_time_stamp DATETIME DEFAULT '',
 			last_launch_at DATETIME DEFAULT '',
 			play_time_total_seconds INTEGER DEFAULT 0,
+			web_rating REAL DEFAULT 0,
+			web_rating_count INTEGER DEFAULT 0,
+			user_rating REAL DEFAULT 0,
 			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 			updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 			UNIQUE(source, work_id)
@@ -204,6 +258,16 @@ var libraryWorkColumns = []libraryColumn{
 	{"quit_game_time_stamp", `ALTER TABLE library_works ADD COLUMN quit_game_time_stamp DATETIME DEFAULT ''`},
 	{"last_launch_at", `ALTER TABLE library_works ADD COLUMN last_launch_at DATETIME DEFAULT ''`},
 	{"play_time_total_seconds", `ALTER TABLE library_works ADD COLUMN play_time_total_seconds INTEGER DEFAULT 0`},
+	// 2026-12-03 游玩状态：补列时给老记录直接填默认值「想玩」——
+	// 用户要求「默认想玩，必须选一个」，所以历史记录也不该是空的。
+	{"play_status", `ALTER TABLE library_works ADD COLUMN play_status TEXT DEFAULT 'wishlist'`},
+	// 2026-12-03 评分三列（用户要求「数据库的评价字段分为两份 一份网上缓存评价
+	// 一份用户评价(初始为 0 代表没有评价)」）：
+	//   - web_rating / web_rating_count 是网上抓来的缓存，会被重新抓取刷新；
+	//   - user_rating 初始 0 = 没评价，只由用户点星写入，重抓不覆盖。
+	{"web_rating", `ALTER TABLE library_works ADD COLUMN web_rating REAL DEFAULT 0`},
+	{"web_rating_count", `ALTER TABLE library_works ADD COLUMN web_rating_count INTEGER DEFAULT 0`},
+	{"user_rating", `ALTER TABLE library_works ADD COLUMN user_rating REAL DEFAULT 0`},
 }
 
 // ensureLibraryWorkColumns 给 library_works 补齐一批列（幂等）：先 PRAGMA 查有没有，没有才 ALTER。
@@ -323,10 +387,16 @@ func (s *SQLiteService) UpsertLibraryWork(ctx context.Context, w *model.LibraryW
 		quitAt = formatTimeStamp(time.Now())
 	}
 
+	// play_status 同理只在**首次入库**时写（默认「想玩」）：用户要求「必须选一个」，
+	// 而用户手动改过的状态不该因为重新抓取/重新入库被冲回默认值 —— 所以它也不在
+	// ON CONFLICT 的 SET 里，改状态只走 SetPlayStatus。
+	playStatus := NormalizePlayStatus(w.PlayStatus)
+
 	query := `INSERT INTO library_works
 		(source, work_id, name, maker, maker_id, series, series_id, work_type, age_rating,
-		 release_date, cover_url, source_url, raw_json, fetched_at, quit_game_time_stamp)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		 release_date, cover_url, source_url, raw_json, fetched_at, quit_game_time_stamp, play_status,
+		 web_rating, web_rating_count)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(source, work_id) DO UPDATE SET
 			name = excluded.name,
 			maker = excluded.maker,
@@ -340,12 +410,18 @@ func (s *SQLiteService) UpsertLibraryWork(ctx context.Context, w *model.LibraryW
 			source_url = excluded.source_url,
 			raw_json = excluded.raw_json,
 			fetched_at = excluded.fetched_at,
+			-- 网上缓存评分（2026-12-03 用户：「如果拉取到的数据不一致再改变」）：
+			-- 只有这次**真的抓到了**（> 0）才覆盖；抓不到（0 / 解析退化）保持库里旧值，
+			-- 不会因为一次网络失败把已经存下来的评分冲成 0。
+			web_rating = CASE WHEN excluded.web_rating > 0 THEN excluded.web_rating ELSE library_works.web_rating END,
+			web_rating_count = CASE WHEN excluded.web_rating_count > 0 THEN excluded.web_rating_count ELSE library_works.web_rating_count END,
 			updated_at = CURRENT_TIMESTAMP`
 
 	if err := s.Execute(ctx, query,
 		source, workID, w.Name, w.Maker, w.MakerID, w.Series, w.SeriesID,
 		w.WorkType, w.AgeRating, w.ReleaseDate, w.CoverURL, w.SourceURL,
-		w.RawJSON, w.FetchedAt, quitAt,
+		w.RawJSON, w.FetchedAt, quitAt, playStatus,
+		w.WebRating, w.WebRatingCount,
 	); err != nil {
 		return fmt.Errorf("写入作品失败: %w", err)
 	}
@@ -592,6 +668,156 @@ func (s *SQLiteService) SetLaunchMode(ctx context.Context, source, workID, mode 
 		return fmt.Errorf("记录启动方式失败: %w", err)
 	}
 	return nil
+}
+
+// GetPlayStatus 读一个作品的游玩状态（2026-12-03）。
+// 库里没有这条记录 / 这一格是空的（老库刚补列）都返回默认值「想玩」。
+func (s *SQLiteService) GetPlayStatus(ctx context.Context, source, workID string) (string, error) {
+	if s == nil || s.DB == nil {
+		return PlayStatusWishlist, nil
+	}
+	workID = normalizeWorkID(workID)
+	if workID == "" {
+		return PlayStatusWishlist, nil
+	}
+	if err := s.ensureLibraryTables(ctx); err != nil {
+		return PlayStatusWishlist, err
+	}
+	rows, err := s.Query(ctx,
+		`SELECT play_status FROM library_works WHERE source = ? AND work_id = ?`,
+		normalizeSource(source), workID)
+	if err != nil {
+		return PlayStatusWishlist, fmt.Errorf("查询游玩状态失败: %w", err)
+	}
+	if len(rows) == 0 {
+		return PlayStatusWishlist, nil
+	}
+	return NormalizePlayStatus(textOf(rows[0]["play_status"])), nil
+}
+
+// SetPlayStatus 写一个作品的游玩状态（hero 右上角那颗胶囊点选后调用）。
+//
+// 与 SetLaunchMode / SetGamePath 同一条原则：只更新**已在游戏库里**的作品，
+// 库里没有就报错 —— 不顺手插一条只有状态的空壳记录（前端也按"未入库不显示胶囊"挡掉）。
+// 非法取值不报错而是归一化成「想玩」（NormalizePlayStatus 的语义，见那里注释）。
+func (s *SQLiteService) SetPlayStatus(ctx context.Context, source, workID, status string) (string, error) {
+	if s == nil || s.DB == nil {
+		return "", fmt.Errorf("数据库未就绪")
+	}
+	workID = normalizeWorkID(workID)
+	if workID == "" {
+		return "", fmt.Errorf("work_id 为空，无法记录游玩状态")
+	}
+	source = normalizeSource(source)
+	if err := s.ensureLibraryTables(ctx); err != nil {
+		return "", err
+	}
+	row, err := s.FindLibraryWork(ctx, source, workID)
+	if err != nil {
+		return "", err
+	}
+	if row == nil {
+		return "", fmt.Errorf("作品 %s 不在游戏库中，无法记录游玩状态（请先入库）", workID)
+	}
+
+	normalized := NormalizePlayStatus(status)
+	if err := s.Execute(ctx,
+		`UPDATE library_works SET play_status = ?, updated_at = CURRENT_TIMESTAMP
+		 WHERE source = ? AND work_id = ?`,
+		normalized, source, workID); err != nil {
+		return "", fmt.Errorf("记录游玩状态失败: %w", err)
+	}
+	return normalized, nil
+}
+
+// ===== 评分（2026-12-03）=====
+//
+// 用户要求「数据库的评价字段分为两份 一份网上缓存评价 一份用户评价(初始为 0 代表没有评价)」：
+//   - 网上缓存评价（web_rating / web_rating_count）由入库/重新抓取写，见 UpsertLibraryWork；
+//   - 用户评价（user_rating）只走 SetUserRating，重新抓取永远不碰它。
+
+// UserRatingValues 是用户评价允许的取值：0（没有评价）+ 0.5 ~ 5 每一档。
+// 用户定的是半星粒度（与网上评分的显示口径一致）。
+const (
+	// UserRatingMax 用户评价上限（5 星）
+	UserRatingMax = 5.0
+	// UserRatingStep 最小刻度（半星）
+	UserRatingStep = 0.5
+)
+
+// SetWebRating 只更新「网上缓存评分」两列（不动 raw_json、不动用户评价）。
+//
+// 用途（2026-12-03）：老库记录是本次改版之前入库的，web_rating 还是 0 ——
+// 打开详情页时如果 raw_json 里其实有商店评分，就用这里**补写一次**；
+// 以及抓到的值与库里不一致时才改（用户：「如果拉取到的数据不一致再改变」）。
+//
+// 作品不在库里时**不报错**：Fetch 是只读路径，没入库的作品本来就该什么都不写。
+func (s *SQLiteService) SetWebRating(ctx context.Context, source, workID string, rating float64, count int64) error {
+	if s == nil || s.DB == nil {
+		return nil
+	}
+	workID = normalizeWorkID(workID)
+	if workID == "" {
+		return fmt.Errorf("work_id 为空，无法记录网上评分")
+	}
+	if err := s.ensureLibraryTables(ctx); err != nil {
+		return err
+	}
+	if err := s.Execute(ctx,
+		`UPDATE library_works SET web_rating = ?, web_rating_count = ?, updated_at = CURRENT_TIMESTAMP
+		 WHERE source = ? AND work_id = ?`,
+		rating, count, normalizeSource(source), workID); err != nil {
+		return fmt.Errorf("记录网上评分失败: %w", err)
+	}
+	return nil
+}
+
+// NormalizeUserRating 把任意分数收拢到「0 或 0.5 的整数倍、且不超过 5」。
+// 0 表示"没有评价"（用户要求初始为 0），所以负数与非法值一律回到 0。
+func NormalizeUserRating(value float64) float64 {
+	if value <= 0 {
+		return 0
+	}
+	if value > UserRatingMax {
+		value = UserRatingMax
+	}
+	// 四舍五入到最近的半星档，避免前端传上来 3.7000001 这种浮点残渣
+	return float64(int(value/UserRatingStep+0.5)) * UserRatingStep
+}
+
+// SetUserRating 写一个作品的**用户自定义评价**（0 = 清空评价）。
+//
+// 与 SetPlayStatus / SetGamePath 同一条原则：只更新**已在游戏库里**的作品，
+// 库里没有就报错 —— 用户评价跟着库记录走，不凭空造空壳行。
+// 返回归一化后的分值（前端据此校正星星）。
+func (s *SQLiteService) SetUserRating(ctx context.Context, source, workID string, rating float64) (float64, error) {
+	if s == nil || s.DB == nil {
+		return 0, fmt.Errorf("数据库未就绪")
+	}
+	workID = normalizeWorkID(workID)
+	if workID == "" {
+		return 0, fmt.Errorf("work_id 为空，无法记录用户评价")
+	}
+	source = normalizeSource(source)
+	if err := s.ensureLibraryTables(ctx); err != nil {
+		return 0, err
+	}
+	row, err := s.FindLibraryWork(ctx, source, workID)
+	if err != nil {
+		return 0, err
+	}
+	if row == nil {
+		return 0, fmt.Errorf("作品 %s 不在游戏库中，无法记录用户评价（请先入库）", workID)
+	}
+
+	normalized := NormalizeUserRating(rating)
+	if err := s.Execute(ctx,
+		`UPDATE library_works SET user_rating = ?, updated_at = CURRENT_TIMESTAMP
+		 WHERE source = ? AND work_id = ?`,
+		normalized, source, workID); err != nil {
+		return 0, fmt.Errorf("记录用户评价失败: %w", err)
+	}
+	return normalized, nil
 }
 
 // ===== 游玩统计（quitGameTimeStamp / lastLaunchAt / playTimeTotalSeconds）=====
@@ -862,6 +1088,7 @@ func rowToLibraryWork(row map[string]interface{}) model.LibraryWork {
 		CoverSuffix:  textOf(row["cover_suffix"]),
 		GamePath:     textOf(row["game_path"]),
 		LaunchMode:   strings.ToLower(strings.TrimSpace(textOf(row["launch_mode"]))),
+		PlayStatus:   NormalizePlayStatus(textOf(row["play_status"])),
 		HeroDir:      textOf(row["hero_dir"]),
 		HeroPath:     textOf(row["hero_path"]),
 		HeroAbsPath:  textOf(row["hero_abs_path"]),
@@ -872,6 +1099,10 @@ func rowToLibraryWork(row map[string]interface{}) model.LibraryWork {
 		QuitGameTimeStamp:    textOf(row["quit_game_time_stamp"]),
 		LastLaunchAt:         textOf(row["last_launch_at"]),
 		PlayTimeTotalSeconds: intOf(row["play_time_total_seconds"]),
+
+		WebRating:      floatOf(row["web_rating"]),
+		WebRatingCount: intOf(row["web_rating_count"]),
+		UserRating:     floatOf(row["user_rating"]),
 
 		CreatedAt: timeOf(row["created_at"]),
 		UpdatedAt: timeOf(row["updated_at"]),
@@ -899,6 +1130,26 @@ func intOf(v interface{}) int64 {
 		return int64(value)
 	case float64:
 		return int64(value)
+	default:
+		return 0
+	}
+}
+
+// floatOf 把行里的 REAL 列转成 float64（评分列用；老库没有这一列时是 nil → 0）。
+// 驱动对 REAL 列可能给 float64 / int64 / 字符串，都认；其它情况按 0 处理。
+func floatOf(v interface{}) float64 {
+	switch value := v.(type) {
+	case float64:
+		return value
+	case int64:
+		return float64(value)
+	case int:
+		return float64(value)
+	case string:
+		if parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil {
+			return parsed
+		}
+		return 0
 	default:
 		return 0
 	}

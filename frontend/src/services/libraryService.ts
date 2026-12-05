@@ -22,6 +22,43 @@ export const LIBRARY_SOURCE_DLSITE: LibrarySource = 'dlsite'
 export const LIBRARY_SOURCE_STEAM: LibrarySource = 'steam'
 
 /**
+ * 游玩状态（2026-12-03 用户要求，界面在作品详情 hero 右上角）。
+ *
+ * 取值与后端 `database.PlayStatus*` 一一对应；**没有"未标记"**：
+ * 用户明确「默认想玩，必须选一个」，所以入库初始值就是 `wishlist`，
+ * 前端也从不显示空状态（老记录读回来由后端归一化成 wishlist）。
+ */
+export type LibraryPlayStatus = 'wishlist' | 'playing' | 'finished' | 'onhold' | 'dropped'
+
+/** 入库默认状态：与后端 default 一致，前端在拿不到值时兜底用它 */
+export const LIBRARY_PLAY_STATUS_DEFAULT: LibraryPlayStatus = 'wishlist'
+
+/**
+ * 五个状态的显示顺序与文案（界面按这个顺序排下拉项）。
+ * 单独列出来是因为后端只存英文键，中文文案只在前端存在。
+ */
+export const LIBRARY_PLAY_STATUSES: ReadonlyArray<{ value: LibraryPlayStatus; label: string }> = [
+  { value: 'wishlist', label: '想玩' },
+  { value: 'playing', label: '在玩' },
+  { value: 'finished', label: '玩过' },
+  { value: 'onhold', label: '搁置' },
+  { value: 'dropped', label: '弃坑' },
+]
+
+/** 把后端/存档里的任意字符串收窄成合法状态（不认识的一律当作「想玩」） */
+export function normalizePlayStatus(value: unknown): LibraryPlayStatus {
+  const key = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  const found = LIBRARY_PLAY_STATUSES.find((item) => item.value === key)
+  return found ? found.value : LIBRARY_PLAY_STATUS_DEFAULT
+}
+
+/** 状态的显示文案（未知值按「想玩」显示） */
+export function playStatusLabel(status: unknown): string {
+  const key = normalizePlayStatus(status)
+  return LIBRARY_PLAY_STATUSES.find((item) => item.value === key)?.label ?? '想玩'
+}
+
+/**
  * 缓存优先取回来的作品 = 后端抓到的原始 json + 这几个库侧字段。
  * 后端是在同一份 map 上"额外注入"这些键，所以字段与 WorkMeta 兼容。
  */
@@ -43,6 +80,20 @@ export interface LibraryMeta extends WorkMeta {
    * steam 源走 Steam URL，其它源跑本地 exe）；'steam' / 'exe' = 用户显式选过。
    */
   launchMode?: string
+  /**
+   * 游玩状态（2026-12-03）：想玩 / 在玩 / 玩过 / 搁置 / 弃坑。
+   * 后端总给一个合法值（老记录归一化成 wishlist），所以这里出现空串只可能是
+   * 极老的缓存，渲染时用 normalizePlayStatus 兜底。
+   */
+  playStatus?: string
+  /**
+   * 用户自定义评价（2026-12-03）：0–5、0.5 一档，**0 = 没有评价**。
+   * 与 work 上的 userRating 同一个值（后端 decorate 注入）。
+   */
+  userRating?: number
+  /** 网上缓存评分（0–5，0 = 没抓到）+ 评价条数 */
+  webRating?: number
+  webRatingCount?: number
   /** hero 大图的本地缓存（2026-11-27）：目录 / 相对路径 / 绝对路径 / 大小 / 后缀 / 来源 URL */
   heroDir?: string
   heroPath?: string
@@ -211,5 +262,38 @@ export const libraryApi = {
     source: LibrarySource = LIBRARY_SOURCE_DLSITE,
   ): Promise<TagSet> {
     return ensure<TagSet>(await LibraryService.SetTags(workId, source, tags), '保存标签失败：后端未返回结果')
+  },
+
+  /**
+   * 改一个作品的游玩状态（2026-12-03，hero 右上角那颗胶囊点选后调用）。
+   *
+   * 只对**已入库**的作品有效（未入库时界面不显示这颗胶囊，后端也会报错）。
+   * 返回归一化后的状态；非法取值后端不报错、落到「想玩」。
+   * 与标签完全独立：改状态不会动标签，改标签也不会动状态。
+   */
+  async setPlayStatus(
+    workId: string,
+    status: LibraryPlayStatus,
+    source: LibrarySource = LIBRARY_SOURCE_DLSITE,
+  ): Promise<LibraryPlayStatus> {
+    const result = await LibraryService.SetPlayStatus(workId, source, status)
+    return normalizePlayStatus(result)
+  },
+
+  /**
+   * 写用户自定义评价（2026-12-03，作品信息页那颗可点的星调用）。
+   *
+   * rating 是 0–5、0.5 一档；**0 = 清空评价**（用户要求初始 0 代表没评价）。
+   * 只改库里的 user_rating 那一列 —— 网上缓存评分（web_rating）与元数据都不受影响。
+   * 只对**已入库**的作品有效（未入库时星是只读的，后端也会报错）。
+   * 返回后端归一化后的分值（前端据此校正显示）。
+   */
+  async setUserRating(
+    workId: string,
+    rating: number,
+    source: LibrarySource = LIBRARY_SOURCE_DLSITE,
+  ): Promise<number> {
+    const result = await LibraryService.SetUserRating(workId, source, rating)
+    return typeof result === 'number' && Number.isFinite(result) ? result : 0
   },
 }

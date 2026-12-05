@@ -35,16 +35,21 @@ const statsQueryTimeout = 5 * time.Second
 // From / To 都是**本地日期**（YYYY-MM-DD），闭区间（两边都含）：
 // 用户看到的是「11-24 到 11-30」这样的日期，用日期比较最不容易出歧义。
 // 空 From / To = 不限那一侧。
+//
+// WorkID 是 2026-12-03 新增的「只看一个作品」维度（作品详情页的「游戏统计」tab 用）：
+// 它只在这些聚合查询里生效，认不出的编号等价于「这个作品没有任何游玩记录」，
+// 前端拿到的就是空结果 —— 正好是要显示的空态，不必另开一套错误分支。
 type StatsRange struct {
 	From   string
 	To     string
 	Source string // 空 = 所有来源
+	WorkID string // 空 = 所有作品；非空 = 只看这一个（配合 Source 精确定位）
 }
 
 // dayFilter 生成 work_play_time 的 WHERE 子句与参数（day 是 YYYY-MM-DD 文本，可直接比较）。
 func (r StatsRange) dayFilter(alias string) (string, []interface{}) {
-	clauses := make([]string, 0, 3)
-	args := make([]interface{}, 0, 3)
+	clauses := make([]string, 0, 4)
+	args := make([]interface{}, 0, 4)
 	if day := strings.TrimSpace(r.From); day != "" {
 		clauses = append(clauses, alias+"day >= ?")
 		args = append(args, day)
@@ -57,6 +62,10 @@ func (r StatsRange) dayFilter(alias string) (string, []interface{}) {
 		clauses = append(clauses, alias+"source = ?")
 		args = append(args, src)
 	}
+	if workID := normalizeWorkID(r.WorkID); workID != "" {
+		clauses = append(clauses, alias+"work_id = ?")
+		args = append(args, workID)
+	}
 	return joinWhere(clauses), args
 }
 
@@ -66,8 +75,8 @@ func (r StatsRange) dayFilter(alias string) (string, []interface{}) {
 // 一段从 23:40 玩到次日 00:20 的会话算在开始那天，和大多数人"这算哪天玩的"直觉一致；
 // 而日桶那边是被切成两天的。两者口径不同但各自自洽，报表里不混着看就行。
 func (r StatsRange) sessionFilter() (string, []interface{}) {
-	clauses := make([]string, 0, 3)
-	args := make([]interface{}, 0, 3)
+	clauses := make([]string, 0, 4)
+	args := make([]interface{}, 0, 4)
 	if day := strings.TrimSpace(r.From); day != "" {
 		clauses = append(clauses, "substr(started_at, 1, 10) >= ?")
 		args = append(args, day)
@@ -79,6 +88,10 @@ func (r StatsRange) sessionFilter() (string, []interface{}) {
 	if src := strings.ToLower(strings.TrimSpace(r.Source)); src != "" {
 		clauses = append(clauses, "source = ?")
 		args = append(args, src)
+	}
+	if workID := normalizeWorkID(r.WorkID); workID != "" {
+		clauses = append(clauses, "work_id = ?")
+		args = append(args, workID)
 	}
 	return joinWhere(clauses), args
 }
@@ -272,6 +285,24 @@ func formatTimeOf(v interface{}) string {
 	return formatTimeStamp(timeOf(v))
 }
 
+// metaFilter 生成 work_play_sessions 的「只看来源/作品、不看日期」的 WHERE 子句。
+//
+// 与 sessionFilter 的唯一差别是不带 From / To —— 用在 SessionsTotal / SessionsSince
+// 这类「这个作品到底有没有会话记录」的判断上（它们问的是全历史，不受区间影响）。
+func (r StatsRange) metaFilter() (string, []interface{}) {
+	clauses := make([]string, 0, 2)
+	args := make([]interface{}, 0, 2)
+	if src := strings.ToLower(strings.TrimSpace(r.Source)); src != "" {
+		clauses = append(clauses, "source = ?")
+		args = append(args, src)
+	}
+	if workID := normalizeWorkID(r.WorkID); workID != "" {
+		clauses = append(clauses, "work_id = ?")
+		args = append(args, workID)
+	}
+	return joinWhere(clauses), args
+}
+
 // ===== 时段分布（按小时）=====
 
 // PlaySessionSpan 是一段会话的起止（时段分布要按真实重叠小时切分）。
@@ -373,9 +404,12 @@ func (s *SQLiteService) GetPlayOverview(ctx context.Context, r StatsRange) (mode
 		out.LastPlayedAt = formatTimeOf(sessRows[0]["last_at"])
 	}
 
-	// 不受区间限制的会话表元信息：前端据此提示"哪些日子只有时长没有次数"
+	// 不受**区间**限制的会话表元信息：前端据此提示"哪些日子只有时长没有次数"。
+	// ⚠️ 但**要**受 Source / WorkID 限制：作品详情页问的是「这个作品有没有会话记录」，
+	// 拿全表的总数会让它误以为「有数据」，于是画出一张 24 个小时全 0 的时段图。
+	metaWhere, metaArgs := r.metaFilter()
 	allRows, err := s.Query(ctx,
-		`SELECT COUNT(*) AS sessions, MIN(started_at) AS first_at FROM work_play_sessions`)
+		`SELECT COUNT(*) AS sessions, MIN(started_at) AS first_at FROM work_play_sessions`+metaWhere, metaArgs...)
 	if err != nil {
 		return out, fmt.Errorf("读取游玩区间总览失败: %w", err)
 	}

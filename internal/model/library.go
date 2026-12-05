@@ -43,6 +43,27 @@ type LibraryWork struct {
 	// 其它源直接跑游戏程序）；"steam" = steam://rungameid/<appid>；"exe" = 本地 exe。
 	// 与 GamePath 一样单独维护，Upsert 不会覆盖它。
 	LaunchMode string `json:"launchMode,omitempty"`
+	// PlayStatus 是用户的游玩状态（2026-12-03 新增）：想玩 / 在玩 / 玩过 / 搁置 / 弃坑，
+	// 取值见 database 的 PlayStatus* 常量，界面在作品详情 hero 右上角。
+	// **刻意独立于标签**（work_tags）：标签编辑器是整份覆盖写，状态混进标签会在
+	// 用户整理标签时被一起冲掉；独立成列还能直接做游戏库筛选与统计。
+	// 空串 = 加这一列之前入库的老记录，前端按「想玩」显示（与入库默认值等价）。
+	PlayStatus string `json:"playStatus,omitempty"`
+
+	// ===== 评分（2026-12-03 用户要求：DB 里存两份，网上缓存 + 用户自己）=====
+	//
+	// 用户原话：「数据库的评价字段分为两份 一份网上缓存评价 一份用户评价(初始为 0 代表没有评价)」。
+	//   - WebRating / WebRatingCount：从商店页爬来的汇总评分（0–5 分制 + 评价条数），
+	//     入库时写一次；之后再爬到的**值不同才更新**（抓不到 / 抓到空的保持旧值，
+	//     见 UpsertLibraryWork 的 CASE），这样"网上缓存评价"不会被一次解析退化冲掉。
+	//   - UserRating：用户自己打的分（0–5，0.5 一档），**0 = 没有评价**；
+	//     只由用户点星星写入（SetUserRating），重新抓取元数据永远不碰它。
+	//
+	// 为什么不继续只放在 raw_json 里：raw_json 是"商店原样数据"，
+	// 重新抓取整份替换；用户自己的评价必须独立成一列才能保证不被覆盖。
+	WebRating      float64 `json:"webRating"`
+	WebRatingCount int64   `json:"webRatingCount"`
+	UserRating     float64 `json:"userRating"`
 
 	// ===== 游玩统计（2026-11-27 用户要求）=====
 	//

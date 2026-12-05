@@ -233,3 +233,75 @@ func TestStats_SourceFilter(t *testing.T) {
 func ptrWork(work model.LibraryWork) *model.LibraryWork {
 	return &work
 }
+
+// 作品过滤（2026-12-03 作品详情页「游戏统计」tab 要复用这套聚合）：
+// 只要把 WorkID 填上，五个接口都应该只算这一个作品；
+// 另外 SessionsTotal / SessionsSince 是「全历史」口径 —— 它不受区间影响，
+// 但**必须**受作品限制，否则作品页会误以为有时段数据。
+func TestStats_WorkIDFilter(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+
+	target := sampleWork()
+	target.WorkID = "RJ01721474"
+	target.Name = "目标作品"
+	other := sampleWork()
+	other.WorkID = "RJ09999999"
+	other.Name = "别的作品"
+	for _, w := range []model.LibraryWork{target, other} {
+		if err := s.UpsertLibraryWork(ctx, ptrWork(w)); err != nil {
+			t.Fatalf("入库失败: %v", err)
+		}
+	}
+
+	day := time.Date(2026, 11, 26, 20, 0, 0, 0, time.Local)
+	seedSession(t, s, SourceDLsite, "RJ01721474", day, day.Add(2*time.Hour))
+	seedSession(t, s, SourceDLsite, "RJ09999999", day.Add(3*time.Hour), day.Add(4*time.Hour))
+
+	r := StatsRange{WorkID: "rj01721474"} // 顺带验一下大小写归一化
+
+	overview, err := s.GetPlayOverview(ctx, r)
+	if err != nil {
+		t.Fatalf("读取总览失败: %v", err)
+	}
+	if overview.TotalSeconds != 7200 || overview.SessionCount != 1 || overview.WorkCount != 1 {
+		t.Errorf("作品过滤没生效: %+v", overview)
+	}
+	if overview.SessionsTotal != 1 {
+		t.Errorf("SessionsTotal 应只算这个作品（1），实际 %d", overview.SessionsTotal)
+	}
+
+	days, err := s.ListPlayDayTotals(ctx, r)
+	if err != nil {
+		t.Fatalf("查询每日时长失败: %v", err)
+	}
+	if len(days) != 1 || days[0].Seconds != 7200 || days[0].Sessions != 1 {
+		t.Errorf("单日时长应只算这个作品: %+v", days)
+	}
+
+	ranks, err := s.ListPlayWorkRanks(ctx, r, 10)
+	if err != nil {
+		t.Fatalf("查询名次失败: %v", err)
+	}
+	if len(ranks) != 1 || ranks[0].WorkID != "RJ01721474" || ranks[0].Seconds != 7200 {
+		t.Errorf("名次应只有目标作品: %+v", ranks)
+	}
+
+	spans, err := s.ListPlaySessionSpans(ctx, r)
+	if err != nil {
+		t.Fatalf("读取区间失败: %v", err)
+	}
+	if len(spans) != 1 || spans[0].WorkID != "RJ01721474" {
+		t.Errorf("会话区间应只有目标作品: %+v", spans)
+	}
+
+	// 一个从来没玩过的作品：处处为空，不能报错
+	empty := StatsRange{WorkID: "RJ00000000"}
+	emptyOverview, err := s.GetPlayOverview(ctx, empty)
+	if err != nil {
+		t.Fatalf("空作品不该报错: %v", err)
+	}
+	if emptyOverview.TotalSeconds != 0 || emptyOverview.SessionsTotal != 0 {
+		t.Errorf("没玩过的作品应全是 0: %+v", emptyOverview)
+	}
+}

@@ -55,9 +55,11 @@ html, body, #app {
 
   /* 压在图片上的文字与遮罩（作品详情页 hero 大背景图）：
      游戏画面本身是深色图，与界面主题无关，所以两套主题下都用白字 + 黑色半透明遮罩。
-     theme.ts 也会写这两个变量，这里只是无 JS 时的兜底。 */
+     theme.ts 也会写这两个变量（并额外给出 --color-hero-veil-mix = 阴影层的乘底色），
+     这里只是无 JS 时的兜底。 */
   --color-text-on-image: #ffffff;
   --color-hero-veil: rgba(0, 0, 0, 0.55);
+  --color-hero-veil-mix: #1b1d26;
 }
 
 [data-theme="dark"] {

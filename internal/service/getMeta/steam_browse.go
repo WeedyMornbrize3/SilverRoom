@@ -797,3 +797,26 @@ func (s *MetaApiService) MatchSteamAppByFolder(ctx context.Context, folderName s
 func (s *MetaApiService) FetchSteamStats(ctx context.Context, appID string) (map[string]any, error) {
 	return s.ensure().FetchSteamStats(ctx, appID)
 }
+
+// FetchSteamReviewSummary 只取「好评率 + 评测条数」（2026-12-03 入库时给游戏库
+// 缓存网上评分用）。只是 fetchSteamBrowse 的一层薄封装：
+// 入库 / 重新抓取时多这一次请求，把好评率存进 library_works.web_rating，
+// 这样列表页与详情页不用再联网也有分可显示。
+//
+// 拿不到（网络失败 / 该条目没有评价）时返回 ok=false，**不报错** —— 入库不该
+// 因为一个可选的评分字段失败。
+func (s *MetaApiService) FetchSteamReviewSummary(ctx context.Context, appID string) (percent int, count int64, ok bool) {
+	appID = NormalizeSteamAppID(appID)
+	if appID == "" {
+		return 0, 0, false
+	}
+	items, err := s.ensure().fetchSteamBrowse(ctx, []string{appID})
+	if err != nil || len(items) == 0 {
+		return 0, 0, false
+	}
+	reviews := items[0].Reviews.SummaryFiltered
+	if reviews.ReviewCount <= 0 || reviews.PercentPositive <= 0 {
+		return 0, 0, false
+	}
+	return reviews.PercentPositive, reviews.ReviewCount, true
+}

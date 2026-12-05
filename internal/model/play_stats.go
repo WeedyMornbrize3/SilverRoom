@@ -63,7 +63,7 @@ type PlayOverview struct {
 	// SessionsSince 是会话表里最早的一条启动时间（不受区间限制）。
 	// 前端据此提示「X 日之前的时长只有日桶、没有时段/次数」。
 	SessionsSince string `json:"sessionsSince"`
-	// SessionsTotal 是会话表里的总行数（不受区间限制）：
+	// SessionsTotal 是会话表里的总行数（不受**区间**限制，但要受来源/作品限制）：
 	// 0 = 还没产生过任何会话记录，时段分布整块不可用。
 	SessionsTotal int64 `json:"sessionsTotal"`
 }

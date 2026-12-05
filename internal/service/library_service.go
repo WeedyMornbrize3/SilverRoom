@@ -24,8 +24,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -96,6 +98,9 @@ func (s *LibraryService) Fetch(ctx context.Context, req FetchWorkRequest) (map[s
 			// 只复用**完整**的 raw_json：旧版本写下的空壳（只有名字+封面）这里当作没缓存，
 			// 联网重抓一份（只读、不写库）—— 否则详情页永远显示不出社团/形式/发售日。
 			if work, ok := workFromRawJSON(row); ok && workIsComplete(work) {
+				// 老记录（本次改版之前入库的）web_rating 还是 0：顺手把 raw_json 里
+				// 已有的商店评分补写一次；值不一致时才改（用户 2026-12-03 口径）。
+				row = s.syncWebRating(ctx, source, workID, work, row)
 				return decorate(work, row, true), nil
 			}
 			// raw_json 坏了或残缺 → 当作没缓存，重新抓一份
@@ -115,7 +120,41 @@ func (s *LibraryService) Fetch(ctx context.Context, req FetchWorkRequest) (map[s
 	// 强制刷新（refresh=true）也要把库里的记录挂回来：封面指针与 game_path 决定
 	// 「入库 / 游戏启动」按钮和封面显示，不该因为"这次走了网络"就丢。
 	row, _ := s.DB.FindLibraryWork(ctx, source, workID)
+	keepUserFields(work, row)
+	// 刚抓到的网上评分与库里不一致时同步一次（用户 2026-12-03：
+	// 「爬取的游戏评价先入库数据库一次，如果拉取到的数据不一致再改变」）。
+	row = s.syncWebRating(ctx, source, workID, work, row)
 	return decorate(work, row, false), nil
+}
+
+// syncWebRating 让库里的「网上缓存评分」跟上这次拿到的数据，返回（可能更新过的）行。
+//
+// 用户 2026-12-03 的原话：「爬取的游戏评价先[写]入数据库一次 如果拉取到的数据不一致再改变」。
+// 落成两条规则：
+//   - 库里没有值（老记录 = 0）→ 写一次；
+//   - 有值但与这次抓到的不一致 → 改成新的；
+//   - 一模一样 / 这次没抓到 → 一次 SQL 都不发。
+//
+// 只碰 web_rating / web_rating_count 两列；用户评价与 raw_json 都不动。
+// 写库失败不影响浏览：返回原始行，页面上照常显示（下次再补）。
+func (s *LibraryService) syncWebRating(ctx context.Context, source, workID string, work map[string]any, row *model.LibraryWork) *model.LibraryWork {
+	if row == nil {
+		return row
+	}
+	rating, count := webRatingOf(work)
+	if rating <= 0 {
+		return row
+	}
+	if math.Abs(row.WebRating-rating) < 1e-6 && row.WebRatingCount == count {
+		return row
+	}
+	if err := s.DB.SetWebRating(ctx, source, workID, rating, count); err != nil {
+		return row
+	}
+	updated := *row
+	updated.WebRating = rating
+	updated.WebRatingCount = count
+	return &updated
 }
 
 // fetchSteamWork 取一个 Steam 游戏：**缓存优先**（库里已有完整 raw_json 就直接读）。
@@ -140,10 +179,42 @@ func (s *LibraryService) fetchSteamWork(ctx context.Context, appID string, refre
 	if err != nil {
 		return nil, err
 	}
+	// appdetails 没有好评率：刷新时也顺手补一次（拿不到就算了，库里旧值不动）
+	fillSteamWebRating(ctx, s.ensureMeta(), appID, work)
 	// 与 DLsite 分支同理：刷新也挂上库里的封面/位置指针
 	row, _ := s.DB.FindLibraryWork(ctx, database.SourceSteam, appID)
+	keepUserFields(work, row)
+	row = s.syncWebRating(ctx, database.SourceSteam, appID, work, row)
 	return decorate(work, row, false), nil
 }
+
+// keepUserFields 把「只属于用户、抓取拿不到」的字段从库里那行搬回到刚抓回来的 work 上。
+//
+// 为什么必须有这一步（2026-12-02 实测出来的问题）：Fetch(refresh=true) 是**联网重新解析**，
+// 返回的 map 只有来源站能给的东西；raw_json 里用户自己写的内容（当前是 review 短评）
+// 不在网络结果里，于是刷新一次详情页上就"消失"了 —— 虽然库里的数据其实还在。
+// 这与 UpdateMeta 的承诺（「重新抓取只读，不覆盖编辑过的内容」）是同一件事，
+// 所以统一在这里兜：清单位于 userOnlyFields，加新的用户字段时只改那一处。
+func keepUserFields(work map[string]any, row *model.LibraryWork) {
+	if work == nil || row == nil {
+		return
+	}
+	stored, ok := workFromRawJSON(row)
+	if !ok {
+		return
+	}
+	for _, key := range userOnlyFields {
+		if value, has := stored[key]; has && !isEmptyFieldValue(value) {
+			work[key] = value
+		}
+	}
+}
+
+// userOnlyFields 是「只在库里存在、来源站抓不到」的字段清单（raw_json 的键）。
+//   - review：用户自己的短评（2026-12-02 新增，作品信息页右下角）
+//
+// 加字段时同步改：这里、frontend 的 WorkMeta、MetaWorkEditorForm 的 draft/buildPatch。
+var userOnlyFields = []string{"review"}
 
 // StoreRequest 是「入库」的入参：来源 + 编号，外加**游戏启动位置的来源**。
 //
@@ -294,6 +365,12 @@ func (s *LibraryService) storeSteamWork(ctx context.Context, appID, gamePath str
 					return nil, ierr
 				}
 			}
+			// 老库记录的网上评分还是 0（本次改版之前入库的）：补抓一次并写库。
+			// 用户原话：「爬取的游戏评价先内[入]数据库一次，如果拉取到的数据不一致再改变」——
+			// 所以只在缺值/不一致时才写，抓不到就保持原样。
+			if row.WebRating <= 0 {
+				backfillSteamWebRating(ctx, s.ensureMeta(), s.DB, appID)
+			}
 			if saved, ferr := s.DB.FindLibraryWork(ctx, database.SourceSteam, appID); ferr == nil && saved != nil {
 				return decorate(work, saved, true), nil
 			}
@@ -309,6 +386,10 @@ func (s *LibraryService) storeSteamWork(ctx context.Context, appID, gamePath str
 	if !workIsComplete(work) {
 		return nil, fmt.Errorf("Steam 游戏 %s 的元数据不完整（缺少名称或详情字段），已取消入库", appID)
 	}
+	// appdetails 只有评测数、没有好评率：多请求一次 GetItems，把好评率换算成 5 星制
+	// 塞进 work["webRating"]，rowFromWork 会把它落进 web_rating 列。
+	// 拿不到就留空（0）—— 入库不该因为一个可选字段失败，Upsert 也不会把旧值冲掉。
+	fillSteamWebRating(ctx, s.ensureMeta(), appID, work)
 
 	row := rowFromWork(database.SourceSteam, work)
 	row.WorkID = appID
@@ -330,6 +411,41 @@ func (s *LibraryService) storeSteamWork(ctx context.Context, appID, gamePath str
 		return decorate(work, saved, false), nil
 	}
 	return decorate(work, nil, false), nil
+}
+
+// fillSteamWebRating 给一份刚抓到的 Steam 元数据补上「网上缓存评分」。
+//
+// 为什么需要单独一步：appdetails（商店详情）里只有 recommendations.total（评测数），
+// **没有好评率**；好评率在 GetItems 的 reviews.summary_filtered 里。
+// 所以入库 / 重新抓取时多请求一次，把 percentPositive / 20 换算成 5 星制
+// （与前端 ratingStars 的 Steam 口径完全一致：98% → 4.9，再向上取到 0.5 档由前端做）。
+//
+// 拿不到（网络失败 / 该条目没有评测）就什么都不写：work 上不放 webRating，
+// rowFromWork 得到 0，UpsertLibraryWork 的 CASE 会保住库里已有的值。
+func fillSteamWebRating(ctx context.Context, meta *getmeta.MetaApiService, appID string, work map[string]any) {
+	if meta == nil || work == nil {
+		return
+	}
+	percent, count, ok := meta.FetchSteamReviewSummary(ctx, appID)
+	if !ok || percent <= 0 {
+		return
+	}
+	work["webRating"] = float64(percent) / 20
+	work["webRatingCount"] = count
+}
+
+// backfillSteamWebRating 给**已经在库里**的老记录补一次网上评分。
+// 只在库里 web_rating <= 0 时调用（见 storeSteamWork），失败静默 —— 补历史数据
+// 不该打断用户的正常操作。
+func backfillSteamWebRating(ctx context.Context, meta *getmeta.MetaApiService, db *database.SQLiteService, appID string) {
+	if meta == nil || db == nil {
+		return
+	}
+	percent, count, ok := meta.FetchSteamReviewSummary(ctx, appID)
+	if !ok || percent <= 0 {
+		return
+	}
+	_ = db.SetWebRating(ctx, database.SourceSteam, appID, float64(percent)/20, count)
 }
 
 // importSteamCover 把 Steam 缓存的封面复制进 covers/ 并记账，返回源文件路径。
@@ -527,6 +643,51 @@ func (s *LibraryService) SetTags(ctx context.Context, workID, source string, tag
 	return model.TagSet{Tags: cleaned, Edited: true}, nil
 }
 
+// SetPlayStatus 改一个作品的游玩状态（2026-12-03 用户要求，界面在作品详情 hero 右上角）。
+//
+// 用户定的规则（逐条落实）：
+//   - 五个状态固定为 想玩 / 在玩 / 玩过 / 搁置 / 弃坑，**没有"未标记"**（默认「想玩」）；
+//   - 状态**独立于标签**：标签编辑器整份覆盖写，混在一起会被一起冲掉；
+//   - 只管手动设置，启动游戏 / 累计时长**不会**自动改它（用户明确「只管手动设置」）；
+//   - 只对已入库作品有效（未入库的详情页不显示这颗胶囊）。
+//
+// 返回归一化后的状态。非法取值不报错、落到「想玩」—— 见 NormalizePlayStatus。
+func (s *LibraryService) SetPlayStatus(ctx context.Context, workID, source, status string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	if s.DB == nil {
+		return "", errors.New("数据库未就绪")
+	}
+	workID = strings.TrimSpace(workID)
+	if workID == "" {
+		return "", errors.New("作品编号为空")
+	}
+	return s.DB.SetPlayStatus(ctx, source, workID, status)
+}
+
+// SetUserRating 写一个作品的**用户自定义评价**（2026-12-03 用户要求）。
+//
+// 用户原话：「数据库的评价字段分为两份 一份网上缓存评价 一份用户评价(初始为 0 代表没有评价)」。
+// 这条路径只碰 user_rating 那一列：
+//   - 0 = 清空（前端再点一次同一颗星就是取消评价）；
+//   - 0.5 一档，最多 5 星（NormalizeUserRating 收拢）；
+//   - 与网上缓存评分（web_rating）互不影响：重新抓取只改网上那份；
+//   - 只对**已入库**的作品有效（未入库时前端不显示可点的星，后端也会报错）。
+func (s *LibraryService) SetUserRating(ctx context.Context, workID, source string, rating float64) (float64, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	if s.DB == nil {
+		return 0, errors.New("数据库未就绪")
+	}
+	workID = strings.TrimSpace(workID)
+	if workID == "" {
+		return 0, errors.New("作品编号为空")
+	}
+	return s.DB.SetUserRating(ctx, normalizeWorkSource(source), workID, rating)
+}
+
 // UpdateMeta 保存用户对作品元数据的修改（作品详情页「编辑」页的保存）。
 //
 // 语义是「打补丁」，不是整份替换：只有 Fields 里出现的键才改；值传空串/空数组
@@ -595,8 +756,21 @@ func (s *LibraryService) UpdateMeta(ctx context.Context, req UpdateMetaRequest) 
 	}
 
 	next := rowFromWork(source, work)
+	// 用户在编辑页**主动清空**评分/评价数时，库里的网上缓存评分也要一起清掉。
+	// UpsertLibraryWork 的 CASE 是「只有抓到了新值（>0）才覆盖」，本意是防解析退化冲掉旧值；
+	// 但手动清空是显式意图，不该被那条规则保住。
+	if isFieldCleared(req.Fields, "rating") && isFieldCleared(req.Fields, "ratingCount") {
+		next.WebRating = 0
+		next.WebRatingCount = 0
+	}
 	if err := s.DB.UpsertLibraryWork(ctx, &next); err != nil {
 		return nil, fmt.Errorf("保存作品元数据失败: %w", err)
+	}
+	// 上面两个字段被清空时 Upsert 会保旧值：显式写一次 0 才算真的清掉
+	if isFieldCleared(req.Fields, "rating") && isFieldCleared(req.Fields, "ratingCount") {
+		if werr := s.DB.SetWebRating(ctx, source, workID, 0, 0); werr != nil {
+			return nil, fmt.Errorf("清空网上评分失败: %w", werr)
+		}
 	}
 
 	// 重新读一行再挂缓存信息：updatedAt 是数据库写的，不能沿用编辑前的 row
@@ -604,6 +778,14 @@ func (s *LibraryService) UpdateMeta(ctx context.Context, req UpdateMetaRequest) 
 		return decorate(work, saved, true), nil
 	}
 	return decorate(work, nil, true), nil
+}
+
+// isFieldCleared 判断这次补丁是否**显式**把某个字段清空了
+// （键存在、且值为空串/空数组 —— 与 UpdateMeta 的「清空」语义一致）。
+// 与「键根本没出现」区分开：后者是"没动这一项"。
+func isFieldCleared(fields map[string]any, key string) bool {
+	value, has := fields[key]
+	return has && isEmptyFieldValue(value)
 }
 
 // isEmptyFieldValue 判断补丁里的值是否表示「清空这一项」：
@@ -740,6 +922,9 @@ func decorate(work map[string]any, row *model.LibraryWork, cached bool) map[stri
 	// 启动方式（library_works.launch_mode，2026-11-23）：空 = 按来源取默认
 	// （steam 源走 steam://rungameid，其它走本地 exe）。详情页据此显示"通过 Steam / 本地程序"。
 	work["launchMode"] = row.LaunchMode
+	// 游玩状态（library_works.play_status，2026-12-03）：hero 右上角那颗胶囊读它。
+	// 老库刚补列时这一格可能是空的，按默认值「想玩」给（用户要求"必须选一个"）。
+	work["playStatus"] = database.NormalizePlayStatus(row.PlayStatus)
 	// hero 大图缓存（library_works.hero_*，2026-11-27）：详情页默认只读这张本地图，
 	// 没有才由后端联网补一张并落盘。目录/相对路径/绝对路径都带上，调试页能直接核对。
 	work["heroDir"] = row.HeroDir
@@ -757,6 +942,12 @@ func decorate(work map[string]any, row *model.LibraryWork, cached bool) map[stri
 	work["quitGameTimeStamp"] = quit
 	work["lastLaunchAt"] = row.LastLaunchAt
 	work["playTimeTotalSeconds"] = row.PlayTimeTotalSeconds
+	// 评分两份（2026-12-03 用户要求）：网上缓存 + 用户自己。
+	// 前端 rating（商店原始字符串）仍然是 raw_json 里那份，这里额外给规范化后的列值，
+	// 前端星级显示一律用这两个（口径统一：都是 0–5 的分数）。
+	work["webRating"] = row.WebRating
+	work["webRatingCount"] = row.WebRatingCount
+	work["userRating"] = row.UserRating
 	return work
 }
 
@@ -794,7 +985,16 @@ func workIsComplete(work map[string]any) bool {
 // rowFromWork 从抓取结果里抽出入库需要的列。
 // 只挑查询/展示用得到的字段；完整数据全部留在 raw_json 里。
 // source 由调用方传入（当前恒为 dlsite），这样将来换个抓取来源也不用改这里。
+//
+// 评分（2026-12-03）：库里存**两份**，这一层只负责「网上缓存」那份 ——
+//   - DLsite：raw_json 里的 rating 是 0–5 的字符串（"4.43"），直接 parse 成列；
+//   - Steam：appdetails 没有好评率，入库前由 storeSteamWork 多请求一次
+//     FetchSteamReviewSummary，把 percentPositive/20 先写进 work["webRating"]，
+//     这里优先用它。
+// 用户自己那份（user_rating）**不经过这里**：它只由 SetUserRating 写，
+// 重新抓取/编辑元数据都不会带它，所以不会被冲掉。
 func rowFromWork(source string, work map[string]any) model.LibraryWork {
+	webRating, webRatingCount := webRatingOf(work)
 	return model.LibraryWork{
 		Source:      source,
 		WorkID:      strings.ToUpper(strOf(work["id"])),
@@ -810,6 +1010,54 @@ func rowFromWork(source string, work map[string]any) model.LibraryWork {
 		SourceURL:   strOf(work["sourceUrl"]),
 		RawJSON:     jsonOf(work),
 		FetchedAt:   strOf(work["fetchedAt"]),
+		WebRating:      webRating,
+		WebRatingCount: webRatingCount,
+	}
+}
+
+// webRatingOf 从抓取结果里取「网上缓存评分」：返回 0–5 的分数与评价条数。
+//
+// 取值优先级：
+//  1. work["webRating"] / work["webRatingCount"] —— Steam 入库前算好塞进来的；
+//  2. work["rating"] / work["ratingCount"] —— DLsite 页面上的平均分（"4.43"）。
+//
+// 取不到就是 0/0（前端显示「暂无评分」）。0 在 UpsertLibraryWork 里意味着
+// 「这次没抓到」，不会覆盖库里已有的值 —— 用户要求的「数据不一致再改变」。
+func webRatingOf(work map[string]any) (float64, int64) {
+	if work == nil {
+		return 0, 0
+	}
+	if value, ok := numberOf(work["webRating"]); ok && value > 0 {
+		count, _ := numberOf(work["webRatingCount"])
+		return value, int64(count)
+	}
+	value, ok := numberOf(work["rating"])
+	if !ok || value <= 0 {
+		return 0, 0
+	}
+	count, _ := numberOf(work["ratingCount"])
+	return value, int64(count)
+}
+
+// numberOf 把 map 里的任意数值（float64 / int / string）转成 float64。
+func numberOf(v any) (float64, bool) {
+	switch value := v.(type) {
+	case float64:
+		return value, true
+	case float32:
+		return float64(value), true
+	case int:
+		return float64(value), true
+	case int64:
+		return float64(value), true
+	case string:
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+		if err != nil {
+			return 0, false
+		}
+		return parsed, true
+	default:
+		return 0, false
 	}
 }
 

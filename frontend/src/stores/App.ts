@@ -54,11 +54,11 @@ const GLASS_DEFAULT: Record<GlassScheme, boolean> = { light: false, dark: true }
 /**
  * 作品页（/works）左右两侧的留白宽度（px）。
  *
- * 用户 2026-11-28：「为 work 界面的左右两侧添加 面板分割 Split 供使用者可以自行调整
- * work 卡片显示范围  Split 条调为 1px」——两侧各一条 1px 的竖条，拖动改留白，
- * 中间的作品卡片区跟着变窄/变宽。0 = 不留白（默认，与改动前完全一致）。
- * 上限由页面按窗口当前宽度自己钳（见 WorksPage.vue 的 splitMaxPx），
- * 这里只做「别把脏数据从 localStorage 读回来」的基本保护。
+ * ⚠️ 2026-12-02 起**不再参与布局**：用户要求「work界面全屏显示 不在外套容器」，
+ * /works 那两层嵌套 n-split 与 WorksSplitBar 一起删掉了，内容直接铺满可用宽度。
+ * 这里保留这几个字段只为了两件事：
+ *   1. 老 localStorage 里的 `works-split` 能正常读回、不报错（读到也只是存着）；
+ *   2. 万一以后要在 /works 里恢复"可拖留白"，store 这一半不用重写。
  */
 export type WorksSplitSide = 'left' | 'right'
 
@@ -78,9 +78,9 @@ export const useAppStore = defineStore('app', () => {
   const glassLight = ref(GLASS_DEFAULT.light)
   /** 深色模式是否启用玻璃效果（默认开） */
   const glassDark = ref(GLASS_DEFAULT.dark)
-  /** 作品页左侧留白（px，0 = 不留白） */
+  /** 作品页左侧留白（px；2026-12-02 起不参与布局，仅保留读写接口） */
   const worksSplitLeft = ref(0)
-  /** 作品页右侧留白（px，0 = 不留白） */
+  /** 作品页右侧留白（px；同上） */
   const worksSplitRight = ref(0)
 
   function setCloseAction(value: CloseAction) {

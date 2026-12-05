@@ -41,10 +41,12 @@ const routes = [
       },
       {
         // 作品库：游戏库卡片点击后进这里看详情（views/WorksPage.vue 复用）
+        // 2026-12-02 用户「work界面全屏显示 不在外套容器」：
+        // 这一页不吃 MainLayout 的 p-6 内边距（meta.fullBleed），自己铺满内容区。
         path: '/works',
         name: 'Works',
         component: () => import('../views/WorksPage.vue'),
-        meta: { title: '作品库' }
+        meta: { title: '作品库', fullBleed: true }
       },
       {
         path: '/testing',

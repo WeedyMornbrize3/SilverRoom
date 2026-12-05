@@ -11,7 +11,7 @@
        Steam 源在本机 Steam 客户端缓存里有 hero 时优先用那张；DLsite 源用画廊第二张预览图。
      背景图加载失败时只保留渐变底，不影响文字与操作。 -->
 <template>
-  <section class="work-hero" :class="{ 'work-hero-plain': !showBackground }">
+  <section class="work-hero" :class="{ 'work-hero-plain': !showBackground }" :style="heroTintStyle">
     <img
       v-if="showBackground"
       :src="backgroundSrc"
@@ -19,6 +19,7 @@
       alt=""
       aria-hidden="true"
       referrerpolicy="no-referrer"
+      @load="pickHeroTint"
       @error="backgroundOk = false"
     />
     <div class="work-hero-shade" aria-hidden="true" />
@@ -44,6 +45,18 @@
         <span class="i-lucide-arrow-left icon-sm" aria-hidden="true" />
       </template>
     </n-button>
+
+    <!-- 右上角：游玩状态胶囊（2026-12-03 用户要求「想玩 在玩 玩过 搁置 弃坑 状态添加
+         work界面 hero右上角」）。
+         只在**已入库**的作品上出现（用户当天明确「未入库时不显示这颗胶囊」）——
+         状态是库记录上的字段，未入库时没有可写的行，显示一颗不能用的胶囊只会误导。
+         它是 n-popover 触发的自绘胶囊组，配色与返回按钮同一口径（压在图上，不跟主题走）。 -->
+    <MetaWorkStatus
+      v-if="stored"
+      :model-value="playStatus"
+      :saving="playStatusSaving"
+      @select="emit('setPlayStatus', $event)"
+    />
 
     <div class="work-hero-body">
       <div class="flex-1 min-w-0 flex flex-col gap-2.5">
@@ -83,6 +96,8 @@
 import { computed, ref, watch } from 'vue'
 import { NButton } from 'naive-ui'
 import type { WorkMeta } from '../../services/metaService'
+import MetaWorkStatus from './MetaWorkStatus.vue'
+import type { LibraryPlayStatus } from '../../services/libraryService'
 
 /** hero 里最多显示几个标签（其余折成「+N」，避免把标题挤爆） */
 const HERO_TAG_LIMIT = 10
@@ -98,12 +113,30 @@ const props = withDefaults(
     tags?: string[]
     /** 来源名称（DLsite / Steam），显示在标题上方 */
     sourceLabel?: string
+    /** 作品是否已在游戏库里（决定右上角那颗状态胶囊显不显示） */
+    stored?: boolean
+    /** 游玩状态（想玩 / 在玩 / 玩过 / 搁置 / 弃坑） */
+    playStatus?: LibraryPlayStatus
+    /** 正在写游玩状态（胶囊 loading） */
+    playStatusSaving?: boolean
   }>(),
-  { backgroundSrc: '', coverSrc: '', tags: () => [], sourceLabel: '' },
+  {
+    backgroundSrc: '',
+    coverSrc: '',
+    tags: () => [],
+    sourceLabel: '',
+    stored: false,
+    playStatus: 'wishlist',
+    playStatusSaving: false,
+  },
 )
 
 /** 返回游戏库：只把点击抛给 WorksPage（它持有 router） */
-const emit = defineEmits<{ back: [] }>()
+const emit = defineEmits<{
+  back: []
+  /** 选了另一个游玩状态：写库在 store 里做，这里只转发 */
+  setPlayStatus: [status: LibraryPlayStatus]
+}>()
 
 /**
  * 返回按钮的配色：压在 hero 图片上，所以固定用「白色图标 + 半透明黑底」，
@@ -151,9 +184,62 @@ const visibleTags = computed(() => props.tags.slice(0, HERO_TAG_LIMIT))
 const hiddenTagCount = computed(() => Math.max(0, props.tags.length - HERO_TAG_LIMIT))
 
 /**
+ * hero 阴影层的"乘底色"（2026-12-02 用户：「hero上的阴影遮罩使用mix效果
+ * 与hero背景色调一致」）。
+ *
+ * 做法：图加载完后，把 hero 图缩到 1×1 取一次平均色 —— 它就是这个作品画面的
+ * 主色调。把它写成 CSS 变量 --hero-tint 交给 .work-hero-shade 当 multiply 的底色，
+ * 于是"阴影 = 画面自己色调压暗一档"，而不是无论什么图都盖同一层死黑/死紫。
+ *
+ * 为什么缩到 1×1 而不是逐像素统计：浏览器缩放采样本身就是重采样平均，
+ * 一次 drawImage 就够；1200×600 的图在这里只花几毫秒，且只在换作品时算一次。
+ * 取色失败（跨域污染 canvas 等）就保持空串，CSS 回落到主题推导的 --color-hero-veil-mix。
+ */
+const heroTint = ref('')
+const heroTintStyle = computed<Record<string, string>>(() => {
+  const style: Record<string, string> = {}
+  if (heroTint.value) style['--hero-tint'] = heroTint.value
+  return style
+})
+
+function pickHeroTint(event: Event) {
+  const image = event.target as HTMLImageElement | null
+  if (!image || !image.naturalWidth) return
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1
+    canvas.height = 1
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return
+    ctx.drawImage(image, 0, 0, 1, 1)
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+    // 太暗的平均色没有意义（乘上去等于全黑），此时交给主题兜底
+    if (r + g + b < 36) {
+      heroTint.value = ''
+      return
+    }
+    heroTint.value = `rgb(${r}, ${g}, ${b})`
+  } catch {
+    heroTint.value = ''
+  }
+}
+
+/** 换作品（或图源变了）时清掉上一张的色调，等新图 load 再取 */
+watch(
+  () => props.backgroundSrc,
+  () => {
+    heroTint.value = ''
+  },
+)
+
+/**
  * 标题上方那行小字（用户 2026-11-24 定稿）：源 · 社团/开发商 · 发售日 · 作品形式 · 评分。
  * 「社团」取 work.maker —— DLsite 是社团名、Steam 是开发商（getFromSteam 里做的映射）；
  * 评分带评价条数（与左栏原来的「评分 4.5（123 条）」口径一致），没有条数就只显示分数。
+ *
+ * 2026-12-03：评分优先用库里的 `webRating`（网上缓存评分列，两源统一、0–5），
+ * 老记录/没入库的作品才回落到 raw_json 里的 `rating` 字符串（DLsite 才带，
+ * Steam 那边入库时已经把好评率换算好写进 webRating 了）。
  */
 const kickerParts = computed(() => {
   const parts: string[] = []
@@ -161,9 +247,12 @@ const kickerParts = computed(() => {
   if (props.work.maker) parts.push(props.work.maker)
   if (props.work.releaseDate) parts.push(props.work.releaseDate)
   if (props.work.workType) parts.push(props.work.workType)
-  const rating = props.work.rating?.trim()
+  const stored = Number(props.work.webRating ?? 0)
+  const rating = Number.isFinite(stored) && stored > 0 ? String(stored) : props.work.rating?.trim()
   if (rating) {
-    const count = props.work.ratingCount?.trim()
+    const storedCount = Number(props.work.webRatingCount ?? 0)
+    const count =
+      Number.isFinite(storedCount) && storedCount > 0 ? String(storedCount) : props.work.ratingCount?.trim()
     parts.push(count ? `评分 ${rating}（${count} 条）` : `评分 ${rating}`)
   }
   return parts
@@ -180,11 +269,26 @@ const kickerParts = computed(() => {
   align-items: flex-end;
   min-height: 340px;
   overflow: hidden;
-  border: 1px solid var(--color-border);
+  /* 2026-12-02 用户「hero border属性去除」：不再描边、也不再圆角 ——
+     hero 是满幅大图，边框会把它框成一块卡片，和「全屏显示」的观感冲突。 */
+  border: 0;
   border-radius: 0;
+  /* 2026-12-03 用户「hero 去除由下至上的阴影遮罩」「hero从下到上阴影遮罩仍然存在」：
+     这里原来是一条**纵向渐变底色**（bg-secondary 0% → 72% → bg-primary 100%），
+     它配合下图那条下沿淡出 mask，观感就是"从下往上越来越深的阴影"，而且因为
+     卡片本身是半透明的（玻璃态），这条底色会透出来，看起来就像压了一层阴影。
+     现在整条底色去掉：图片铺满就是铺满，下沿不再"没入"内容区。
+     底色只保留一个纯色兜底（图没加载出来时不至于露白）。 */
   background: var(--color-bg-secondary);
   isolation: isolate;
 }
+
+/* 2026-12-03 用户：「hero 去除由下至上的阴影遮罩」——
+   .work-hero-bg / .work-hero-shade 共用的那条**下沿淡出 mask**
+   （`#000 0% → #000 86% → transparent 100%`，即图片最后 14% 逐渐变透明）
+   也已整段删除：它正是"从下往上"那层渐隐阴影的来源之一。
+   图片、阴影层现在都是硬边的整块矩形，没有任何纵向淡化。
+   底部的可读性仍由 .work-hero-shade 的左侧暗角 + 标题文字投影保证。 */
 
 /* 没有背景图（或加载失败）时的兜底底纹：用主题色做出轻微的纵向层次 */
 .work-hero-plain {
@@ -203,30 +307,43 @@ const kickerParts = computed(() => {
      模糊拷贝只用来给周边 UI 做遮罩（见 WorksPage 的 .work-ambient 与动作栏的 ::after）。 */
 }
 
-/* 压两层渐变（都只做「压暗」，不往页面底色过渡 —— 早期版本用
+/* 压一层渐变（只做「压暗」，不往页面底色过渡 —— 早期版本用
    `var(--color-bg-primary)` 做渐变终点，浅色主题下颜色是米色，把整张图盖掉了 76%，
-   看起来就像"背景图没生效"（2026-11-23 用户反馈）。现在：
-   ① 底部黑色渐变压暗，保证白色标题/标签可读（到 42% 处只剩两成强度）；
-   ② 左侧暗角，让长标题压在亮画面上也读得清。
-   图片顶部与右侧保持原样，大图能真正看出来。 */
+   看起来就像"背景图没生效"（2026-11-23 用户反馈）。
+
+   2026-12-03 用户：「hero 去除由下至上的阴影遮罩」——
+   原来还有一条 `to top` 的底部压暗渐变（底部 92% → 42% 处 45% → 78% 透明），
+   贴在标题与标签底下。那条已整条删除：hero 图现在只有**左侧暗角**，
+   画面中下部保持原样。
+   代价：标题/标签压在亮画面上时不再有渐变托底，可读性只剩
+   `.work-hero-title` 的 text-shadow 与 kicker/tag 自己的半透明底。
+
+   左侧暗角仍用 **multiply 混合模式**，颜色优先取 --hero-tint（脚本从 hero 图取的
+   1×1 平均色，也就是这张图自己的主色调），取不到时才回落到 --color-hero-veil-mix。
+   ⚠️ 用 mix-blend-mode 时这一层必须与 <img> 处于同一个层叠上下文（.work-hero 的
+   isolation: isolate 已经保证），否则会跟页面背景相乘、整块发白发灰。 */
 .work-hero-shade {
   position: absolute;
   inset: 0;
   z-index: 1;
-  background:
-    linear-gradient(
-      to top,
-      color-mix(in srgb, var(--color-hero-veil) 92%, transparent) 0%,
-      color-mix(in srgb, var(--color-hero-veil) 45%, transparent) 42%,
-      transparent 78%
-    ),
-    linear-gradient(
-      to right,
-      color-mix(in srgb, var(--color-hero-veil) 70%, transparent) 0%,
-      color-mix(in srgb, var(--color-hero-veil) 22%, transparent) 46%,
-      transparent 72%
-    );
+  mix-blend-mode: multiply;
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--hero-tint, var(--color-hero-veil-mix)) 70%, transparent) 0%,
+    color-mix(in srgb, var(--hero-tint, var(--color-hero-veil-mix)) 22%, transparent) 46%,
+    transparent 72%
+  );
 }
+
+/* 下沿「没入内容区」的过渡（2026-12-02 用户：「hero 阴影遮罩」→
+   「在 hero 图下沿加一层渐变阴影过渡，让图自然没入内容区」）。
+
+   做法：**不往文字上盖一层渐变色**，而是让 hero 图自己在下沿淡出 ——
+   `.work-hero-bg` 与 `.work-hero-shade` 共用同一条 mask 渐变（最后 14% 淡到透明），
+   底下透出 `.work-hero` 自己的底色；底色本身从 bg-secondary 过渡到页面主背景，
+   于是图的硬边消失、和下方的动作栏自然接上。
+   为什么不叠一个渐变浮层：hero 底部就是标题与标签（白字），盖一层浅色渐变
+   （浅色主题下是米白）会正好压在白字上，可读性反而变差。 */
 
 .work-hero-body {
   position: relative;
@@ -237,6 +354,12 @@ const kickerParts = computed(() => {
   width: 100%;
   padding: 110px 28px 24px;
 }
+
+/* 右上角的游玩状态胶囊（2026-12-03）：
+   与返回按钮左右对称 —— top 12px / right 12px，同一层 z-index 压在遮罩之上。
+   ⚠️ 定位类必须写在 MetaWorkStatus 内部的 `.work-status` 上（见那个文件），
+   不能从这里传 class：那个组件的根是 n-popover（fragment，可以有多个根），
+   外部 class 不会落到任何一个真实元素上（实测胶囊掉到 hero 左下角）。 */
 
 /* 左上角返回按钮：现在是 naive 的 n-button.circle（尺寸/圆形/波纹/焦点圈都由 naive 给），
    这里只定位 + 给一块静息半透明黑底 —— 按钮压在图片上，完全透明会看不出边界。

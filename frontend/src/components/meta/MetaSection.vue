@@ -16,7 +16,10 @@
     <template #header>
       <div class="flex items-center gap-2.5">
         <span v-if="icon" :class="icon" class="icon-md text-brand flex-center" aria-hidden="true" />
-        <h2 class="m-0 text-[15px] font-semibold text-primary">
+        <!-- 2026-12-03：「周一到周日」那张图的标题文字去掉（用户：「周一到周日标题去除
+             work 界面和 stats 都是」）——横条的 y 轴标签本身就写着周一…周日，
+             再挂一个同名标题是重复信息，图标留着说明"这是按星期几切的维度"。 -->
+        <h2 v-if="hasTitle" class="m-0 text-[15px] font-semibold text-primary">
           <slot name="title">{{ title }}</slot>
         </h2>
       </div>
@@ -43,8 +46,8 @@ import { NCard } from 'naive-ui'
 const slots = useSlots()
 const hasBody = computed(() => Boolean(slots.default))
 
-// 纯外壳组件：不持有状态，标题/动作都走插槽，方便组合出"带标签的标题 + 右边一个链接"这类形态。
-withDefaults(
+/** 有标题（文本或 #title 插槽）时才渲染 h2：空标题的卡片只留图标 */
+const props = withDefaults(
   defineProps<{
     /** 左侧图标类名，如 i-lucide-plug */
     icon?: string
@@ -55,4 +58,6 @@ withDefaults(
   }>(),
   { icon: '', title: '', bodyClass: '' }
 )
+
+const hasTitle = computed(() => Boolean(props.title?.trim() || slots.title))
 </script>

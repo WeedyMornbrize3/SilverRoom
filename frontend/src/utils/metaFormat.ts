@@ -73,7 +73,14 @@ export function buildSummaryRows(work: WorkMeta): MetaRow[] {
   push('文件容量', work.fileSize)
   push('发售日', work.releaseDate)
   push('价格', work.price ? `${work.price} ${work.currency ?? ''}${work.priceUntil ? `（至 ${work.priceUntil}）` : ''}` : '')
-  push('评分', work.rating ? `${work.rating}（${work.ratingCount ?? 0} 条）` : '')
+  // 评分：优先用库里的网上缓存评分（2026-12-03 起统一口径），老数据才回落到 raw 字符串
+  const webRating = Number(work.webRating ?? 0)
+  if (Number.isFinite(webRating) && webRating > 0) {
+    const count = Number(work.webRatingCount ?? 0)
+    push('评分', count > 0 ? `${webRating}（${count} 条）` : String(webRating))
+  } else {
+    push('评分', work.rating ? `${work.rating}（${work.ratingCount ?? 0} 条）` : '')
+  }
   push('抓取时间', work.fetchedAt ? new Date(work.fetchedAt).toLocaleString() : '')
   return rows
 }

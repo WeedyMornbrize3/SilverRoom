@@ -28,8 +28,29 @@ export interface WorkMeta {
   priceUntil?: string
   rating?: string
   ratingCount?: string
+  /**
+   * 网上缓存评分（2026-12-03）：库里 library_works.web_rating 的值，0–5。
+   * 与上面的 rating / ratingCount（raw_json 里的商店原始字符串）是同一件事的
+   * **规范化版本**：前端星级一律用它，免得两处口径不一致。
+   * 0 = 还没有抓到。
+   */
+  webRating?: number
+  /** 网上缓存的评价条数（web_rating_count） */
+  webRatingCount?: number
+  /**
+   * 用户自定义评价（2026-12-03 用户要求：作品信息页「网上评分的左边」再加一份可点的）。
+   * 0–5、0.5 一档，**0 = 没有评价**（初始值就是 0）。只由用户点星写入，
+   * 重新抓取元数据不会覆盖它。
+   */
+  userRating?: number
   coverUrl?: string
   summary?: string
+  /**
+   * 短评（2026-12-02 用户要求「下短评」）：用户自己给这部作品写的一句话评价。
+   * 存在 raw_json 的 review 键里，由「编辑」页写入（走 UpdateMeta 打补丁），
+   * 与商店抓来的 rating / ratingCount 是两回事，重新抓取元数据不会覆盖它。
+   */
+  review?: string
   tags?: string[]
   outline?: Array<{ label: string; value: string }>
   sourceUrl?: string

@@ -38,6 +38,11 @@ export interface StatsRange {
   from: string
   to: string
   source: StatsSource
+  /**
+   * 只看某一个作品（2026-12-03 作品详情页「游戏统计」用）：
+   * 留空 = 全站视角（/stats 页）。非空时配合 source 精确定位到一条库记录。
+   */
+  workId?: string
 }
 
 /** 空总览：后端没数据 / 还没加载时的兜底，避免模板到处写 `?.` */
@@ -57,7 +62,7 @@ export function emptyOverview(): PlayOverview {
 
 /** StatsRange → 后端入参（两个接口的字段几乎一样，统一在这里转一次） */
 function toRangeRequest(range: StatsRange): RangeRequest {
-  return { from: range.from, to: range.to, source: range.source }
+  return { from: range.from, to: range.to, source: range.source, workId: range.workId ?? '' }
 }
 
 export const statsApi = {

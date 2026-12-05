@@ -253,9 +253,18 @@ export function buildThemeVars(palette: ThemePalette, scheme: ThemeScheme): Them
     '--color-text-body': textPrimary,
     '--color-text-hint': textMuted,
 
-    // 压在图片上的文字/遮罩：与主题无关，两套明暗都保持白字 + 黑色遮罩
+    // 压在图片上的文字/遮罩：白字与黑底与主题无关（图片本身是深色画面）。
+    // 2026-12-02 用户：「hero在突出图片上的文字时 加了一层阴影 现在将阴影颜色和背景
+    // hero图mix」——所以 veil 多出一个「乘色」用途：hero 的阴影层用 multiply 混合模式，
+    // 阴影色取自主题四色（深色模式更黑、浅色模式偏紫灰），与 hero 图相乘后
+    // 阴影会带出图片本身的色相，而不是糊上一层死黑。
+    //   --color-hero-veil       普通半透明黑（返回按钮底、文字投影等仍然用它）
+    //   --color-hero-veil-mix   阴影层的「乘底色」，与 hero 图做 multiply
     '--color-text-on-image': '#ffffff',
     '--color-hero-veil': 'rgba(0, 0, 0, 0.55)',
+    '--color-hero-veil-mix': dark
+      ? mix(page, '#000000', 0.55)
+      : mix(page, brand, 0.35),
   }
 }
 

@@ -12,7 +12,12 @@ import { computed, ref, watch } from 'vue'
 import { metaApi } from '../services/metaService'
 import type { DownloadResult, SearchCandidate, SteamStats, WorkMeta } from '../services/metaService'
 import { LIBRARY_SOURCE_DLSITE, LIBRARY_SOURCE_STEAM, libraryApi } from '../services/libraryService'
-import type { LibraryMeta, LibrarySource } from '../services/libraryService'
+import type { LibraryMeta, LibraryPlayStatus, LibrarySource } from '../services/libraryService'
+import {
+  LIBRARY_PLAY_STATUS_DEFAULT,
+  normalizePlayStatus,
+  playStatusLabel,
+} from '../services/libraryService'
 import { gameApi } from '../services/gameService'
 import type { LibraryLaunchMode } from '../services/gameService'
 import { looksLikeWorkId, toMessage } from '../utils/metaFormat'
@@ -68,6 +73,23 @@ export const useMetaStore = defineStore('meta', () => {
    * 与 gamePath 同表（library_works.launch_mode），随 Fetch/Store 带回来。
    */
   const launchMode = ref<LibraryLaunchMode>('')
+  /**
+   * 游览状态（2026-12-03 用户要求，hero 右上角）：想玩 / 在玩 / 玩过 / 搁置 / 弃坑。
+   * 存在 library_works.play_status，与标签完全独立；
+   * **永远有一个值**（用户要求「默认想玩，必须选一个」），入库默认 wishlist。
+   * 只管手动设置 —— 启动游戏 / 累计时长都不自动改它。
+   */
+  const playStatus = ref<LibraryPlayStatus>(LIBRARY_PLAY_STATUS_DEFAULT)
+  /** 正在写状态（胶囊 loading + 防连点） */
+  const playStatusSaving = ref(false)
+  /**
+   * 用户自定义评价（2026-12-03 用户要求，作品信息页**网上评分左边**那颗可点的星）。
+   * 存在 library_works.user_rating，0–5、0.5 一档，**0 = 没有评价**（初始值）。
+   * 与网上缓存评分（webRating）是两份互不干扰的数据：重抓元数据只改网上那份。
+   */
+  const userRating = ref(0)
+  /** 正在写用户评价（星星 loading + 防连点） */
+  const userRatingSaving = ref(false)
   /** 记录的 exe 文件此刻是否还在（进入详情时由后端检测；false = 已删除/变更位置） */
   const gamePathExists = ref(true)
   /** 游戏此刻是否正在运行（进入详情时检测 + 页面定时轮询） */
@@ -346,6 +368,10 @@ export const useMetaStore = defineStore('meta', () => {
     coverAbsPath.value = ''
     gamePath.value = ''
     launchMode.value = ''
+    playStatus.value = LIBRARY_PLAY_STATUS_DEFAULT
+    playStatusSaving.value = false
+    userRating.value = 0
+    userRatingSaving.value = false
     gamePathExists.value = true
     gameRunning.value = false
     gameStatusLoading.value = false
@@ -649,6 +675,11 @@ export const useMetaStore = defineStore('meta', () => {
     gamePath.value = meta.gamePath ?? ''
     const storedMode = (meta.launchMode ?? '').toLowerCase()
     launchMode.value = storedMode === 'steam' || storedMode === 'exe' ? storedMode : ''
+    // 游玩状态随库记录一起带回来（后端归一化过，老记录读回来就是「想玩」）。
+    // 未入库的作品没有库记录，这里拿到的是兜底默认值；hero 右上角按 stored 决定显不显示。
+    playStatus.value = normalizePlayStatus(meta.playStatus)
+    // 用户自定义评价（0 = 没评价）：后端每次都带回来；取不到就按 0（没评）
+    userRating.value = Number.isFinite(meta.userRating) ? Number(meta.userRating) : 0
     gamePathExists.value = Boolean(gamePath.value)
     gameRunning.value = false
     gameWarning.value = ''
@@ -1001,8 +1032,75 @@ export const useMetaStore = defineStore('meta', () => {
     }
   }
 
-  /** 标签去重（保序）：抓取来的 tags 与库里存的标签可能重叠 */
-  function dedupeTags(list: string[]): string[] {
+  /**
+   * 切换游玩状态（2026-12-03 用户要求，hero 右上角胶囊点选后调用）。
+   *
+   * 规则（用户逐条定的）：
+   *   - 五个状态必须选一个，没有"未标记"，所以这里不接受空值；
+   *   - **只对手动操作生效**：启动游戏、累计时长都不会调它；
+   *   - 只对已入库的作品有效（未入库时后端会报错，胶囊本身也不显示）。
+   * 失败时把状态回滚成改之前的值，界面上那颗胶囊不会停在错的位置。
+   */
+  async function setPlayStatus(next: LibraryPlayStatus): Promise<void> {
+    const current = work.value
+    if (!current || !stored.value || playStatusSaving.value) return
+    const target = normalizePlayStatus(next)
+    const previous = playStatus.value
+    if (target === previous) return
+
+    error.value = ''
+    // 先乐观改本地（点下去就变），失败再回滚 —— 写库是本地 SQLite，正常几毫秒
+    playStatus.value = target
+    playStatusSaving.value = true
+    try {
+      const saved = await libraryApi.setPlayStatus(current.id, target, source.value)
+      if (work.value?.id !== current.id) return // 期间换作品了：别把结果贴到别的作品上
+      playStatus.value = saved
+      status.value = `游玩状态已改为「${playStatusLabel(saved)}」`
+      note(status.value)
+    } catch (err) {
+      if (work.value?.id === current.id) playStatus.value = previous
+      fail(`修改游玩状态失败：${toMessage(err)}`)
+    } finally {
+      playStatusSaving.value = false
+    }
+  }
+
+  /**
+   * 写用户自定义评价（2026-12-03 用户要求，作品信息页那颗可点的星）。
+   *
+   * 规则：
+   *   - 0 = 清空（再点一次同一个档位就是取消评价，与「初始 0 代表没有评价」一致）；
+   *   - 0.5 一档，最多 5 星（后端 NormalizeUserRating 还会再收一次）；
+   *   - 只对**已入库**的作品有效（未入库时星是只读的）；
+   *   - 与网上缓存评分完全独立：这条路径只写 user_rating。
+   * 乐观更新 + 失败回滚，和 setPlayStatus 同一套写法。
+   */
+  async function setUserRating(next: number): Promise<void> {
+    const current = work.value
+    if (!current || !stored.value || userRatingSaving.value) return
+    const target = Math.min(5, Math.max(0, Math.round(next * 2) / 2))
+    const previous = userRating.value
+    if (target === previous) return
+
+    error.value = ''
+    userRating.value = target
+    userRatingSaving.value = true
+    try {
+      const saved = await libraryApi.setUserRating(current.id, target, source.value)
+      if (work.value?.id !== current.id) return // 期间换作品了：别把结果贴到别的作品上
+      userRating.value = saved
+      status.value = saved > 0 ? `我的评价已改为 ${saved} 星` : '已清除我的评价'
+      note(status.value)
+    } catch (err) {
+      if (work.value?.id === current.id) userRating.value = previous
+      fail(`保存我的评价失败：${toMessage(err)}`)
+    } finally {
+      userRatingSaving.value = false
+    }
+  }
+
+  /** 标签去重（保序）：抓取来的 tags 与库里存的标签可能重叠 */  function dedupeTags(list: string[]): string[] {
     const seen = new Set<string>()
     const out: string[] = []
     for (const tag of list) {
@@ -1144,6 +1242,10 @@ export const useMetaStore = defineStore('meta', () => {
     coverAbsPath,
     gamePath,
     launchMode,
+    playStatus,
+    playStatusSaving,
+    userRating,
+    userRatingSaving,
     gamePathExists,
     gameRunning,
     gameWarning,
@@ -1190,6 +1292,8 @@ export const useMetaStore = defineStore('meta', () => {
     launchGame,
     changeGamePath,
     setGameLaunchMode,
+    setPlayStatus,
+    setUserRating,
     refreshGameStatus,
     addTag,
     removeTag,

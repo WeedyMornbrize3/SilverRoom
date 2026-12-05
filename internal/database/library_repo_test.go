@@ -545,3 +545,172 @@ func TestSetLaunchMode_RequiresLibraryWork(t *testing.T) {
 		t.Fatalf("不该凭空造作品行，实际 %+v", got)
 	}
 }
+
+// ===== 游玩状态（library_works.play_status，2026-12-03） =====
+
+// 默认值：入库时不指定状态就是「想玩」（用户要求「必须选一个」）。
+func TestPlayStatus_DefaultsToWishlist(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+
+	work := sampleWork()
+	if err := s.UpsertLibraryWork(ctx, &work); err != nil {
+		t.Fatalf("准备作品失败: %v", err)
+	}
+
+	got, err := s.GetPlayStatus(ctx, SourceDLsite, work.WorkID)
+	if err != nil {
+		t.Fatalf("读取游玩状态失败: %v", err)
+	}
+	if got != PlayStatusWishlist {
+		t.Fatalf("入库默认状态应是 %q，实际 %q", PlayStatusWishlist, got)
+	}
+
+	// 不在库里的作品读出来也是默认值，不报错（前端按"未入库不显示胶囊"自己挡）
+	if got, err := s.GetPlayStatus(ctx, SourceDLsite, "RJ99999999"); err != nil || got != PlayStatusWishlist {
+		t.Fatalf("未入库作品应返回默认值 + nil，实际 %q / %v", got, err)
+	}
+}
+
+// 写状态挂在作品行上：重新抓取元数据不能冲掉它；非法值归一化成「想玩」。
+func TestPlayStatus_SameRowAsLibraryWork(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+
+	work := sampleWork()
+	if err := s.UpsertLibraryWork(ctx, &work); err != nil {
+		t.Fatalf("准备作品失败: %v", err)
+	}
+
+	saved, err := s.SetPlayStatus(ctx, SourceDLsite, work.WorkID, PlayStatusPlaying)
+	if err != nil {
+		t.Fatalf("写入游玩状态失败: %v", err)
+	}
+	if saved != PlayStatusPlaying {
+		t.Fatalf("写入后应回 %q，实际 %q", PlayStatusPlaying, saved)
+	}
+	row, err := s.FindLibraryWork(ctx, SourceDLsite, work.WorkID)
+	if err != nil || row == nil {
+		t.Fatalf("读取作品失败: row=%+v err=%v", row, err)
+	}
+	if row.PlayStatus != PlayStatusPlaying {
+		t.Fatalf("游玩状态应挂在作品行上，实际 %q", row.PlayStatus)
+	}
+
+	// 刷新元数据（名称变了）：状态不能被 Upsert 冲回默认值
+	work.Name = "改名了"
+	if err := s.UpsertLibraryWork(ctx, &work); err != nil {
+		t.Fatalf("刷新元数据失败: %v", err)
+	}
+	row, _ = s.FindLibraryWork(ctx, SourceDLsite, work.WorkID)
+	if row.Name != "改名了" || row.PlayStatus != PlayStatusPlaying {
+		t.Fatalf("刷新后应为「新名字 + 原状态」，实际 name=%q playStatus=%q", row.Name, row.PlayStatus)
+	}
+
+	// 非法取值不报错，落到默认值（"必须选一个"的语义）
+	saved, err = s.SetPlayStatus(ctx, SourceDLsite, work.WorkID, "bogus")
+	if err != nil {
+		t.Fatalf("非法状态不该报错: %v", err)
+	}
+	if saved != PlayStatusWishlist {
+		t.Fatalf("非法状态应归一化成 %q，实际 %q", PlayStatusWishlist, saved)
+	}
+}
+
+// 作品不在库里时不许写状态（与 SetGamePath / SetLaunchMode 同一条约束）。
+func TestSetPlayStatus_RequiresLibraryWork(t *testing.T) {
+	s := newTestService(t)
+	if _, err := s.SetPlayStatus(context.Background(), SourceDLsite, "RJ01721474", PlayStatusFinished); err == nil {
+		t.Fatal("没入库的作品不该能写游玩状态")
+	}
+	if got, _ := s.FindLibraryWork(context.Background(), SourceDLsite, "RJ01721474"); got != nil {
+		t.Fatalf("不该凭空造作品行，实际 %+v", got)
+	}
+}
+
+// 别名与大小写：前端/旧数据可能写 "Playing" / "done" / "want" 这类值。
+func TestNormalizePlayStatus(t *testing.T) {
+	cases := map[string]string{
+		"":           PlayStatusWishlist,
+		"  ":         PlayStatusWishlist,
+		"wishlist":   PlayStatusWishlist,
+		"WANT":       PlayStatusWishlist,
+		"Playing":    PlayStatusPlaying,
+		"inprogress": PlayStatusPlaying,
+		"done":       PlayStatusFinished,
+		"played":     PlayStatusFinished,
+		"hold":       PlayStatusOnHold,
+		"paused":     PlayStatusOnHold,
+		"drop":       PlayStatusDropped,
+		"abandoned":  PlayStatusDropped,
+		"不认识的":       PlayStatusWishlist,
+	}
+	for input, want := range cases {
+		if got := NormalizePlayStatus(input); got != want {
+			t.Errorf("NormalizePlayStatus(%q) = %q，期望 %q", input, got, want)
+		}
+	}
+}
+
+// 旧库文件（还没有 play_status 列）要能补列，且老记录读出来是「想玩」。
+func TestEnsureLibraryColumns_MigratesPlayStatus(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+
+	// 旧版结构：除 play_status 外的列都在（模拟 2026-12-03 之前的库文件）
+	oldSchema := `CREATE TABLE library_works (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		source TEXT NOT NULL DEFAULT 'dlsite',
+		work_id TEXT NOT NULL,
+		name TEXT NOT NULL DEFAULT '',
+		maker TEXT DEFAULT '',
+		maker_id TEXT DEFAULT '',
+		series TEXT DEFAULT '',
+		series_id TEXT DEFAULT '',
+		work_type TEXT DEFAULT '',
+		age_rating TEXT DEFAULT '',
+		release_date TEXT DEFAULT '',
+		cover_url TEXT DEFAULT '',
+		source_url TEXT DEFAULT '',
+		raw_json TEXT NOT NULL DEFAULT '{}',
+		fetched_at TEXT DEFAULT '',
+		cover_dir TEXT DEFAULT '',
+		cover_path TEXT DEFAULT '',
+		cover_abs_path TEXT DEFAULT '',
+		cover_bytes INTEGER DEFAULT 0,
+		cover_suffix TEXT DEFAULT '',
+		game_path TEXT DEFAULT '',
+		launch_mode TEXT DEFAULT '',
+		hero_dir TEXT DEFAULT '',
+		hero_path TEXT DEFAULT '',
+		hero_abs_path TEXT DEFAULT '',
+		hero_bytes INTEGER DEFAULT 0,
+		hero_suffix TEXT DEFAULT '',
+		hero_url TEXT DEFAULT '',
+		quit_game_time_stamp DATETIME DEFAULT '',
+		last_launch_at DATETIME DEFAULT '',
+		play_time_total_seconds INTEGER DEFAULT 0,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE(source, work_id)
+	)`
+	if err := s.Execute(ctx, oldSchema); err != nil {
+		t.Fatalf("建旧版表失败: %v", err)
+	}
+	if err := s.Execute(ctx,
+		`INSERT INTO library_works (source, work_id, name, raw_json) VALUES (?, ?, ?, ?)`,
+		SourceDLsite, "RJ01721474", "老作品", `{"id":"RJ01721474","name":"老作品"}`); err != nil {
+		t.Fatalf("插入老记录失败: %v", err)
+	}
+
+	got, err := s.GetPlayStatus(ctx, SourceDLsite, "RJ01721474")
+	if err != nil {
+		t.Fatalf("旧库读状态失败（迁移没生效？）: %v", err)
+	}
+	if got != PlayStatusWishlist {
+		t.Fatalf("旧库老记录应读成 %q，实际 %q", PlayStatusWishlist, got)
+	}
+	if _, err := s.SetPlayStatus(ctx, SourceDLsite, "RJ01721474", PlayStatusFinished); err != nil {
+		t.Fatalf("旧库写状态失败: %v", err)
+	}
+}

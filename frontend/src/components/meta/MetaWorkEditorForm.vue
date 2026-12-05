@@ -160,6 +160,20 @@
           />
         </label>
 
+        <!-- 短评（2026-12-02 用户要求「下短评」）：自己写的一句话评价，
+             与抓取来的 rating / ratingCount 无关；存在 raw_json 的 review 键里，
+             重新抓取不会覆盖。作品信息页的右下角就是显示这一格。 -->
+        <label class="work-field md:col-span-2">
+          <span class="work-field-label">短评（自己的评价，作品信息页右下角显示）</span>
+          <n-input
+            v-model:value="draft.review"
+            type="textarea"
+            size="small"
+            :autosize="{ minRows: 3, maxRows: 10 }"
+            placeholder="如：剧情推进很稳，OST 值回票价；后期刷素材偏枯燥。留空即清空。"
+          />
+        </label>
+
         <label class="work-field md:col-span-2">
           <span class="work-field-label">Outline 作品信息表（每行「标签 | 值」，留空即清空）</span>
           <n-input
@@ -202,6 +216,8 @@ interface Draft {
   rating: string
   ratingCount: string
   summary: string
+  /** 短评：用户自己写的评价（raw_json 的 review 键） */
+  review: string
   sourceUrl: string
   coverUrl: string
   outlineText: string
@@ -243,6 +259,7 @@ function emptyDraft(): Draft {
     rating: '',
     ratingCount: '',
     summary: '',
+    review: '',
     sourceUrl: '',
     coverUrl: '',
     outlineText: '',
@@ -329,6 +346,7 @@ function resetDraft() {
     rating: text(current.rating),
     ratingCount: text(current.ratingCount),
     summary: text(current.summary),
+    review: text(current.review),
     sourceUrl: text(current.sourceUrl),
     coverUrl: text(current.coverUrl),
     outlineText: outlineToText(current.outline),
@@ -359,6 +377,7 @@ function buildPatch(): Record<string, unknown> {
     'rating',
     'ratingCount',
     'summary',
+    'review',
     'sourceUrl',
     'coverUrl',
   ] as const

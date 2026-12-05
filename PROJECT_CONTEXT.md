@@ -6,10 +6,80 @@
 
 > ⚠️ **2026-11-24 起全站控件改用 naive-ui**：`vue-sonner` 已移除、`btn-*` / `input-theme` / `chip-*` / `control-h` 等控件 shortcut 已从 `uno.config.ts` 删除、`MetaLaunchModeMenu.vue` 已删除。
 > §1.1 的「轻提示」行、§4.7（vue-sonner）、§6.5（按钮体系 shortcut）、§7.2 里「两套输入框必须成对改」等描述**已过时**，以本节 §0 为准。
+>
+> 最新一节是 **§0.10（2026-12-03 作品游玩状态）**；下面是 §0.1–§0.9 的 naive-ui 迁移口径。
 
 ---
 
-## 0. 2026-11-24：naive-ui 迁移（最新口径）
+## 0.10 2026-12-03：作品游玩状态（hero 右上角胶囊 + n-dropdown）
+
+用户原话（逐条落实，措辞保留）：
+- 「想玩  在玩  玩过  搁置  弃坑  状态添加work界面 hero右上角  相关排布和样式  逻辑等  向我询问」
+- 「使用下拉框  尽量保持胶囊样式」
+- 「下拉菜单样式宽度与当前胶囊一致」
+- 「下拉背景卡片样式调为透明  不显示  只显示选项胶囊」
+- 「胶囊内部填充阴影  突出字样」
+- 「先看是否有现有组件库有  当前使用的naive ui等」
+
+### 0.10.1 需求定稿（提问后用户选定）
+
+| 维度 | 结论 |
+| --- | --- |
+| 排布 | **一个胶囊显示当前状态，点开下拉选五项**（不是五格全铺） |
+| 样式 | 描边胶囊组，选中的那颗填品牌色 |
+| 存储 | **新加独立字段 `play_status`**，与标签完全分开 |
+| 默认 | **默认「想玩」，必须选一个**（没有"未标记"，也没有"取消选中"） |
+| 联动 | **只管手动设置**：启动游戏 / 累计时长都不自动改 |
+| 未入库 | **不显示这颗胶囊**（状态是库记录上的字段，没入库没有可写的行） |
+| 下拉宽度 | 与触发胶囊一致（86px），五颗**竖排一列、都撑满菜单宽度** |
+| 胶囊外形 | 撑满后**保持全圆角药丸** |
+| 下拉背景 | **透明，不显示卡片**，只显示选项胶囊 |
+
+### 0.10.2 后端
+
+- `library_works.play_status TEXT DEFAULT 'wishlist'`。建表、`libraryWorkColumns` 补列清单、`workColumns`、`rowToLibraryWork` 四处一起改（加列时这四处必须同步，见 §7）。
+- 取值常量在 `database` 包：`PlayStatusWishlist/Playing/Finished/OnHold/Dropped` = `wishlist/playing/finished/onhold/dropped`；`PlayStatusValues` 给顺序；`NormalizePlayStatus` 认别名与大小写（`want/wish`→wishlist、`inprogress`→playing、`played/done`→finished、`hold/paused`→onhold、`drop/abandoned`→dropped），**非法值不报错、落到 wishlist**（"必须选一个"的语义）。
+- `UpsertLibraryWork` 的 `ON CONFLICT SET` **不含 `play_status`**：与 `game_path` / `launch_mode` 同一条原则 —— 重新抓取 / 重新入库不能把用户选过的状态冲回默认值。状态只由 `SetPlayStatus` 改。
+- 仓储：`GetPlayStatus`（查不到 / 老库空值都返回 wishlist，不报错）、`SetPlayStatus`（只更新**已在库里**的行，否则报错不造空壳）。
+- 服务：`LibraryService.SetPlayStatus(workID, source, status) (string, error)`；`decorate()` 注入 `work["playStatus"]`，老记录读回来就是 `wishlist`。
+- 测试：`TestPlayStatus_DefaultsToWishlist`、`TestPlayStatus_SameRowAsLibraryWork`（含"重抓不冲状态"与"非法值归一化"）、`TestSetPlayStatus_RequiresLibraryWork`、`TestNormalizePlayStatus`（13 例别名）、`TestEnsureLibraryColumns_MigratesPlayStatus`（旧库补列 + 老记录读成 wishlist）。
+
+### 0.10.3 前端
+
+- `services/libraryService.ts`：`LibraryPlayStatus` 类型、`LIBRARY_PLAY_STATUS_DEFAULT`、`LIBRARY_PLAY_STATUSES`（**中文文案与顺序的唯一来源**，后端只存英文键）、`normalizePlayStatus()`、`playStatusLabel()`、`libraryApi.setPlayStatus()`。
+- `stores/metaStore.ts`：`playStatus` / `playStatusSaving` state；`applyWork` 里 `playStatus.value = normalizePlayStatus(meta.playStatus)`；`setPlayStatus(next)` 走**乐观更新 + 失败回滚**（先改本地再写库，失败退回去并 toast）。
+- `components/meta/MetaWorkStatus.vue`（新）：触发胶囊 + 下拉胶囊组。
+- `MetaWorkHero.vue`：右上角挂 `MetaWorkStatus`，`v-if="stored"`；新增 props `stored / playStatus / playStatusSaving` 与事件 `setPlayStatus`。
+- `WorksPage.vue`：把 store 的这四个东西透传给 hero。
+
+### 0.10.4 为什么是 n-dropdown 而不是 n-popover（选型依据，naive 2.45.3 源码）
+
+最初用的是 `n-popover` + 自绘胶囊组，用户要求「使用下拉框 尽量保持胶囊样式」后换成 `n-dropdown`。核对源码后确认可行：
+- `class` 会 `mergeProps` 到 **`.n-dropdown-menu`（菜单根节点本身）** 上 → 外面能用 `.n-dropdown-menu.work-status-dropdown` 精确限定，不影响其他 dropdown。⚠️ **不是** `.n-dropdown .n-dropdown-menu` 这种父子关系，写错层级整块样式静默失效（踩过）。
+- `renderLabel` / `renderIcon` / `renderOption` 三个钩子可自绘选项；本文档用 `renderLabel` 把每项画成一颗胶囊。
+- 点外部关闭、ESC、键盘上下移动与回车选中都由 naive 负责 —— 自己画 popover 这些全要补。
+- 代价：下拉项本质是「整行可点」，`.n-dropdown-option-body` 自带 `height: 32px` + `::before` 高亮块。这些**必须用 `!important` 覆盖**：naive 的 dropdown 样式是运行时注入的 CSS-in-JS（`<style>` 插在 body 末尾），单靠类名权重压不过 —— 实测不带时 `__prefix` 仍占 2.4px、`__suffix` 占 16px，五颗胶囊宽度变成 60/48/48/48/48。
+
+### 0.10.5 视觉实现要点
+
+- **菜单宽度 = 触发胶囊宽度**：菜单 teleport 到 body，与按钮没有父子关系，纯 CSS 无从参照。做法是组件里 `ResizeObserver` 量触发按钮 `offsetWidth`（文案在「想玩/在玩/玩过」间切换时宽度会变），写成 `--n-menu-width` 传给菜单根节点。
+- **背景透明**：`.n-dropdown-menu` 自己那层卡片（`--n-color` 实底 + `--n-box-shadow` + 10px 圆角）整块去掉，`background-color / box-shadow / border-radius` 与对应 `--n-*` 变量一起覆盖，`padding` 归零（透明后内边距只会让胶囊离触发胶囊更远）。
+- **胶囊内填充 + 内阴影 + 字影**（用户「胶囊内部填充阴影 突出字样」）：卡片透明后胶囊直接压在 hero 图上，纯描边 + 透明底会散。三层叠起来才立得住 ——
+  ① `background: color-mix(in srgb, var(--color-hero-veil) 58%, transparent)` 压暗画面；
+  ② `box-shadow: inset 0 1px 2px #00038% inset, inset 0 -1px 0 #fff10%` 微微内凹（**不用外阴影**，外阴影落在 hero 图上会糊成脏边）；
+  ③ `text-shadow: 0 1px 2px #00055%` 只做"剥离笔画"。
+  选中那颗换品牌色实心，阴影改「上缘白高光 + 下缘淡黑」（深底叠深阴影会糊）。
+- **定位**：`.work-status-slot` 绝对定位 `top 12px / right 12px`、`z-index: 3`，与左上角返回按钮（`.work-hero-back`）左右对称，压在 `.work-hero-shade`（z 1）之上。
+  ⚠️ 定位类**必须写在组件自己内部的壳上**：`MetaWorkStatus` 的根是 `n-dropdown`（fragment：触发元素 + teleport 浮层），调用方传的 class 不会落到任何真实元素 —— 实测胶囊会掉进 hero 左下角的文档流里。
+
+### 0.10.6 校验
+
+`go test ./internal/...` 全绿（新增 5 组用例）；`npm run build` / `vue-tsc --noEmit` 全绿；实机（`WAILS_MCP=1 WAILS_MCP_PORT=9110` + `./bin/SilverRoom.exe`，MCP 驱动）核对：胶囊在右上角（x=1102, y=42, 86×26）、菜单宽 86 且竖排、五颗均 86×25 等宽、菜单 `background-color: rgba(0,0,0,0)` + `box-shadow: none`、选中项 `background: var(--color-primary)` 实心、切换后落库、同项再点不清空、未入库时不渲染。
+
+⚠️ `npm run check:build` 有一项**既有**失败（`scrollbar-theme 恢复`：压缩器把 `display:block` 排到 `width` 后面，断言按字面顺序匹配不到），与本次改动无关。
+
+---
+
 
 ### 0.1 依赖与文件
 

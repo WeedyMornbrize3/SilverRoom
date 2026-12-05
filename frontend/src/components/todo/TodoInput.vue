@@ -78,7 +78,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, nextTick } from 'vue'
+import { ref, nextTick, watch } from 'vue'
 import { NButton, NInput, NInputGroup, type InputInst } from 'naive-ui'
 import { useTodoStore } from '../../stores/todoStore'
 
@@ -88,6 +88,57 @@ const desc = ref('')
 const showDesc = ref(false)
 const loading = ref(false)
 const descRef = ref<InputInst | null>(null)
+
+// ===== 草稿持久化 =====
+// 2026-12-05 用户要求「todo 切换界面保留当前信息」，口径（询问后确定）：
+//   ① 路由切换与关闭软件重开都要保留；
+//   ② 只记输入区这三项——标题、描述、描述框是否展开；
+//   ③ 成功提交后清空，一直没提交就一直留着。
+// 存储用 localStorage：线上已有的做法（TodoList 的筛选面板开合、stores/App.ts 的各式设置）
+// 都是组件/store 直接读写 localStorage，不新增后端表与 service，也就不必重生成 bindings。
+// 草稿整体为空时删 key 而不是写空串，避免库里留一堆 `""` 垃圾。
+// 读到坏数据（DevTools 改坏 / 旧格式）时静默当空草稿处理，绝不因草稿让页面打不开。
+const DRAFT_KEY = 'todo-draft'
+
+function loadDraft() {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY)
+    if (!raw) return
+    const saved = JSON.parse(raw) as Partial<{
+      title: string
+      description: string
+      showDesc: boolean
+    }>
+    if (typeof saved.title === 'string') newTodo.value = saved.title
+    if (typeof saved.description === 'string') desc.value = saved.description
+    // 缺省按收起处理：旧版本没有这个字段时不该莫名弹开描述框
+    showDesc.value = saved.showDesc === true
+  } catch {
+    // 坏数据：按空草稿继续，下一次输入会覆盖掉它
+  }
+}
+
+function persistDraft() {
+  const title = newTodo.value
+  const description = desc.value
+  // 判据用「有没有真的写下内容」，不看描述框开没开：
+  //   · 提交成功后这里三项同时归空 → 删 key，做到字面意义的「提交后清空」；
+  //   · 只把描述框点开、一个字没写就切页 → 不留存，回来是收起态也算合理。
+  // 换句话说：能留存的一定有你写下的东西，展开状态只是跟着内容一起存。
+  if (!title && !description) {
+    localStorage.removeItem(DRAFT_KEY)
+    return
+  }
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ title, description, showDesc: showDesc.value }))
+  } catch {
+    // 配额满 / 隐私模式禁写：草稿只是便利功能，存不下也不能打断输入
+  }
+}
+
+// 先读回，再挂监听：读回不会触发写入，但顺序反了会给没变过的草稿白写一次。
+loadDraft()
+watch([newTodo, desc, showDesc], persistDraft)
 
 // 说明：提交用 @keyup.enter（标题）/ @keydown.enter.exact.prevent（描述）。
 // 为什么需要 insertLineBreak：Chromium/WebKit 的 textarea 在 Ctrl+Enter（及 Cmd+Enter）
@@ -110,6 +161,7 @@ const toggleDesc = async () => {
     await nextTick()
     descRef.value?.focus()
   } else {
+    // 收起描述框 = 主动放弃这段描述（原有行为），草稿随之只留标题
     desc.value = ''
   }
 }
@@ -123,8 +175,11 @@ const handleSubmit = async () => {
     await todoStore.addTodo(title, desc.value.trim())
     newTodo.value = ''
     desc.value = ''
+    // 提交成功 = 草稿完成使命。watch 的异步回调会再跑一次删 key，
+    // 但这里显式删一次，避免「刚提交完立刻切页」时回调还没跑、草稿又被打捞回来。
+    localStorage.removeItem(DRAFT_KEY)
   } catch {
-    // 错误已写入 store.error，由 TodoList 统一提示
+    // 错误已写入 store.error，由 TodoList 统一提示。失败时保留输入，用户改完可重试。
   } finally {
     loading.value = false
   }

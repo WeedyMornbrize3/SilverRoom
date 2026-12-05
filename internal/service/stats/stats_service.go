@@ -47,10 +47,15 @@ type StatsService struct {
 //
 // 两个字段都是**本地日期**文本 YYYY-MM-DD，闭区间；空串 = 不限那一侧。
 // 可选参数在 Wails 绑定里不好表达，所以统一走结构体（与 FetchWorkRequest 一致）。
+//
+// WorkID / Source 是 2026-12-03 新增的「只看某个作品」支持（作品详情页「游戏统计」
+// tab 用，用户要求「复用逻辑 但 work 界面表只显示当前游戏在表上数据」）：
+// 两者都留空时行为与以前完全一致（全站视角），所以 /stats 页不受影响。
 type RangeRequest struct {
 	From   string `json:"from"`
 	To     string `json:"to"`
 	Source string `json:"source"` // 空 = 所有来源（dlsite + steam 一起看）
+	WorkID string `json:"workId"` // 空 = 所有作品；非空 = 只看这一个
 }
 
 // RankRequest 是名次统计的入参：区间 + 要几个名次。
@@ -60,6 +65,7 @@ type RankRequest struct {
 	From   string `json:"from"`
 	To     string `json:"to"`
 	Source string `json:"source"`
+	WorkID string `json:"workId"`
 	Limit  int    `json:"limit"`
 }
 
@@ -114,6 +120,7 @@ func (s *StatsService) WorkRanks(ctx context.Context, req RankRequest) ([]model.
 		From:   req.From,
 		To:     req.To,
 		Source: req.Source,
+		WorkID: req.WorkID,
 	}), limit)
 }
 
@@ -149,6 +156,7 @@ func toRange(req RangeRequest) database.StatsRange {
 		From:   normalizeDay(req.From),
 		To:     normalizeDay(req.To),
 		Source: strings.ToLower(strings.TrimSpace(req.Source)),
+		WorkID: strings.ToUpper(strings.TrimSpace(req.WorkID)),
 	}
 }
 
