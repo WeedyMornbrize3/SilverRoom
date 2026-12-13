@@ -375,18 +375,29 @@ watch(
   padding: 4px 8px;
   border: 1px solid color-mix(in srgb, var(--color-text-on-image) 22%, transparent);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--color-hero-veil) 58%, transparent);
+  /* 2026-12-10 用户：「work界面状态调整下拉选项阴影背景透明度降低 增加字体选项可见度」
+     —— 也就是底色与内阴影都调淡，同时把文字做得更清楚。
+     底色从 hero-veil 58% 降到 34%、内阴影从 38% 降到 22%：这两处原来太重，
+     五颗叠在 hero 图上像一排实心按钮，把画面压得很闷。
+     ⚠️ 降透明度会让字**更难读**（用户这两句话本身是反向的），所以同一轮里
+        把字号 12→13、字重 500 提到 600、字影加深一层（见下面 text-shadow），
+        靠"底色退、文字进"来保住可读性 —— 这才是"透明度降低 + 可见度提高"能同时成立的做法。 */
+  background: color-mix(in srgb, var(--color-hero-veil) 34%, transparent);
   /* 内阴影：上缘压暗一档 + 下缘一抹极淡高光 = 微微内凹，边界更清楚（不用外阴影，
      外阴影落在 hero 图上会糊成一圈脏边） */
   box-shadow:
-    inset 0 1px 2px color-mix(in srgb, #000 38%, transparent),
-    inset 0 -1px 0 color-mix(in srgb, #fff 10%, transparent);
+    inset 0 1px 2px color-mix(in srgb, #000 22%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, #fff 8%, transparent);
   color: var(--color-text-on-image);
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 600;
   line-height: 1.3;
   white-space: nowrap;
-  /* 字影只做"剥离"，不追求可见的投影 */
-  text-shadow: 0 1px 2px color-mix(in srgb, #000 55%, transparent);
+  /* 字影要做两件事：把笔画从 hero 画面里剥离出来（底色变淡后这层更关键），
+     以及给 600 的字重一点分量。双层：近的一层勾边、远的一层做晕。 */
+  text-shadow:
+    0 1px 2px color-mix(in srgb, #000 62%, transparent),
+    0 0 6px color-mix(in srgb, #000 35%, transparent);
   box-sizing: border-box;
   transition:
     color 0.16s ease,
@@ -394,15 +405,18 @@ watch(
     background-color 0.16s ease;
 }
 
-/* 悬停：底色提一档 + 描边与字换成品牌色（不再只是换字色 —— 底色透明后只换字看不出来） */
+/* 悬停：底色提一档 + 描边与字换成品牌色（不再只是换字色 —— 底色透明后只换字看不出来）。
+   ⚠️ 提一档是相对新的 34% 基准，所以用 52% 而不是原来的 78%：
+   否则 hover 时突然又变回一块实底，与"整体调淡"的口径打架。 */
 .n-dropdown-menu.work-status-dropdown .n-dropdown-option-body:hover .work-status-chip {
   border-color: var(--color-brand-text);
-  background: color-mix(in srgb, var(--color-hero-veil) 78%, transparent);
+  background: color-mix(in srgb, var(--color-hero-veil) 52%, transparent);
   color: var(--color-brand-text);
 }
 
 /* 选中那颗：填品牌色实心，文字取 on-brand 保证对比度。
-   品牌实底上不需要再压深阴影（深底 + 深阴影会糊），换成一道很淡的白色内高光点出凸起。 */
+   品牌实底上不需要再压深阴影（深底 + 深阴影会糊），换成一道很淡的白色内高光点出凸起。
+   ⚠️ 选中那颗**不跟着降透明度**：它是当前状态，要一眼看见；降了就和其它四颗分不出来。 */
 .work-status-chip--active {
   border-color: var(--color-primary);
   background: var(--color-primary);

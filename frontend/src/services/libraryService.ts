@@ -127,6 +127,54 @@ export interface StoreInOptions {
   gameFolderName?: string
 }
 
+/**
+ * 可自定义的两张图（2026-12-13 用户需求①）：
+ *   cover —— 游戏库卡片封面（详情页 hero 右侧那张竖版小图也用它）
+ *   hero  —— 详情页整幅背景大图
+ */
+export type WorkImageKind = 'cover' | 'hero'
+
+/** setWorkImage 的入参（对应后端 WorkImageRequest） */
+export interface SetWorkImageOptions {
+  workId: string
+  kind: WorkImageKind
+  /** 用户选的图片路径；相对路径由后端按工作目录补全成绝对路径 */
+  absPath: string
+  /**
+   * false（默认）= 只把绝对路径写进库当指针，不复制；
+   * true = 复制进 covers/ 并替换旧图。
+   */
+  copyInto?: boolean
+  source?: LibrarySource
+}
+
+/**
+ * setWorkImage 的返回：新的指针字段 + 一张可直接给 <img> 的 data URL。
+ *
+ * 键名与 LibraryMeta 上的同名（coverDir / heroAbsPath …），前端可以拿它直接覆盖
+ * store 里的缓存；DataUrl 那个键只有换图接口会返回（其余接口是另外的方法拿图）。
+ */
+export interface WorkImageResult {
+  workId: string
+  source: string
+  kind: WorkImageKind
+  /** 这次有没有把文件复制进 covers/（false = 只记了路径） */
+  copied: boolean
+  coverDir?: string
+  coverPath?: string
+  coverAbsPath?: string
+  coverBytes?: number
+  coverSuffix?: string
+  coverDataUrl?: string
+  heroDir?: string
+  heroPath?: string
+  heroAbsPath?: string
+  heroBytes?: number
+  heroSuffix?: string
+  heroUrl?: string
+  heroDataUrl?: string
+}
+
 export const libraryApi = {
   /**
    * 取一个作品：**缓存优先**（只读）。
@@ -199,6 +247,38 @@ export const libraryApi = {
   /** 从游戏库删掉一条记录（磁盘上的图片不动） */
   async remove(workId: string, source: LibrarySource = LIBRARY_SOURCE_DLSITE): Promise<void> {
     await LibraryService.Remove(workId, source)
+  },
+
+  /**
+   * 系统「选择文件」对话框，只筛图片（png / jpg / jpeg / webp / bmp / gif）。
+   *
+   * 用户取消返回空串（不是错误）：调用方据此什么都不做。
+   * 与 gameApi.pickExecutable 同一个口径，作用域不同 —— 这个框是"为某个作品选一张图"，
+   * 所以挂在 LibraryService 上（选完的路径紧接着就是 setWorkImage 的入参）。
+   */
+  async pickImageFile(title = '选择图片'): Promise<string> {
+    return (await LibraryService.PickImageFile(title)) ?? ''
+  },
+
+  /**
+   * 把用户选中的图片设成某个作品的封面（kind='cover'）或 hero 大图（kind='hero'）。
+   *
+   * 两种落法由 copyInto 决定（用户拍板的需求①）：
+   *   - false：不复制，把**绝对路径**写进库当指针 —— 省磁盘，但那张图被移走就失效；
+   *   - true ：复制进 covers/ 用规范文件名，并把同一作品的旧图删掉。
+   *
+   * 返回新指针字段 + 一张可直接给 <img> 的 data URL（coverDataUrl / heroDataUrl）：
+   * 换完图要立刻能显示，不能等重新拉整页。
+   */
+  async setWorkImage(options: SetWorkImageOptions): Promise<WorkImageResult> {
+    const result = await LibraryService.SetWorkImage({
+      workId: options.workId,
+      source: options.source ?? LIBRARY_SOURCE_DLSITE,
+      kind: options.kind,
+      absPath: options.absPath,
+      copyInto: options.copyInto ?? false,
+    })
+    return ensure<WorkImageResult>(result as WorkImageResult | null, '换图失败：后端未返回结果')
   },
 
   /**

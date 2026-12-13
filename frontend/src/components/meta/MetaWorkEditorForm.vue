@@ -149,6 +149,99 @@
           <span class="work-field-hint">只改元数据里的地址；covers/ 里已下载的封面文件不会自动替换。</span>
         </label>
 
+        <!-- ── 图像（2026-12-13 用户需求①：「hero图像 cover图像可以自定义 使用naive ui的
+             文件选择或者直接使用绝对路径获得图像 选择完成后询问使用者是否将选中图片保存在
+             当前目录covers文件夹中」）────────────────────────────────────────────────
+
+             为什么单独一小块、而且不走 draft/保存流程：这两张图是**库记录上的指针**
+             （cover_* / hero_*），不是 raw_json 里的元数据 —— 与上面那些打字进表单的字段
+             完全是两回事。选完就立刻写库（后端一次做完"校验 → 落盘/记账 → 清旧图"），
+             没有"改了但没保存"的中间态，也就没有草稿。
+
+             落法有两种（用户拍板），选完文件后必须问一次：
+               · 保存到 covers/ —— 复制一份进去，原图之后怎么挪都不影响显示；
+               · 只记录路径   —— 不复制，库里存绝对路径当指针；原图移走就失效，要重选。 -->
+        <div class="work-field md:col-span-2">
+          <span class="work-field-label">图像（封面 / hero 大图）</span>
+          <p class="work-field-hint m-0">
+            选一张本机图片替换当前图。选完会问一次「是否保存到 covers/」：
+            <strong>保存</strong>会复制进 covers/ 并替换旧图；<strong>只记录路径</strong>不复制，
+            但那张图被移走 / 改名后需要重新选。
+          </p>
+
+          <div class="work-image-rows">
+            <!-- 封面：游戏库卡片与详情页 hero 右侧那张竖版小图 -->
+            <div class="work-image-row">
+              <div class="work-image-thumb">
+                <img v-if="coverPreview" :src="coverPreview" alt="当前封面" />
+                <span v-else class="i-lucide-image icon-sm text-tertiary" aria-hidden="true" />
+              </div>
+              <div class="work-image-main">
+                <div class="work-image-title">封面</div>
+                <n-input
+                  v-model:value="coverPath"
+                  size="small"
+                  placeholder="图片绝对路径（可直接粘贴），或用左侧「选择图片…」"
+                  :disabled="meta.imageSaving"
+                />
+                <span v-if="coverIsExternal" class="work-field-hint">
+                  当前是外部路径（不复制）：原图移走后封面会消失
+                </span>
+              </div>
+              <div class="work-image-actions">
+                <n-button size="tiny" :loading="meta.imageSaving" @click="pick('cover')">
+                  选择图片…
+                </n-button>
+                <!-- 手填/粘贴路径之后要有个明确的提交口：系统文件框是可选路径，不是唯一路径
+                     （用户要求「或者直接使用绝对路径获得图像」）。
+                     这一路默认按「只记路径」走，不复制 —— 用户既然手输了外部路径，
+                     多半就是想拿它当指针；想复制进 covers 的话走左边那个选择按钮即可。 -->
+                <n-button
+                  size="tiny"
+                  quaternary
+                  :disabled="meta.imageSaving || !coverPath.trim()"
+                  @click="submitManual('cover')"
+                >
+                  使用此路径
+                </n-button>
+              </div>
+            </div>
+
+            <!-- hero：详情页整幅背景大图（模糊遮罩也由它生成） -->
+            <div class="work-image-row">
+              <div class="work-image-thumb">
+                <img v-if="meta.heroSrc" :src="meta.heroSrc" alt="当前 hero 大图" />
+                <span v-else class="i-lucide-image icon-sm text-tertiary" aria-hidden="true" />
+              </div>
+              <div class="work-image-main">
+                <div class="work-image-title">hero 大图</div>
+                <n-input
+                  v-model:value="heroPath"
+                  size="small"
+                  placeholder="图片绝对路径（可直接粘贴），或用左侧「选择图片…」"
+                  :disabled="meta.imageSaving"
+                />
+                <span v-if="heroIsExternal" class="work-field-hint">
+                  当前是外部路径（不复制）：原图移走后 hero 会消失
+                </span>
+              </div>
+              <div class="work-image-actions">
+                <n-button size="tiny" :loading="meta.imageSaving" @click="pick('hero')">
+                  选择图片…
+                </n-button>
+                <n-button
+                  size="tiny"
+                  quaternary
+                  :disabled="meta.imageSaving || !heroPath.trim()"
+                  @click="submitManual('hero')"
+                >
+                  使用此路径
+                </n-button>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <label class="work-field md:col-span-2">
           <span class="work-field-label">简介（summary）</span>
           <n-input
@@ -186,16 +279,72 @@
         </label>
       </div>
     </template>
+
+    <!-- 选完图之后的「要不要保存到 covers/」确认（用户原话：「选择完成后询问使用者是否
+         将选中图片保存在当前目录covers文件夹中」）。
+         用 n-modal 而不是 n-popconfirm：这是三选一的决策（保存 / 只记路径 / 取消），
+         气泡确认只有"确定/取消"两个出口，表达不了第二种落法。
+         不写进表单 draft 的 dirty 判断里：换图是立刻写库的动作，与「保存」按钮无关。 -->
+    <n-modal
+      v-model:show="confirmOpen"
+      preset="card"
+      :title="'是否保存到 covers/？'"
+      :mask-closable="false"
+      :style="{ width: 'min(520px, 92vw)' }"
+      :mask-style="{ backdropFilter: 'blur(8px)' }"
+    >
+      <div class="flex flex-col gap-3">
+        <p class="m-0 text-xs text-tertiary">
+          已选中「{{ selectedName }}」（{{ confirmKindLabel }}）。
+        </p>
+        <div class="work-pick-option">
+          <div class="work-pick-option-title">保存到 covers/（推荐）</div>
+          <p class="m-0 text-[11px] text-tertiary">
+            复制一份到 covers/ 并用规范文件名，同时删掉这个作品的旧图。
+            复制之后原图怎么挪都不影响显示。
+          </p>
+          <n-button
+            size="small"
+            type="primary"
+            :loading="meta.imageSaving"
+            :disabled="meta.imageSaving"
+            @click="applyPick(true)"
+          >
+            保存到 covers/
+          </n-button>
+        </div>
+        <div class="work-pick-option">
+          <div class="work-pick-option-title">只记录路径（不复制）</div>
+          <p class="m-0 text-[11px] text-tertiary">
+            库里存这个文件的绝对路径当指针，不占双份磁盘。
+            代价是那张图被移走 / 改名后图会消失，需要重新选一次。
+          </p>
+          <n-button
+            size="small"
+            :loading="meta.imageSaving"
+            :disabled="meta.imageSaving"
+            @click="applyPick(false)"
+          >
+            仅使用路径
+          </n-button>
+        </div>
+      </div>
+    </n-modal>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { NButton, NDatePicker, NDynamicTags, NInput } from 'naive-ui'
+import { NButton, NDatePicker, NDynamicTags, NInput, NModal } from 'naive-ui'
 import type { WorkMeta } from '../../services/metaService'
+import { libraryApi } from '../../services/libraryService'
+import type { WorkImageKind } from '../../services/libraryService'
+import { useLibraryStore } from '../../stores/libraryStore'
 import { useMetaStore } from '../../stores/metaStore'
+import { toastError } from '../../utils/toast'
 
 const meta = useMetaStore()
+const library = useLibraryStore()
 
 /** 表单草稿：字段名与 raw_json 的键一一对应（outline 走 outlineText 这段文本） */
 interface Draft {
@@ -411,6 +560,162 @@ async function save() {
   // 保存后后端返回的就是新作品：草稿以它为新基准（不再有未保存改动）
   resetDraft()
 }
+
+/* ===== 图像（封面 / hero 大图）2026-12-13 用户需求① =====
+   这一块刻意**不进 Draft / 不进 buildPatch**：换图是"选完立刻写库"的独立动作，
+   后端一次做完校验与落盘，没有"改了但没保存"的中间态。 */
+const coverPath = ref('')
+const heroPath = ref('')
+/** 选完文件后的确认框：三选一（保存到 covers / 只记路径 / 取消） */
+const confirmOpen = ref(false)
+/** 这次要换哪一张（确认框里的动作按钮据此调后端） */
+const pendingKind = ref<WorkImageKind>('cover')
+/** 这次选中的文件（选完先记着，等用户在确认框里拍板再动作） */
+const pendingPath = ref('')
+
+/** 封面缩略图：优先后端刚返回的那张（metaStore.workCoverSrc），
+    其次游戏库缓存的封面，最后退回元数据里的远程封面 URL */
+const coverPreview = computed(() => {
+  const current = meta.work
+  if (!current) return ''
+  return (
+    meta.workCoverSrc ||
+    library.coverFor({ source: meta.source, workId: current.id }) ||
+    (typeof current.coverUrl === 'string' ? current.coverUrl : '')
+  )
+})
+
+/**
+ * 当前封面 / hero 是不是「只记路径」那种外部指针。
+ *
+ * 判据用库里的 hero_url 前缀与封面路径是否落在 covers/ 之外：
+ *   - hero：后端会写 external:<path> 标记（是 covers/ 里的缓存则写 local:/http URL）
+ *   - 封面：外部指针的目录名是原图所在文件夹，不是 covers
+ * 命中时在输入框下面提示"原图移走就没了"，这是指针语义唯一需要提醒用户的地方。
+ */
+const coverIsExternal = computed(() => {
+  const current = meta.work as Record<string, unknown> | null
+  if (!current) return false
+  const dir = typeof current.coverDir === 'string' ? current.coverDir : ''
+  const abs = typeof current.coverAbsPath === 'string' ? current.coverAbsPath : ''
+  if (!abs) return false
+  return Boolean(dir) && dir !== 'covers'
+})
+
+const heroIsExternal = computed(() => {
+  const current = meta.work as Record<string, unknown> | null
+  if (!current) return false
+  const url = typeof current.heroUrl === 'string' ? current.heroUrl : ''
+  return url.startsWith('external:')
+})
+
+const confirmKindLabel = computed(() => (pendingKind.value === 'hero' ? 'hero 大图' : '封面'))
+
+/** 只取文件名给确认框显示（完整路径太长，弹窗里放不下也没必要） */
+const selectedName = computed(() => {
+  const raw = pendingPath.value
+  if (!raw) return ''
+  const parts = raw.split(/[\\/]/)
+  return parts[parts.length - 1] || raw
+})
+
+/**
+ * 点「选择图片…」：开系统文件选择框，选完**先不写库**，而是把确认框打开。
+ *
+ * 为什么不直接设、之后再问：用户原话是"选择完成后询问使用者是否将选中图片保存在
+ * 当前目录covers文件夹中" —— 询问发生在保存**之前**，所以中间态必须先停下来。
+ * 用户取消选择（返回空串）就什么都不做，不弹确认框。
+ */
+async function pick(kind: WorkImageKind) {
+  if (!canEdit.value || meta.imageSaving) return
+  let picked = ''
+  try {
+    picked = await libraryApi.pickImageFile(
+      kind === 'hero' ? '选择 hero 大图（详情页背景）' : '选择封面图片',
+    )
+  } catch (err) {
+    // 只有"应用实例没起来 / 对话框创建失败"才走到这里（用户取消返回空串）
+    toastError(`打开图片选择框失败：${err instanceof Error ? err.message : String(err)}`)
+    return
+  }
+  if (!picked) return
+  // 选中的路径同时填进输入框：用户拍板"只记路径"时看见的就是这个路径
+  if (kind === 'hero') heroPath.value = picked
+  else coverPath.value = picked
+  pendingKind.value = kind
+  pendingPath.value = picked
+  confirmOpen.value = true
+}
+
+/**
+ * 确认框里的两个动作：true = 保存到 covers/，false = 只记路径。
+ *
+ * 手填绝对路径（没走「选择图片…」）时也要能提交：那个场景下 confirmOpen 是关着的，
+ * 由输入框旁边的「使用此路径」按钮直接调这里（见 submitManual）。
+ */
+async function applyPick(copyInto: boolean) {
+  const kind = pendingKind.value
+  const path = pendingPath.value
+  if (!path) return
+  const ok = await meta.setWorkImage(kind, path, copyInto)
+  // 成功或失败都关掉确认框：失败原因已经由 store 的 toast 说清楚了，
+  // 留一个"再来一次"的框只会让人误以为还没开始。
+  confirmOpen.value = false
+  if (!ok) return
+  // 换封面成功后同步游戏库缓存，离开详情页回到 /library 时卡片就是新图
+  // （hero 不需要：库页轮播读自己那份 heroes 缓存，进页面会重新取）
+  if (kind === 'cover' && meta.work) {
+    void library.refreshCover(meta.work.id, meta.source)
+  }
+}
+
+/** 输入框里手填路径之后直接提交（不经过系统文件框） */
+async function submitManual(kind: WorkImageKind) {
+  const path = (kind === 'hero' ? heroPath.value : coverPath.value).trim()
+  if (!path) {
+    toastError('请先填写图片的绝对路径')
+    return
+  }
+  pendingKind.value = kind
+  pendingPath.value = path
+  await applyPick(false)
+}
+
+// 换作品后清掉待确认状态：上一个作品的路径绝不能被带到下一个作品上。
+// 注意这里与下面那个「回填」watch 监听的是同一个来源，Vue 按创建顺序执行，
+// 先清空、再由下面那个按新作品填回来，所以顺序不能调换。
+watch(
+  () => meta.work?.id,
+  () => {
+    confirmOpen.value = false
+    pendingPath.value = ''
+    coverPath.value = ''
+    heroPath.value = ''
+  },
+)
+
+// 把库里记的路径回填进输入框（只显示、不改）。监听三个来源而不只是作品编号：
+// 换图成功时后端返回的 coverAbsPath / heroAbsPath 变了，输入框也要跟着变成新值。
+// immediate 是因为这个组件在切到「编辑」tab 时才挂载，挂载那一刻就要有值。
+watch(
+  () => [meta.work?.id, meta.work?.coverAbsPath, meta.work?.heroAbsPath] as const,
+  () => {
+    const current = meta.work as Record<string, unknown> | null
+    if (!current) return
+    coverPath.value = typeof current.coverAbsPath === 'string' ? current.coverAbsPath : ''
+    heroPath.value = typeof current.heroAbsPath === 'string' ? current.heroAbsPath : ''
+  },
+  { immediate: true },
+)
+
+// 首次挂载时取一次当前作品的封面图（workCoverSrc 为空才取，避免覆盖刚换好的那张）
+watch(
+  () => meta.work?.id,
+  () => {
+    if (meta.work && !meta.workCoverSrc) void meta.refreshWorkCover()
+  },
+  { immediate: true },
+)
 </script>
 
 <style scoped>
@@ -432,5 +737,85 @@ async function save() {
   font-size: 11px;
   line-height: 1.4;
   color: var(--color-text-muted);
+}
+
+/* ===== 图像那两行（2026-12-13 需求①）=====
+   一行 = 缩略图 + 路径输入 + 动作按钮。缩略图固定 56×76（竖版封面的比例），
+   hero 那张也放同一个框里：这里只是"确认换成哪张图"的凭据，不需要按真实宽高比铺开。 */
+.work-image-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.work-image-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  /* 用项目已有的三级底色（浅一档），不用 --color-fill-*：那是 naive 内部变量，
+     这个项目没有把它映射到自己的主题变量上（参见 styles/theme.ts 的清单）。 */
+  background: var(--color-bg-tertiary);
+}
+
+.work-image-thumb {
+  flex: 0 0 auto;
+  width: 56px;
+  height: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-secondary);
+}
+
+.work-image-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.work-image-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.work-image-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}
+
+.work-image-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* ===== 确认框里的两个落法 ===== */
+.work-pick-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.work-pick-option-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-secondary);
 }
 </style>

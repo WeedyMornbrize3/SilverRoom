@@ -93,13 +93,21 @@ func NormalizePlayStatus(status string) string {
 }
 
 // workColumns 列顺序固定在这里，读写共用，免得多处手写漏列。
+//
+// **加列时必须三处同步**：这里、ensureLibraryTables 的 CREATE TABLE、
+// libraryWorkColumns 的 ALTER 清单，另外还要在 rowToLibraryWork 里取值。
+// 行是以「列名 → 值」的 map 交给 rowToLibraryWork 的，所以列的先后不影响取值；
+// 但漏了任何一处都会出事：漏在这里 = 这一列永远读不出来（静默变成零值），
+// 漏在迁移清单 = 老库上 SELECT 直接报 no such column。
+// 新列一律**追加在末尾**，这样 diff 最小、也不会有人改乱既有的对齐。
 const workColumns = `source, work_id, name, maker, maker_id, series, series_id,
 	work_type, age_rating, release_date, cover_url, source_url, raw_json, fetched_at,
 	cover_dir, cover_path, cover_abs_path, cover_bytes, cover_suffix, game_path, launch_mode,
 	play_status, hero_dir, hero_path, hero_abs_path, hero_bytes, hero_suffix, hero_url,
 	quit_game_time_stamp, last_launch_at, play_time_total_seconds,
 	web_rating, web_rating_count, user_rating,
-	created_at, updated_at`
+	created_at, updated_at,
+	web_rating_checked_day`
 
 // normalizeSource 统一来源标识：空值一律当 dlsite（历史数据/老调用都只可能是它）。
 func normalizeSource(source string) string {
@@ -162,6 +170,7 @@ func (s *SQLiteService) ensureLibraryTables(ctx context.Context) error {
 			web_rating REAL DEFAULT 0,
 			web_rating_count INTEGER DEFAULT 0,
 			user_rating REAL DEFAULT 0,
+			web_rating_checked_day TEXT DEFAULT '',
 			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 			updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 			UNIQUE(source, work_id)
@@ -268,6 +277,9 @@ var libraryWorkColumns = []libraryColumn{
 	{"web_rating", `ALTER TABLE library_works ADD COLUMN web_rating REAL DEFAULT 0`},
 	{"web_rating_count", `ALTER TABLE library_works ADD COLUMN web_rating_count INTEGER DEFAULT 0`},
 	{"user_rating", `ALTER TABLE library_works ADD COLUMN user_rating REAL DEFAULT 0`},
+	// 2026-12-10 Steam 好评率节流：记「上次成功查到好评率的本地自然日」(YYYY-MM-DD)。
+	// 补列时默认空串 = 老记录从没查过，第一次照样会去查一次（不会因为补列被永久跳过）。
+	{"web_rating_checked_day", `ALTER TABLE library_works ADD COLUMN web_rating_checked_day TEXT DEFAULT ''`},
 }
 
 // ensureLibraryWorkColumns 给 library_works 补齐一批列（幂等）：先 PRAGMA 查有没有，没有才 ALTER。
@@ -395,8 +407,8 @@ func (s *SQLiteService) UpsertLibraryWork(ctx context.Context, w *model.LibraryW
 	query := `INSERT INTO library_works
 		(source, work_id, name, maker, maker_id, series, series_id, work_type, age_rating,
 		 release_date, cover_url, source_url, raw_json, fetched_at, quit_game_time_stamp, play_status,
-		 web_rating, web_rating_count)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		 web_rating, web_rating_count, web_rating_checked_day)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(source, work_id) DO UPDATE SET
 			name = excluded.name,
 			maker = excluded.maker,
@@ -415,13 +427,18 @@ func (s *SQLiteService) UpsertLibraryWork(ctx context.Context, w *model.LibraryW
 			-- 不会因为一次网络失败把已经存下来的评分冲成 0。
 			web_rating = CASE WHEN excluded.web_rating > 0 THEN excluded.web_rating ELSE library_works.web_rating END,
 			web_rating_count = CASE WHEN excluded.web_rating_count > 0 THEN excluded.web_rating_count ELSE library_works.web_rating_count END,
+			-- 评分查询日期（2026-12-10 按自然日节流）沿用同一条思路：**只有这次真查到了**
+			-- （带上来一个非空日期）才覆盖。空值 = 这次没查/被闸门挡下/抓失败，
+			-- 那就保住库里记的旧日期 —— 否则一次以旧 raw_json 的重新入库就能把
+			-- "今天已经查过" 抹掉，节流等于没做。
+			web_rating_checked_day = CASE WHEN excluded.web_rating_checked_day <> '' THEN excluded.web_rating_checked_day ELSE library_works.web_rating_checked_day END,
 			updated_at = CURRENT_TIMESTAMP`
 
 	if err := s.Execute(ctx, query,
 		source, workID, w.Name, w.Maker, w.MakerID, w.Series, w.SeriesID,
 		w.WorkType, w.AgeRating, w.ReleaseDate, w.CoverURL, w.SourceURL,
 		w.RawJSON, w.FetchedAt, quitAt, playStatus,
-		w.WebRating, w.WebRatingCount,
+		w.WebRating, w.WebRatingCount, strings.TrimSpace(w.WebRatingCheckedDay),
 	); err != nil {
 		return fmt.Errorf("写入作品失败: %w", err)
 	}
@@ -772,6 +789,138 @@ func (s *SQLiteService) SetWebRating(ctx context.Context, source, workID string,
 	return nil
 }
 
+// SaveWebRating 把「网上缓存评分」与「这次成功查询的本地自然日」**一次性**写进同一行。
+//
+// 为什么必须是"一次"（2026-12-13 修的真实 bug）：原来这两件事分两个方法写
+// （SetWebRating + SetWebRatingCheckedDay），而调用方是先记日期、分数则由另一条
+// 路径（入库 Upsert / syncWebRating）稍后落库。只要后一步失败或被跳过，库里就出现
+// 「今天已经查过了」+「分数还是 0」的组合 —— 闸门看到日期就不再请求，于是这一整天
+// 网络评分都不显示。用户原话：「评分拉取成功一次后没有重复拉取 但没有保存拉取数据
+// 导致网络评分不显示」。
+//
+// 所以这里把分数与日期绑在同一个 UpdatE 里：要么两列一起更新，要么都没更新，
+// 不会再有"查到了但没存"的中间态。
+//
+// 作品不在库里时**不报错**（UPDATE 影响 0 行）：Fetch 是只读路径，没入库的作品
+// 本来就该什么都不写；等它入库时 storeSteamWork 会把 Day 一起写进新行。
+func (s *SQLiteService) SaveWebRating(ctx context.Context, source, workID string, rating float64, count int64, day string) error {
+	if s == nil || s.DB == nil {
+		return nil
+	}
+	workID = normalizeWorkID(workID)
+	if workID == "" {
+		return fmt.Errorf("work_id 为空，无法记录网上评分")
+	}
+	if err := s.ensureLibraryTables(ctx); err != nil {
+		return err
+	}
+	// day 为空表示"这次不算一次成功的按日查询"（只有分数、没有节流语义）：
+	// 那种情况下不去冲掉库里已有的日期，保持原来那一格的语义。
+	query := `UPDATE library_works
+		SET web_rating = ?, web_rating_count = ?, updated_at = CURRENT_TIMESTAMP
+		WHERE source = ? AND work_id = ?`
+	args := []any{rating, count, normalizeSource(source), workID}
+	if trimmed := strings.TrimSpace(day); trimmed != "" {
+		query = `UPDATE library_works
+			SET web_rating = ?, web_rating_count = ?, web_rating_checked_day = ?, updated_at = CURRENT_TIMESTAMP
+			WHERE source = ? AND work_id = ?`
+		args = []any{rating, count, trimmed, normalizeSource(source), workID}
+	}
+	if err := s.Execute(ctx, query, args...); err != nil {
+		return fmt.Errorf("记录网上评分失败: %w", err)
+	}
+	return nil
+}
+
+// GetWebRatingState 一次读出「网上评分 + 上次成功查询日期」，给节流闸门用。
+//
+// 为什么要合成一个方法：闸门的判据现在需要**同时**看两列（分数有没有、日期是不是今天），
+// 分两次查既多一趟 IPC，也让"两次读之间被另一处写改掉"这种竞态有了发生空间。
+// 作品不在库里返回全零 + nil（= 没查过、也没有分），不当作错误。
+func (s *SQLiteService) GetWebRatingState(ctx context.Context, source, workID string) (rating float64, count int64, day string, err error) {
+	if s == nil || s.DB == nil {
+		return 0, 0, "", nil
+	}
+	workID = normalizeWorkID(workID)
+	if workID == "" {
+		return 0, 0, "", nil
+	}
+	if err := s.ensureLibraryTables(ctx); err != nil {
+		return 0, 0, "", err
+	}
+	rows, err := s.Query(ctx,
+		`SELECT web_rating, web_rating_count, web_rating_checked_day
+		 FROM library_works WHERE source = ? AND work_id = ?`,
+		normalizeSource(source), workID)
+	if err != nil {
+		return 0, 0, "", fmt.Errorf("查询网上评分状态失败: %w", err)
+	}
+	if len(rows) == 0 {
+		return 0, 0, "", nil
+	}
+	return floatOf(rows[0]["web_rating"]), intOf(rows[0]["web_rating_count"]),
+		strings.TrimSpace(textOf(rows[0]["web_rating_checked_day"])), nil
+}
+
+// SetWebRatingCheckedDay 记下「这个作品的网上好评率是哪一天成功查到的」
+// （library_works.web_rating_checked_day，2026-12-10 Steam 好评率按自然日节流用）。
+//
+// 只写这一列、**不碰 web_rating**：调用方可能在查到值之后先用 SetWebRating 落分，
+// 也可能这次的值与库里一模一样（不需要改分）但只要查询成功就该记日期 —— 两件事
+// 拆开才不会互相牵连。同理不动 updated_at：那一列是界面上显示的「入库时间」，
+// 一次自动查询不该让它跳动。
+//
+// 作品不在库里时**不报错**（UPDATE 影响 0 行）：Fetch 是只读路径，没入库的作品
+// 本来就该什么都不写。
+func (s *SQLiteService) SetWebRatingCheckedDay(ctx context.Context, source, workID, day string) error {
+	if s == nil || s.DB == nil {
+		return nil
+	}
+	workID = normalizeWorkID(workID)
+	if workID == "" {
+		return fmt.Errorf("work_id 为空，无法记录评分查询日期")
+	}
+	if err := s.ensureLibraryTables(ctx); err != nil {
+		return err
+	}
+	if err := s.Execute(ctx,
+		`UPDATE library_works SET web_rating_checked_day = ?
+		 WHERE source = ? AND work_id = ?`,
+		strings.TrimSpace(day), normalizeSource(source), workID); err != nil {
+		return fmt.Errorf("记录评分查询日期失败: %w", err)
+	}
+	return nil
+}
+
+// GetWebRatingCheckedDay 读「上次成功查到网上好评率的本地自然日」（空串 = 从没成功查过）。
+//
+// 为什么单独给一个读方法、而不是让调用方从 FindLibraryWork 的返回里取：
+// 闸门（service 的 shouldQuerySteamRating）在**每次**入库 / 刷新时都要问一次，
+// 而 FindLibraryWork 会把整份 raw_json 一起搬出来 —— 只为看一眼日期不值当。
+// 作品不在库里返回 ("", nil)：没入库 = 没查过，这是正常分支而非错误。
+func (s *SQLiteService) GetWebRatingCheckedDay(ctx context.Context, source, workID string) (string, error) {
+	if s == nil || s.DB == nil {
+		return "", nil
+	}
+	workID = normalizeWorkID(workID)
+	if workID == "" {
+		return "", nil
+	}
+	if err := s.ensureLibraryTables(ctx); err != nil {
+		return "", err
+	}
+	rows, err := s.Query(ctx,
+		`SELECT web_rating_checked_day FROM library_works WHERE source = ? AND work_id = ?`,
+		normalizeSource(source), workID)
+	if err != nil {
+		return "", fmt.Errorf("查询评分查询日期失败: %w", err)
+	}
+	if len(rows) == 0 {
+		return "", nil
+	}
+	return strings.TrimSpace(textOf(rows[0]["web_rating_checked_day"])), nil
+}
+
 // NormalizeUserRating 把任意分数收拢到「0 或 0.5 的整数倍、且不超过 5」。
 // 0 表示"没有评价"（用户要求初始为 0），所以负数与非法值一律回到 0。
 func NormalizeUserRating(value float64) float64 {
@@ -1103,6 +1252,11 @@ func rowToLibraryWork(row map[string]interface{}) model.LibraryWork {
 		WebRating:      floatOf(row["web_rating"]),
 		WebRatingCount: intOf(row["web_rating_count"]),
 		UserRating:     floatOf(row["user_rating"]),
+
+		// 上次成功查到网上好评率的本地自然日（2026-12-10 节流用）。
+		// 注意：行是「列名 → 值」的 map，取哪个列靠这里的键名而不是位置，
+		// 所以新列只要出现在 workColumns 里就不会串位；漏写这里则静默变成空串。
+		WebRatingCheckedDay: strings.TrimSpace(textOf(row["web_rating_checked_day"])),
 
 		CreatedAt: timeOf(row["created_at"]),
 		UpdatedAt: timeOf(row["updated_at"]),

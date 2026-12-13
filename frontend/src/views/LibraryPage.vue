@@ -12,223 +12,247 @@
      数据全来自本地库（stores/libraryStore.ts → libraryApi.list），列表本身不发网络请求，
      断网也能看；封面是后端读文件转成的 base64 data URL（WebView 里一定显示得出来）。 -->
 <template>
-  <div class="w-full max-w-5xl mx-auto h-full min-h-0 flex flex-col gap-4 select-text">
+  <div
+    v-scroll-fade
+    class="scroll-fade w-full max-w-5xl mx-auto h-full min-h-0 overflow-y-auto scrollbar-theme select-text"
+  >
+    <div class="flex flex-col gap-4 pb-2 pr-2">
+        <!-- ── 最近游玩队列（2026-12-10 用户要求：「library界面 header使用最近游玩的游戏
+             队列排序 显示队列顶部游戏 容量为5 header使用hero 圆角边框 左下角开始游戏」）。
+
+             ⚠️ 位置：用户明确「hero图像在游戏库上方」——所以它在最顶部，是整页的 header，
+                而不是"顶栏卡片下面的一块内容"。页面自上而下现在是：
+                hero 轮播 → 「游戏库」标题卡片（数量/刷新/添加/批量）→ 封面网格。
+                队列为空（一次都没启动过）时组件自己显示说明，不占额外的高度逻辑。 -->
+        <LibraryHeroCarousel />
+
     <!-- ── 顶部：标题 + 已入库数量 + 刷新 + 添加游戏 + 批量操作 ───────────────
          平时只有标题这一行（没有内容区），MetaSection 会把上下内边距收到 header 上；
          「添加游戏」入口与「批量操作」按钮都放在这张卡里（用户 2026-11-23 要求）；
          进入批量模式后，操作项在右侧的浮空长条卡片里（lib-batch-panel，图标竖排）。 -->
-    <MetaSection icon="i-lucide-gamepad-2" title="游戏库">
-      <template #actions>
-        <!-- 已入库数量放在标题栏右侧；进入批量模式后这行换成操作提示（同一行替换，不挤压布局） -->
-        <span v-if="batchMode" class="text-xs text-tertiary whitespace-nowrap">
-          点击封面选择 · 已选
-          <span class="text-primary font-medium tabular-nums">{{ selectedCount }}</span>
-          款
-        </span>
-        <span v-else class="text-xs text-tertiary whitespace-nowrap">
-          已入库 <span class="text-primary font-medium tabular-nums">{{ library.count }}</span> 款
-        </span>
-        <n-button text size="tiny" :disabled="library.loading" @click="library.refresh">
-          <template #icon>
-            <span class="i-lucide-refresh-cw icon-xs" aria-hidden="true" />
-          </template>
-          {{ library.loading ? '刷新中…' : '刷新' }}
-        </n-button>
-        <!-- 「添加游戏」入口（用户 2026-11-23 要求：不再用网格末尾的圆形加号，
-             改放到「游戏库」标题所在的这张卡里） -->
-        <n-button
-          text
-          size="tiny"
-          title="添加游戏：扫描 Steam 库 / 本地文件夹，或手动搜索"
-          @click="openAddGame"
-        >
-          <template #icon>
-            <span class="i-lucide-plus icon-xs" aria-hidden="true" />
-          </template>
-          添加游戏
-        </n-button>
-        <n-button
-          v-if="!batchMode"
-          text
-          size="tiny"
-          :disabled="!library.count"
-          title="进入批量操作：选几张卡一起删除"
-          @click="enterBatch"
-        >
-          <template #icon>
-            <span class="i-lucide-list-checks icon-xs" aria-hidden="true" />
-          </template>
-          批量操作
-        </n-button>
-        <n-button v-else text size="tiny" title="退出批量操作" @click="exitBatch">
-          <template #icon>
-            <span class="i-lucide-x icon-xs" aria-hidden="true" />
-          </template>
-          退出批量
-        </n-button>
-      </template>
+      <MetaSection icon="i-lucide-gamepad-2" title="游戏库">
+        <template #actions>
+          <!-- 已入库数量放在标题栏右侧；进入批量模式后这行换成操作提示（同一行替换，不挤压布局） -->
+          <span v-if="batchMode" class="text-xs text-tertiary whitespace-nowrap">
+            点击封面选择 · 已选
+            <span class="text-primary font-medium tabular-nums">{{ selectedCount }}</span>
+            款
+          </span>
+          <span v-else class="text-xs text-tertiary whitespace-nowrap">
+            已入库 <span class="text-primary font-medium tabular-nums">{{ library.count }}</span> 款
+          </span>
+          <n-button text size="tiny" :disabled="library.loading" @click="library.refresh">
+            <template #icon>
+              <span class="i-lucide-refresh-cw icon-xs" aria-hidden="true" />
+            </template>
+            {{ library.loading ? '刷新中…' : '刷新' }}
+          </n-button>
+          <!-- 「添加游戏」入口（用户 2026-11-23 要求：不再用网格末尾的圆形加号，
+               改放到「游戏库」标题所在的这张卡里） -->
+          <n-button
+            text
+            size="tiny"
+            title="添加游戏：扫描 Steam 库 / 本地文件夹，或手动搜索"
+            @click="openAddGame"
+          >
+            <template #icon>
+              <span class="i-lucide-plus icon-xs" aria-hidden="true" />
+            </template>
+            添加游戏
+          </n-button>
+          <n-button
+            v-if="!batchMode"
+            text
+            size="tiny"
+            :disabled="!library.count"
+            title="进入批量操作：选几张卡一起删除"
+            @click="enterBatch"
+          >
+            <template #icon>
+              <span class="i-lucide-list-checks icon-xs" aria-hidden="true" />
+            </template>
+            批量操作
+          </n-button>
+          <n-button v-else text size="tiny" title="退出批量操作" @click="exitBatch">
+            <template #icon>
+              <span class="i-lucide-x icon-xs" aria-hidden="true" />
+            </template>
+            退出批量
+          </n-button>
+        </template>
 
-    </MetaSection>
+      </MetaSection>
 
-    <!-- 读取/删除失败统一走 toast（libraryStore 里弹） -->
+      <!-- 读取/删除失败统一走 toast（libraryStore 里弹） -->
 
-    <!-- ── 网格：自己开滚动（MainLayout 的 router-view 是 overflow-hidden） ──
-         scroll-fade：上下边缘按「还能不能继续滚」渐隐（参考 shadcn 的 scroll-fade，
-         指令见 utils/scrollFade.ts；只有真的还有内容在视口外时才淡）。 -->
-    <div class="flex-1 min-h-0 flex gap-4">
-      <div v-scroll-fade class="scroll-fade flex-1 min-h-0 overflow-y-auto scrollbar-theme pr-2">
-        <!-- 网格在外层渲染（空库/加载中也要占位）：加载中先铺骨架屏卡片，
-             不再先闪一下「游戏库还是空的」再冒出内容（用户 2026-11-27 要求用 naive 的 Skeleton）。 -->
-        <div
-          class="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3"
-          :class="{ 'lib-batch-mode': batchMode }"
-        >
-          <!-- 数据加载中的骨架屏：与真实封面同比例（2:3）、同间距 -->
-          <template v-if="library.loading && !library.works.length">
-            <div v-for="i in 12" :key="`lib-skeleton-${i}`" class="lib-skeleton">
-              <n-skeleton height="100%" :sharp="true" />
-            </div>
-          </template>
-          <!-- 一张卡片 = 一个封面按钮（**卡片上不再有任何操作按钮**，用户要求）。
-               封面统一 2:3 等比裁切（Steam / DLsite / 以后所有来源都一样）：
-               Steam 的 library_600x900 本身就是 2:3，DLsite 的 4:3 图会被 object-cover 居中裁掉两边。
-               批量模式：点卡片 = 选中 / 取消选中（不再进详情）；左上角出现方形勾选框、
-               未选中的卡片压暗去饱和（「进入批量操作后卡片样式变化」），
-               选中时**边框与遮罩都用品牌色**。
-               平时：hover 轻微上浮 + 封面放大 + 底部名称浮层（仿 Steam 库卡片），
-               点击从指针位置扩散一圈水纹（lib-ripple）。 -->
-          <div v-for="item in library.works" :key="itemKey(item)" class="group relative">
-            <button
-              type="button"
-              class="lib-card relative block w-full overflow-hidden rounded-none bg-secondary cursor-pointer p-0"
-              :class="{ 'lib-selected': isSelected(item) }"
-              :aria-label="
-                batchMode
-                  ? `${isSelected(item) ? '取消选择' : '选择'}「${item.name}」`
-                  : `打开「${item.name}」的作品详情`
-              "
-              :aria-pressed="batchMode ? isSelected(item) : undefined"
-              @click="handleCardClick(item, $event)"
-            >
-              <span class="lib-card-media block w-full aspect-[2/3]">
-                <img
-                  v-if="library.coverFor(item)"
-                  :src="library.coverFor(item)"
-                  :alt="item.name"
-                  class="lib-card-img w-full h-full object-cover"
-                  draggable="false"
-                />
-                <span v-else class="flex-center w-full h-full text-muted">
-                  <span class="i-lucide-image-off icon-lg" aria-hidden="true" />
+      <!-- ── 网格（整页滚动改造后，网格不再自己开滚动，跟着外层容器一起滚） ──
+           2026-12-13：这一行加 ref，供批量操作长条测量「内容区右边缘到视口右侧还剩多少」。
+           **不再因为批量条而改这一行的任何样式**（曾用 padding-right 让位，
+           结果批量模式一出现封面就轻微重排，用户明确要求改掉）。
+           批量条是 fixed 浮层，不参与这层布局。 -->
+      <div
+        ref="gridRowEl"
+        class="flex gap-4"
+      >
+        <div class="flex-1 min-w-0">
+          <!-- 网格在外层渲染（空库/加载中也要占位）：加载中先铺骨架屏卡片，
+               不再先闪一下「游戏库还是空的」再冒出内容（用户 2026-11-27 要求用 naive 的 Skeleton）。 -->
+          <div class="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3" :class="{ 'lib-batch-mode': batchMode }">
+            <!-- 数据加载中的骨架屏：与真实封面同比例（2:3）、同间距 -->
+            <template v-if="library.loading && !library.works.length">
+              <div v-for="i in 12" :key="`lib-skeleton-${i}`" class="lib-skeleton">
+                <n-skeleton height="100%" :sharp="true" />
+              </div>
+            </template>
+            <!-- 一张卡片 = 一个封面按钮（**卡片上不再有任何操作按钮**，用户要求）。
+                 封面统一 2:3 等比裁切（Steam / DLsite / 以后所有来源都一样）：
+                 Steam 的 library_600x900 本身就是 2:3，DLsite 的 4:3 图会被 object-cover 居中裁掉两边。
+                 批量模式：点卡片 = 选中 / 取消选中（不再进详情）；左上角出现方形勾选框、
+                 未选中的卡片压暗去饱和（「进入批量操作后卡片样式变化」），
+                 选中时**边框与遮罩都用品牌色**。
+                 平时：hover 轻微上浮 + 封面放大 + 底部名称浮层（仿 Steam 库卡片），
+                 点击从指针位置扩散一圈水纹（lib-ripple）。 -->
+            <div v-for="item in library.works" :key="itemKey(item)" class="group relative">
+              <button
+                type="button"
+                class="lib-card relative block w-full overflow-hidden rounded-none bg-secondary cursor-pointer p-0"
+                :class="{ 'lib-selected': isSelected(item) }"
+                :aria-label="
+                  batchMode
+                    ? `${isSelected(item) ? '取消选择' : '选择'}「${item.name}」`
+                    : `打开「${item.name}」的作品详情`
+                "
+                :aria-pressed="batchMode ? isSelected(item) : undefined"
+                @click="handleCardClick(item, $event)"
+                @contextmenu="handleCardContextMenu(item, $event)"
+              >
+                <span class="lib-card-media block w-full aspect-[2/3]">
+                  <img
+                    v-if="library.coverFor(item)"
+                    :src="library.coverFor(item)"
+                    :alt="item.name"
+                    class="lib-card-img w-full h-full object-cover"
+                    draggable="false"
+                  />
+                  <span v-else class="flex-center w-full h-full text-muted">
+                    <span class="i-lucide-image-off icon-lg" aria-hidden="true" />
+                  </span>
                 </span>
-              </span>
 
-              <!-- 名称浮层：hover 时从下方淡入（Steam 库卡片的信息面板） -->
-              <span class="lib-card-caption" aria-hidden="true" :title="item.name">
-                {{ item.name }}
-              </span>
+                <!-- 名称浮层：hover 时从下方淡入（Steam 库卡片的信息面板） -->
+                <span class="lib-card-caption" aria-hidden="true" :title="item.name">
+                  {{ item.name }}
+                </span>
 
-              <!-- 批量模式的方形勾选框：未选为空框、选中填品牌色（卡片样式变化的提示） -->
-              <span v-if="batchMode" class="lib-check" :class="{ 'lib-check--on': isSelected(item) }" aria-hidden="true">
-                <span v-if="isSelected(item)" class="i-lucide-check icon-xs" />
-              </span>
+                <!-- 批量模式的方形勾选框：未选为空框、选中填品牌色（卡片样式变化的提示） -->
+                <span v-if="batchMode" class="lib-check" :class="{ 'lib-check--on': isSelected(item) }" aria-hidden="true">
+                  <span v-if="isSelected(item)" class="i-lucide-check icon-xs" />
+                </span>
 
-              <!-- 选中遮罩：品牌色半透明铺满封面 + 居中勾选（与品牌色边框一起表达"已选中"）。
-                   平时 opacity 0 且不接收指针事件，只在 .lib-selected 时浮现。
-                   ⚠️ 类名不能叫 lib-mask：搜索弹窗的全屏遮罩已经是这个名字。 -->
-              <span class="lib-select-mask" aria-hidden="true">
-                <span class="i-lucide-check icon-lg" />
-              </span>
+                <!-- 选中遮罩：品牌色半透明铺满封面 + 居中勾选（与品牌色边框一起表达"已选中"）。
+                     平时 opacity 0 且不接收指针事件，只在 .lib-selected 时浮现。
+                     ⚠️ 类名不能叫 lib-mask：搜索弹窗的全屏遮罩已经是这个名字。 -->
+                <span class="lib-select-mask" aria-hidden="true">
+                  <span class="i-lucide-check icon-lg" />
+                </span>
 
-            </button>
+              </button>
+            </div>
           </div>
+
+          <!-- 空库提示：添加入口在顶栏「游戏库」卡片里，这里只补一句"下一步做什么" -->
+          <n-empty
+            v-if="!library.loading && !library.works.length"
+            class="py-8"
+            description="游戏库还是空的"
+          >
+            <template #extra>
+              <p class="m-0 text-xs text-tertiary max-w-[46ch] text-center">
+                点顶部「游戏库」卡片里的「添加游戏」：扫描 Steam 库 / 本地文件夹，也可以手动输入 RJ 编号或作品名；点开详情、再点「入库」才会收进这里。
+              </p>
+            </template>
+          </n-empty>
         </div>
+        <!-- 批量操作长条：**浮空的独立小卡片**（宽 56px、高随内容，贴着内容区右外侧那条留白）。
+             **不挤压网格**：它只在批量模式下出现，宽度由网格那一列自己让出来 —— 见下面
+             .lib-batch-panel 的注释（这一段 2026-12-13 改过定位方案）。
+             用户 2026-11-23 要求「在游戏库字样下方游戏卡片右侧显示 并且使用长条浮空设计
+             作为独立卡片弹出」「不遮盖现有ui」「不挤压现有ui」「太宽了 遮挡住了ui」；
+             2026-12-13 又报「批量操作的弹出框在窗口不同大小可能被遮挡 修改 同时css样式改为胶囊形状」。
+             条内只放得下图标：标题图标 + 已选数量 + 全选 / 删除 / 退出三个图标按钮，
+             文字说明走 title / aria-label；选中与否由卡片自己的品牌色边框 + 遮罩表达。 -->
+        <Transition name="lib-drawer">
+          <aside
+            v-if="batchMode"
+            class="lib-batch-panel"
+            :style="batchPanelStyle"
+            aria-label="批量操作"
+            title="批量操作：点击封面选择作品"
+          >
+            <span class="i-lucide-list-checks icon-sm text-brand flex-center" aria-hidden="true" />
 
-        <!-- 空库提示：添加入口在顶栏「游戏库」卡片里，这里只补一句"下一步做什么" -->
-        <n-empty
-          v-if="!library.loading && !library.works.length"
-          class="py-8"
-          description="游戏库还是空的"
-        >
-          <template #extra>
-            <p class="m-0 text-xs text-tertiary max-w-[46ch] text-center">
-              点顶部「游戏库」卡片里的「添加游戏」：扫描 Steam 库 / 本地文件夹，也可以手动输入 RJ 编号或作品名；点开详情、再点「入库」才会收进这里。
+            <p class="lib-batch-count" :title="`已选 ${selectedCount} / ${library.count}`">
+              <span class="lib-batch-num">{{ selectedCount }}</span>
+              <span class="lib-batch-total">/{{ library.count }}</span>
             </p>
-          </template>
-        </n-empty>
+
+            <!-- 操作竖向排布（用户要求）：全选 / 删除所选 / 退出 -->
+            <div class="lib-batch-actions">
+              <n-tooltip placement="left" :delay="300">
+                <template #trigger>
+                  <n-button
+                    size="small"
+                    quaternary
+                    :disabled="!library.count || library.removing"
+                    :aria-label="allSelected ? '取消全选' : '全选'"
+                    @click="toggleSelectAll"
+                  >
+                    <template #icon>
+                      <span :class="allSelected ? 'i-lucide-square-check-big' : 'i-lucide-square'" class="icon-sm" aria-hidden="true" />
+                    </template>
+                  </n-button>
+                </template>
+                {{ allSelected ? '取消全选' : '全选' }}
+              </n-tooltip>
+
+              <n-popconfirm
+                positive-text="删除"
+                negative-text="取消"
+                :positive-button-props="{ type: 'error' }"
+                @positive-click="handleBatchDelete"
+              >
+                <template #trigger>
+                  <n-button
+                    size="small"
+                    quaternary
+                    type="error"
+                    :disabled="!selectedCount || library.removing"
+                    :loading="library.removing"
+                    aria-label="删除所选"
+                  >
+                    <template #icon>
+                      <span class="i-lucide-trash-2 icon-sm" aria-hidden="true" />
+                    </template>
+                  </n-button>
+                </template>
+                删除选中的 {{ selectedCount }} 款游戏？封面文件也会一并删除。
+              </n-popconfirm>
+
+              <n-tooltip placement="left" :delay="300">
+                <template #trigger>
+                  <n-button size="small" quaternary aria-label="退出批量操作" @click="exitBatch">
+                    <template #icon>
+                      <span class="i-lucide-x icon-sm" aria-hidden="true" />
+                    </template>
+                  </n-button>
+                </template>
+                退出批量
+              </n-tooltip>
+            </div>
+          </aside>
+        </Transition>
       </div>
-      <!-- 批量操作长条：**浮空的独立小卡片**（fixed 定位，垂直位置在「游戏库」顶栏卡片
-           下方、水平位置在游戏卡片右侧的留白里，宽 56px、高随内容）。
-           **完全不参与布局** —— 网格宽度、卡片排布、滚动条位置都不变（用户 2026-11-23
-           要求「在游戏库字样下方游戏卡片右侧显示 并且使用长条浮空设计 作为独立卡片弹出」
-           「不遮盖现有ui」「不挤压现有ui」「太宽了 遮挡住了ui」）。
-           条内只放得下图标：标题图标 + 已选数量 + 全选 / 删除 / 退出三个图标按钮，
-           文字说明走 title / aria-label；选中与否由卡片自己的品牌色边框 + 遮罩表达。 -->
-      <Transition name="lib-drawer">
-        <aside v-if="batchMode" class="lib-batch-panel" aria-label="批量操作" title="批量操作：点击封面选择作品">
-          <span class="i-lucide-list-checks icon-sm text-brand flex-center" aria-hidden="true" />
-
-          <p class="lib-batch-count" :title="`已选 ${selectedCount} / ${library.count}`">
-            <span class="lib-batch-num">{{ selectedCount }}</span>
-            <span class="lib-batch-total">/{{ library.count }}</span>
-          </p>
-
-          <!-- 操作竖向排布（用户要求）：全选 / 删除所选 / 退出 -->
-          <div class="lib-batch-actions">
-            <n-tooltip placement="left" :delay="300">
-              <template #trigger>
-                <n-button
-                  size="small"
-                  quaternary
-                  :disabled="!library.count || library.removing"
-                  :aria-label="allSelected ? '取消全选' : '全选'"
-                  @click="toggleSelectAll"
-                >
-                  <template #icon>
-                    <span :class="allSelected ? 'i-lucide-square-check-big' : 'i-lucide-square'" class="icon-sm" aria-hidden="true" />
-                  </template>
-                </n-button>
-              </template>
-              {{ allSelected ? '取消全选' : '全选' }}
-            </n-tooltip>
-
-            <n-popconfirm
-              positive-text="删除"
-              negative-text="取消"
-              :positive-button-props="{ type: 'error' }"
-              @positive-click="handleBatchDelete"
-            >
-              <template #trigger>
-                <n-button
-                  size="small"
-                  quaternary
-                  type="error"
-                  :disabled="!selectedCount || library.removing"
-                  :loading="library.removing"
-                  aria-label="删除所选"
-                >
-                  <template #icon>
-                    <span class="i-lucide-trash-2 icon-sm" aria-hidden="true" />
-                  </template>
-                </n-button>
-              </template>
-              删除选中的 {{ selectedCount }} 款游戏？封面文件也会一并删除。
-            </n-popconfirm>
-
-            <n-tooltip placement="left" :delay="300">
-              <template #trigger>
-                <n-button size="small" quaternary aria-label="退出批量操作" @click="exitBatch">
-                  <template #icon>
-                    <span class="i-lucide-x icon-sm" aria-hidden="true" />
-                  </template>
-                </n-button>
-              </template>
-              退出批量
-            </n-tooltip>
-          </div>
-        </aside>
-      </Transition>
-    </div>
+      </div>
 
     <!-- ── 添加游戏弹窗（扫描添加 / 手动搜索）：改用 naive 的 n-modal ────────
          点遮罩不关闭（用户要求）：只有右上角 ✕ 与 Esc 能关。
@@ -357,11 +381,24 @@
       </div>
     </n-modal>
 
+    <!-- ── 封面右键菜单（2026-12-10 用户要求：「cover 添加定位 naive ui 下拉菜单
+         选项包括开始游戏 游戏状态调整」，定位方式选定「鼠标右键在 cover 区域时出现下拉菜单」）。
+         ⚠️ 挂在网格容器**外面**、整个页面根部：n-dropdown 的浮层是 teleport 到 body 的，
+             但坐标 x/y 是相对视口的，与它挂在哪一层 DOM 无关；挂在根上是为了让
+             "关掉菜单"这件事不被网格的滚动容器裁掉（滚出视口时浮层要跟着消失，见下面 watch）。 -->
+    <LibraryContextMenu
+      v-model:show="ctxMenu.show"
+      :work="ctxMenu.work"
+      :x="ctxMenu.x"
+      :y="ctxMenu.y"
+      @changed="handleContextChanged"
+    />
+
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   NButton,
@@ -382,6 +419,8 @@ import MetaCandidateList from '../components/meta/MetaCandidateList.vue'
 import MetaPager from '../components/meta/MetaPager.vue'
 import MetaSearchBar from '../components/meta/MetaSearchBar.vue'
 import MetaSection from '../components/meta/MetaSection.vue'
+import LibraryContextMenu from '../components/library/LibraryContextMenu.vue'
+import LibraryHeroCarousel from '../components/library/LibraryHeroCarousel.vue'
 import ScanPanel from '../components/library/ScanPanel.vue'
 
 /** 「添加游戏」弹窗的两种方式：扫描添加（默认）/ 手动搜索（原搜索流程） */
@@ -520,6 +559,69 @@ const batchMode = ref(false)
 /** 已选中的卡片 key（`source:workId`，来源不同的同编号是两条记录） */
 const selectedKeys = ref<string[]>([])
 
+// ===== 批量操作长条的定位（2026-12-13 重做）=====
+//
+// 用户报的问题：「批量操作的弹出框在窗口不同大小可能被遮挡 修改 同时css样式改为胶囊形状」。
+// 原因很直白：原来写死 fixed + right:15px —— 那 15px 是**相对视口**的，
+// 而内容区是 max-w-5xl 居中的，窗口一缩窄、外侧留白没了，长条就直接压在卡片上；
+// 而且它没有 top，纵向走的是"静态位置"，窗口矮的时候会跟标题栏/底边抢地方。
+//
+// 现在的算法（进入批量模式、窗口缩放、内容宽度变化时各重算一次）：
+//   · 外侧留白够（≥ 间距 8 + 条宽 56 + 离窗口边的呼吸位 12）→
+//     整条贴在内容区右边缘之外，只占那条本来空着的留白，网格一个像素都不动；
+//   · 外侧留白不够（窄窗口 / 侧栏展开挤窄）→ 长条收到离窗口右边 12px。
+//     ⚠️ 这里**不让网格让位**（2026-12-13 用户「批量操作的胶囊出现时 也会导致
+//     cover 排布轻微变化 修改」）：让位会让 auto-fill 网格的可用宽度变小，
+//     列数与每列宽度都会跳一下，封面肉眼可见地重排。宁可让这颗 56px 的小胶囊
+//     半透明压在最后一列卡片右角上，也不要整片封面跳排版。
+//   · 纵向居中（top:50% + translateY），不再依赖静态位置 —— 这是"被遮挡"的另一半原因。
+//
+// 用 fixed 而不是 absolute：长条要一直可见，页面滚动时不该跟着卡片滚走。
+const gridRowEl = ref<HTMLElement | null>(null)
+
+/** 长条宽 / 与内容区的间距 / 与窗口边的最小呼吸位（px），与下面 CSS 里的宽度必须一致 */
+const BATCH_PANEL_WIDTH = 56
+const BATCH_PANEL_GAP = 8
+const BATCH_PANEL_MIN_EDGE = 12
+
+/** 长条右边缘离视口右边的距离（px） */
+const batchPanelRight = ref(BATCH_PANEL_MIN_EDGE)
+
+/**
+ * 测量并写入长条的 right。
+ *
+ * 为什么用 getBoundingClientRect 而不是量 scrollWidth：内容区本身是居中的，
+ * 只有视口坐标才知道"它右边还剩多少"，而这个数会随侧栏折叠/展开、窗口缩放一起变。
+ *
+ * ⚠️ 2026-12-13 用户报「批量操作的胶囊出现时 也会导致 cover 排布轻微变化 修改」——
+ * 之前这里会在窄窗口时给网格加一条 padding-right「让位」，那一下让网格实际内容宽
+ * 少了几十像素，auto-fill 的列数/每列宽度就变了，肉眼能看出封面轻微重排。
+ * 现在**彻底不给网格让位**（网格宽度在任何窗口尺寸下都与批量模式无关）：
+ * 外侧留白够就把长条放到内容区右侧之外；不够就收到离窗口右边 12px，
+ * 由下面的 .lib-batch-panel 自己半透明浮在卡片上方 —— 按钮是固定 56px 宽的小胶囊，
+ * 窄窗口下压住最后一列卡片右角的观感，远好过整片封面跳一下排版。
+ */
+function measureBatchPanel() {
+  const row = gridRowEl.value
+  if (!row) return
+  const rect = row.getBoundingClientRect()
+  const outerSpace = window.innerWidth - rect.right
+  // 整条放到内容区右侧需要：间距 + 条宽 + 右边最小呼吸位
+  const needed = BATCH_PANEL_GAP + BATCH_PANEL_WIDTH + BATCH_PANEL_MIN_EDGE
+  batchPanelRight.value = outerSpace >= needed
+    ? outerSpace - BATCH_PANEL_GAP - BATCH_PANEL_WIDTH
+    : BATCH_PANEL_MIN_EDGE
+}
+
+/** 长条的内联样式（只有一个 right，其余全在 CSS 里） */
+const batchPanelStyle = computed(() => ({ right: `${batchPanelRight.value}px` }))
+
+/**
+ * 盯住网格那一行的尺寸变化（侧栏折叠/展开只改内容区宽度、不改窗口尺寸，
+ * 单靠 window.resize 会漏掉这种变化）。
+ */
+let batchPanelObserver: ResizeObserver | null = null
+
 /** 当前选中的库记录（删除时交给 store；按当前列表过滤，刷新后不会带上已不存在的 key） */
 const selectedWorks = computed(() =>
   library.works.filter((item) => selectedKeys.value.includes(itemKey(item))),
@@ -534,16 +636,19 @@ function isSelected(item: Pick<LibraryWork, 'source' | 'workId'>): boolean {
   return selectedKeys.value.includes(itemKey(item))
 }
 
-/** 进入批量模式：清空上次的选择 */
+/** 进入批量模式：清空上次的选择，并测量一次「右侧还有没有地方放宽条」 */
 function enterBatch() {
   batchMode.value = true
   selectedKeys.value = []
+  // 进批量模式的同一帧就要知道该不该给网格让出右侧留白，否则第一帧会长条压住卡片
+  void nextTick(measureBatchPanel)
 }
 
 /** 退出批量模式：卡片恢复成"点开详情" */
 function exitBatch() {
   batchMode.value = false
   selectedKeys.value = []
+  void nextTick(measureBatchPanel)
 }
 
 function toggleSelect(item: LibraryWork) {
@@ -588,6 +693,48 @@ function handleCardClick(item: LibraryWork, event: MouseEvent) {
     return
   }
   void openWork(item)
+}
+
+// ===== 封面右键菜单（2026-12-10）=====
+//
+// 用户原话：「cover 添加定位 naive ui 下拉菜单 选项包括开始游戏 游戏状态调整」，
+// 问清后的口径：
+//   · 定位方式 = **鼠标右键在 cover 区域时出现下拉菜单**（不是常驻的「⋯」按钮）；
+//   · 「右键弹菜单；左键保持现状（进作品详情）」—— 所以下面是 contextmenu 事件，
+//     完全没有动 handleCardClick；
+//   · 批量模式下右键不弹（那时左右键都该只表示"选中"，弹一个能删库的菜单会出事）。
+//
+// 状态放在页面而不是菜单组件里：菜单需要"弹在哪、指向谁"，这是页面才知道的信息；
+// 菜单组件只负责"显示三个动作 + 干活"。
+const ctxMenu = ref<{
+  show: boolean
+  work: LibraryWork | null
+  x: number
+  y: number
+}>({ show: false, work: null, x: 0, y: 0 })
+
+/**
+ * 右键一张封面：拦掉系统菜单，把指针位置记下来当浮层坐标。
+ *
+ * 坐标用 clientX/clientY（视口坐标）而不是 pageX/pageY：
+ * n-dropdown 的 x/y 是按视口定位的，页面滚动后 pageY 会带着 scrollTop 偏移，
+ * 菜单就会弹到别的位置去。
+ */
+function handleCardContextMenu(item: LibraryWork, event: MouseEvent) {
+  event.preventDefault()
+  if (batchMode.value) return
+  ctxMenu.value = { show: true, work: item, x: event.clientX, y: event.clientY }
+}
+
+/**
+ * 菜单里干完活（启动过 / 改了状态 / 删掉了）后让页面跟上。
+ *
+ * 为什么不是所有动作都 refresh 整个列表：启动只写 last_launch_at（队列排序要用，
+ * 必须重读）；改状态在菜单组件里已经就地改了那条记录；删除由 store 自己从列表里摘掉。
+ * 这里统一重读一次最省心 —— 库里就几十条，一次 list + 封面是本地 IPC，秒回。
+ */
+async function handleContextChanged() {
+  await library.refresh()
 }
 
 /** 删除所选：确认由 n-popconfirm 气泡承担。
@@ -694,6 +841,21 @@ async function openWork(item: LibraryWork) {
 onMounted(() => {
   // 每次进页面都重新读一次：别的页面刚抓完的作品要能立刻看到
   void library.load(true)
+  // 长条位置依赖"内容区右边缘到窗口右边还剩多少"，窗口尺寸与内容宽度一变就要重算：
+  // 窗口缩放走 resize，侧栏折叠/展开改的是内容区宽度（窗口尺寸不变），所以还要一个
+  // ResizeObserver 盯住网格那一行 —— 两条一起挂，才不会出现"侧栏一收长条就被遮"。
+  window.addEventListener('resize', measureBatchPanel)
+  if (typeof ResizeObserver !== 'undefined') {
+    batchPanelObserver = new ResizeObserver(() => measureBatchPanel())
+    if (gridRowEl.value) batchPanelObserver.observe(gridRowEl.value)
+  }
+  measureBatchPanel()
+})
+
+onUnmounted(() => {
+  window.removeEventListener('resize', measureBatchPanel)
+  batchPanelObserver?.disconnect()
+  batchPanelObserver = null
 })
 </script>
 
@@ -873,27 +1035,37 @@ onMounted(() => {
   opacity: 1;
 }
 
-/* ===== 右侧批量操作长条（批量模式下浮出的独立小卡片）=====
+/* ===== 右侧批量操作长条（批量模式下浮出的独立小卡片，胶囊形）=====
    用户 2026-11-23 要求：「在游戏库字样下方游戏卡片右侧显示 并且使用长条浮空设计
-   作为独立卡片弹出」「不遮盖现有ui」「不挤压现有ui」「太宽了」——
-   所以它是一张 **fixed 浮空的竖向长条卡片**：
-     · 高度自适应内容（不是整条侧边栏），圆角 + 描边 + 阴影，像一张独立卡片；
-     · 垂直位置 = 「游戏库」顶栏卡片下方（top 112px），水平位置 = 网格右侧的留白；
-     · **完全不参与布局**（网格宽度、卡片排布、滚动条位置都不变），宽只有 56px，
-       常规窗口内容两侧的留白（页面是 max-w-5xl 居中）就能容下它。
+   作为独立卡片弹出」「不遮盖现有ui」「不挤压现有ui」「太宽了 遮挡住了ui」；
+   2026-12-13 又要求「批量操作的弹出框在窗口不同大小可能被遮挡 修改 同时css样式改为胶囊形状」。
+
+   定位（half 的算法在 script 里，见 measureBatchPanel）：
+     · 横向 right 由 JS 算 —— 外侧留白够就整条贴到内容区右边缘之外（只用那条本来空着的
+       留白，谁也碰不到）；不够就收到离窗口右边 12px（宁可轻微压住最后一列卡片的右角，
+       也不能被窗口裁掉）。这就是「窗口不同大小被遮挡」的修法：不再写死 right:15px。
+     · 纵向 top:50% + translateY(-50%) 居中：原来没有 top，走的是"静态位置"，
+       窗口一矮它就贴着内容往下跑、容易被下边缘切掉。
+     · fixed 而不是 absolute：页面滚动时它要一直停在视野里（长条是操作栏，
+       不该跟着卡片滚出屏幕）。宽 56px，**不参与网格布局**，网格宽度一个像素都不变。
+
+   胶囊形（用户 2026-12-13「css样式改为胶囊形状」）：border-radius 取宽度的一半 999px，
+   两端自然成半圆；内边距上下留够，首尾两个图标才不会顶到圆弧上。
    z-index 1050：低于标题栏（1100）、高于侧栏（1000）与页面内容。 */
 .lib-batch-panel {
   position: fixed;
-  right: 15px;
+  top: 50%;
+  transform: translateY(-50%);
   z-index: 1050;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 10px;
   width: 56px;
-  padding: 12px 0;
+  /* 上下比左右多留 8px：胶囊两端的半圆会"吃掉"视觉空间，内容要往中间收一点 */
+  padding: 16px 0;
   border: 1px solid var(--color-border);
-  border-radius: 0;
+  border-radius: 999px;
   background: var(--color-bg-card);
   box-shadow: var(--color-shadow-heavy);
 }
@@ -927,7 +1099,12 @@ onMounted(() => {
   gap: 8px;
 }
 
-/* 长条里的图标按钮：36×36，描边口径与标题栏/行内图标按钮一致 */
+/* 长条里的图标按钮沿用 naive 自己的口径（size=small + quaternary，28px），
+   这里不额外覆盖尺寸 —— 它们与侧栏、标题栏的图标按钮同一套。 */
+/* 出入场：从右侧滑入 + 淡入。
+   ⚠️ transform 必须带上 translateY(-50%)：长条靠它纵向居中，而 Transition 期间
+   这里写的 transform 会**整个覆盖**元素上的那条 —— 只写 translateX 的话，
+   动画那 0.2 秒里长条会突然跳到偏下的位置，看起来像"闪一下"。 */
 .lib-drawer-enter-active,
 .lib-drawer-leave-active {
   transition:
@@ -938,7 +1115,7 @@ onMounted(() => {
 .lib-drawer-enter-from,
 .lib-drawer-leave-to {
   opacity: 0;
-  transform: translateX(12px);
+  transform: translateY(-50%) translateX(12px);
 }
 
 /* ===== 添加游戏弹窗（n-modal preset=card）=====

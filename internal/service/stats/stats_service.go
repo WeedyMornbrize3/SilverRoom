@@ -75,6 +75,25 @@ const (
 	maxRankLimit     = 100
 )
 
+// TagRequest 是「标签分布」的入参：区间 + 要几个标签。
+//
+// 与 RankRequest 几乎一样，但没有 WorkID 维度：标签分布问的是"一组作品各自带什么标签"，
+// 只看单个作品时这个问题没有意义（一个作品的标签就是一个列表，不需要饼图）。
+// 传了 WorkID 会被忽略。
+type TagRequest struct {
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Source string `json:"source"`
+	Limit  int    `json:"limit"`
+}
+
+// 标签分布的默认与上限：一屏的饼图+图例大约能放下 10~12 个标签，
+// 给 24 是留足余量（前端会再按图表容量合并成「其他」）。
+const (
+	defaultTagLimit = 24
+	maxTagLimit     = 60
+)
+
 // ===== 对外方法（每块数据一个，前端按区块各取所需）=====
 
 // Overview 返回顶部那排总览数字（总时长 / 次数 / 活跃天数 / 作品数 / 最长一次）。
@@ -139,6 +158,34 @@ func (s *StatsService) HourBuckets(ctx context.Context, req RangeRequest) ([]mod
 		return nil, err
 	}
 	return accumulatePlayHours(buckets, spans), nil
+}
+
+// TagBuckets 返回区间内「每个标签被多少部有游玩时长的作品带着」。
+//
+// 2026-12-10 用户要求「游玩游戏标签数量统计 使用饼状统计图」。口径见
+// database.ListPlayTagCounts 的注释（入选作品 = 区间内有游玩时长；标签按作品二选一 ——
+// 整理过的认 work_tags、没整理过的取抓取来的 tags；计数单位是作品数）。
+// 这里只做三件事：夹 limit、归一化区间、兜空结果。
+//
+// 一条标签都没有时返回空切片（不是 nil）：前端据此显示"还没有标签数据"的空态，
+// 而不是把 nil 当成错误。
+func (s *StatsService) TagBuckets(ctx context.Context, req TagRequest) ([]model.PlayTagCount, error) {
+	if s == nil || s.DB == nil {
+		return []model.PlayTagCount{}, nil
+	}
+	limit := req.Limit
+	if limit <= 0 {
+		limit = defaultTagLimit
+	}
+	if limit > maxTagLimit {
+		limit = maxTagLimit
+	}
+	// 注意：这里**不传** WorkID —— TagRequest 没有这个字段，标签分布也不看单个作品。
+	return s.DB.ListPlayTagCounts(ctx, toRange(RangeRequest{
+		From:   req.From,
+		To:     req.To,
+		Source: req.Source,
+	}), limit)
 }
 
 // ===== 后端通用函数（纯计算，不碰数据库）=====

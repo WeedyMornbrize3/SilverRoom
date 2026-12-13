@@ -20,15 +20,25 @@
 // 注意：frontend/bindings/ 是 wails3 generate bindings 生成的（已被 .gitignore 忽略），
 // 新克隆仓库后必须先跑一次生成命令，否则下面的 import 会解析失败。
 import { StatsService } from '../../bindings/SilverRoom/internal/service/stats'
-import type { RangeRequest, RankRequest } from '../../bindings/SilverRoom/internal/service/stats/models.js'
+import type { RangeRequest, RankRequest, TagRequest } from '../../bindings/SilverRoom/internal/service/stats/models.js'
 import type {
   PlayDayTotal,
   PlayHourBucket,
   PlayOverview,
+  PlayTagCount,
   PlayWorkRank,
 } from '../../bindings/SilverRoom/internal/model/models.js'
 
-export type { PlayDayTotal, PlayHourBucket, PlayOverview, PlayWorkRank, RangeRequest, RankRequest }
+export type {
+  PlayDayTotal,
+  PlayHourBucket,
+  PlayOverview,
+  PlayTagCount,
+  PlayWorkRank,
+  RangeRequest,
+  RankRequest,
+  TagRequest,
+}
 
 /** 分析页来源过滤：空串 = 所有来源一起看 */
 export type StatsSource = '' | 'dlsite' | 'steam'
@@ -91,5 +101,28 @@ export const statsApi = {
    */
   async hourBuckets(range: StatsRange): Promise<PlayHourBucket[]> {
     return (await StatsService.HourBuckets(toRangeRequest(range))) ?? []
+  },
+
+  /**
+   * 标签分布：区间内**有游玩时长**的作品各带什么标签，每个标签被多少部作品带着
+   * （2026-12-10 用户要求「游玩游戏标签数量统计 使用饼状统计图」）。
+   *
+   * 口径注意：
+   *   · 计数单位是**作品数**，不是时长，也不是标签出现次数；
+   *   · 标签来源按作品二选一（2026-12-13 起）：用户整理过标签的作品只认他保存的那份，
+   *     没整理过的取抓取来的 tags —— 所以「从没手动加过标签」的作品也会出现在饼图里；
+   *   · 它没有 workId 维度 —— 单个作品的标签列表不需要饼图，传了也不会生效。
+   *
+   * 后端已按 works 降序排好并把上限夹在 60；这里是全量给（默认 24 条），
+   * 到底画几个切片由图表组件决定（超过 10 个合并成「其他」）。
+   */
+  async tagCounts(range: StatsRange, limit = 0): Promise<PlayTagCount[]> {
+    const req: TagRequest = {
+      from: range.from,
+      to: range.to,
+      source: range.source,
+      limit,
+    }
+    return (await StatsService.TagBuckets(req)) ?? []
   },
 }

@@ -170,6 +170,17 @@ func (s *LibraryService) fetchSteamWork(ctx context.Context, appID string, refre
 	if !refresh {
 		if row, err := s.DB.FindLibraryWork(ctx, database.SourceSteam, appID); err == nil && row != nil {
 			if work, ok := workFromRawJSON(row); ok && workIsComplete(work) {
+				// 缓存命中，但「网上评分」还是 0（旧记录 / 上次没抓到）：顺手补一次。
+				// 2026-12-13 用户口径「今天都显示当日第一次拉取到的评分」——
+				// 意思是当天第一次拿到分之后一整天都显示它，而不是一整天都不显示。
+				// 所以缺分时必须有这条"补一次"的路径；闸门保证成功之后当天只查一次，
+				// 失败（网络抖动）下次打开还能再试。补完重读一次行，把新分带出去。
+				if row.WebRating <= 0 {
+					backfillSteamWebRating(ctx, s.DB, s.ensureMeta(), appID)
+					if saved, ferr := s.DB.FindLibraryWork(ctx, database.SourceSteam, appID); ferr == nil && saved != nil {
+						row = saved
+					}
+				}
 				return decorate(work, row, true), nil
 			}
 		}
@@ -179,8 +190,10 @@ func (s *LibraryService) fetchSteamWork(ctx context.Context, appID string, refre
 	if err != nil {
 		return nil, err
 	}
-	// appdetails 没有好评率：刷新时也顺手补一次（拿不到就算了，库里旧值不动）
-	fillSteamWebRating(ctx, s.ensureMeta(), appID, work)
+	// appdetails 没有好评率：刷新时也顺手补一次（拿不到就算了，库里旧值不动）。
+	// force=refresh：用户显式点「重新抓取元数据」时绕过按日节流 —— 口径是
+	// 「从新抓取元数据则再次拉取」（2026-12-13）；不刷新时闸门照常生效。
+	fillSteamWebRating(ctx, s.DB, s.ensureMeta(), appID, work, refresh)
 	// 与 DLsite 分支同理：刷新也挂上库里的封面/位置指针
 	row, _ := s.DB.FindLibraryWork(ctx, database.SourceSteam, appID)
 	keepUserFields(work, row)
@@ -368,8 +381,9 @@ func (s *LibraryService) storeSteamWork(ctx context.Context, appID, gamePath str
 			// 老库记录的网上评分还是 0（本次改版之前入库的）：补抓一次并写库。
 			// 用户原话：「爬取的游戏评价先内[入]数据库一次，如果拉取到的数据不一致再改变」——
 			// 所以只在缺值/不一致时才写，抓不到就保持原样。
+			// 分数与日期由闸门内部一起落库（2026-12-13），这里不必再写一遍。
 			if row.WebRating <= 0 {
-				backfillSteamWebRating(ctx, s.ensureMeta(), s.DB, appID)
+				backfillSteamWebRating(ctx, s.DB, s.ensureMeta(), appID)
 			}
 			if saved, ferr := s.DB.FindLibraryWork(ctx, database.SourceSteam, appID); ferr == nil && saved != nil {
 				return decorate(work, saved, true), nil
@@ -389,10 +403,15 @@ func (s *LibraryService) storeSteamWork(ctx context.Context, appID, gamePath str
 	// appdetails 只有评测数、没有好评率：多请求一次 GetItems，把好评率换算成 5 星制
 	// 塞进 work["webRating"]，rowFromWork 会把它落进 web_rating 列。
 	// 拿不到就留空（0）—— 入库不该因为一个可选字段失败，Upsert 也不会把旧值冲掉。
-	fillSteamWebRating(ctx, s.ensureMeta(), appID, work)
+	// 返回的 Day 仍然随新行一起写（Upsert 的 CASE 会保住库里更早的那份日期）。
+	// force=false：入库是常规路径，今天已经成功查过且有分就不必再打一次网络。
+	rating := fillSteamWebRating(ctx, s.DB, s.ensureMeta(), appID, work, false)
 
 	row := rowFromWork(database.SourceSteam, work)
 	row.WorkID = appID
+	if rating != nil {
+		row.WebRatingCheckedDay = rating.Day
+	}
 	if err := s.DB.UpsertLibraryWork(ctx, &row); err != nil {
 		return nil, fmt.Errorf("写入游戏库失败: %w", err)
 	}
@@ -413,6 +432,136 @@ func (s *LibraryService) storeSteamWork(ctx context.Context, appID, gamePath str
 	return decorate(work, nil, false), nil
 }
 
+// ===== Steam 好评率：按本地自然日缓存 + 节流（2026-12-10 建、2026-12-13 修）=====
+//
+// 用户 2026-12-10 的口径：「Steam 好评率在同一本地自然日内**成功查过一次就不再查**」。
+// 用户 2026-12-13 报的 bug：「评分拉取成功一次后没有重复拉取 但没有保存拉取数据
+// 导致网络评分不显示 需要将第一次拉取成功的数据缓存到网络评分 今天都显示当日第一次
+// 拉取到的评分 从新抓取元数据则再次拉取 评分没成功拉取则保持原来的评分」。
+//
+// 两条口径合起来落成四件事：
+//   1. **查到就落库，而且分数与日期写在同一句 SQL 里**（database.SaveWebRating）——
+//      原来的 bug 就出在"日期记了、分数没落"，于是闸门认为今天查过了、界面却还是 0；
+//   2. 闸门的跳过条件收紧成「今天成功查过**并且库里确实有分数**」——只要分数是 0，
+//      就还值得再查一次（哪怕日期写着今天），这样"上次存坏了"能自愈；
+//   3. **显式重新抓取（refresh=true）绕过闸门**：用户点了刷新就该真去问一次，
+//      不能被"今天查过"挡住；
+//   4. 查不到（网络失败 / 该条目没有评测）**什么都不写**，库里旧的分数原样保留 ——
+//      这就是用户说的「评分没成功拉取则保持原来的评分」。
+//
+// 为什么闸门必须集中在一处：好评率的调用点有四个（入库前的 fillSteamWebRating、
+// 老记录补分的 backfillSteamWebRating、storeSteamWork 的复用分支、fetchSteamWork 的
+// 刷新路径）。判断散落四处迟早漏一个，而漏掉的那一处就是"每次点开都打一次 GetItems"。
+
+// steamReviewFetcher 是「查好评率」这个动作的形状（生产环境就是
+// MetaApiService.FetchSteamReviewSummary）。抽成函数类型只为一件事：
+// 闸门的判定与写库能用假实现来测，不必真去打 Steam。
+type steamReviewFetcher func(ctx context.Context, appID string) (percent int, count int64, ok bool)
+
+// steamRatingResult 是一次「过闸门、且真的查到了」的好评率。
+type steamRatingResult struct {
+	Rating float64 // 换算成 5 星制（percent / 20，与前端 ratingStars 的 Steam 口径一致）
+	Count  int64
+	Day    string // 这次成功的本地自然日（已经写进库；返回给入库路径是为了随新行一起落）
+}
+
+// steamRatingLocation 是判断「自然日」用的时区。
+//
+// 用户在上海，口径就是 Asia/Shanghai；万一运行环境取不到时区库
+// （LoadLocation 失败），退回进程本地时区 —— 宁可口径近似，也不要因为
+// 一个时区名取不到就让整个评分功能不可用。
+var steamRatingLocation = func() *time.Location {
+	if loc, err := time.LoadLocation("Asia/Shanghai"); err == nil {
+		return loc
+	}
+	return time.Local
+}()
+
+// localDay 把时间点转成本地自然日的日期文本（YYYY-MM-DD，与 work_play_time.day 同一口径）。
+func localDay(at time.Time) string {
+	return at.In(steamRatingLocation).Format("2006-01-02")
+}
+
+// shouldQuerySteamRating 判断「今天还要不要去查好评率」——闸门的判据本身，纯函数好测。
+//
+// 两个入参缺一不可（2026-12-13 收紧）：
+//   - lastDay：库里记的上次**成功**日期（空 = 从没成功查过）；
+//   - hasRating：库里**现在有没有**分数。
+//
+// 只有「上次成功查在今天」**且**「库里已经有分数」才跳过。为什么要加后半个条件：
+// 旧版实现见过「日期写着今天、分数还是 0」的脏状态（日期与分数分两步写，后一步没落），
+// 那种记录如果还按日期挡住，用户这一天就彻底看不到网络评分了。分数是 0 时一律放行，
+// 下一次查询成功就把分数补上 —— 脏状态能自己恢复。
+//
+// today 为空（时钟/时区异常）时也一律放行：别拿算不出来的东西当理由把查询一直关掉。
+func shouldQuerySteamRating(lastDay, today string, hasRating bool) bool {
+	today = strings.TrimSpace(today)
+	if today == "" {
+		return true
+	}
+	if !hasRating {
+		return true
+	}
+	return strings.TrimSpace(lastDay) != today
+}
+
+// persistSteamRating 把「这次查到的分数 + 今天的日期」一次性落库。
+//
+// 单独成函数是为了让「落库」只有一个写法：将来再加调用点（比如详情页手动刷新）
+// 时也走这里，不会有人顺手写成别的列/别的格式，把"日期与分数必须同时写"这条又破坏掉。
+// 写库失败只吞掉错误：这次查询的结果仍然交给调用方显示（顶多下次再查一遍，
+// 比让用户看不到评分要好）。
+func persistSteamRating(ctx context.Context, db *database.SQLiteService, appID string, result steamRatingResult) {
+	if db == nil {
+		return
+	}
+	_ = db.SaveWebRating(ctx, database.SourceSteam, appID, result.Rating, result.Count, result.Day)
+}
+
+// fetchSteamRatingGated 是查询 Steam 好评率的**唯一入口**：四个调用点都从这里走，
+// 于是「同一自然日只成功查一次」只需要在这一个地方判一次。
+//
+// force=true 跳过闸门（用户显式点了「重新抓取元数据」时用）：口径是
+// 「从新抓取元数据则再次拉取」，不能被"今天查过"挡住。
+//
+// 顺序刻意是「先问库 → 再联网 → 成功后把分数与日期一起落库」：
+//   - 库里有分数且日期是今天 → 直接 ok=false，一个网络请求都不发；
+//   - 查询失败 / 没有评测 → ok=false 且**什么都不写**，库里旧分原样保留；
+//   - 查到了 → 分数与日期一起写库，再把分数交出去。
+//
+// db 允许为 nil（调试页 / 单元测试里不挂库）：那就没有节流可言，每次都真去查。
+func fetchSteamRatingGated(ctx context.Context, db *database.SQLiteService, appID string, force bool, fetch steamReviewFetcher) (steamRatingResult, bool) {
+	if fetch == nil {
+		return steamRatingResult{}, false
+	}
+	appID = getmeta.NormalizeSteamAppID(appID)
+	if appID == "" {
+		return steamRatingResult{}, false
+	}
+	day := localDay(time.Now())
+	if db != nil && !force {
+		stored, count, lastDay, err := db.GetWebRatingState(ctx, database.SourceSteam, appID)
+		// 读状态失败时按「没查过」处理：宁可能多查一次，也不要因为一次读库失败
+		// 把当天的刷新永久堵住。
+		hasRating := err == nil && stored > 0
+		if err == nil && !shouldQuerySteamRating(lastDay, day, hasRating) {
+			return steamRatingResult{}, false
+		}
+		// 库里其实已经有今天的分（强刷路径也可能走到这里）：不必再发请求，直接回报
+		// 库里那份 —— 调用方要的是"今天的分是多少"，不是"今天查过几次"。
+		if force && err == nil && hasRating && strings.TrimSpace(lastDay) == day {
+			return steamRatingResult{Rating: stored, Count: count, Day: day}, true
+		}
+	}
+	percent, count, ok := fetch(ctx, appID)
+	if !ok || percent <= 0 {
+		return steamRatingResult{}, false
+	}
+	result := steamRatingResult{Rating: float64(percent) / 20, Count: count, Day: day}
+	persistSteamRating(ctx, db, appID, result)
+	return result, true
+}
+
 // fillSteamWebRating 给一份刚抓到的 Steam 元数据补上「网上缓存评分」。
 //
 // 为什么需要单独一步：appdetails（商店详情）里只有 recommendations.total（评测数），
@@ -420,32 +569,33 @@ func (s *LibraryService) storeSteamWork(ctx context.Context, appID, gamePath str
 // 所以入库 / 重新抓取时多请求一次，把 percentPositive / 20 换算成 5 星制
 // （与前端 ratingStars 的 Steam 口径完全一致：98% → 4.9，再向上取到 0.5 档由前端做）。
 //
-// 拿不到（网络失败 / 该条目没有评测）就什么都不写：work 上不放 webRating，
-// rowFromWork 得到 0，UpsertLibraryWork 的 CASE 会保住库里已有的值。
-func fillSteamWebRating(ctx context.Context, meta *getmeta.MetaApiService, appID string, work map[string]any) {
+// 拿不到（网络失败 / 该条目没有评测 / **今天已经成功查过且有分**）就什么都不写：
+// work 上不放 webRating，rowFromWork 得到 0，UpsertLibraryWork 的 CASE 会保住库里已有的值。
+// 返回值在这一轮真查到了时非 nil，调用方可以拿走 Day 一起入库（见 storeSteamWork）。
+func fillSteamWebRating(ctx context.Context, db *database.SQLiteService, meta *getmeta.MetaApiService, appID string, work map[string]any, force bool) *steamRatingResult {
 	if meta == nil || work == nil {
-		return
+		return nil
 	}
-	percent, count, ok := meta.FetchSteamReviewSummary(ctx, appID)
-	if !ok || percent <= 0 {
-		return
+	result, ok := fetchSteamRatingGated(ctx, db, appID, force, meta.FetchSteamReviewSummary)
+	if !ok {
+		return nil
 	}
-	work["webRating"] = float64(percent) / 20
-	work["webRatingCount"] = count
+	work["webRating"] = result.Rating
+	work["webRatingCount"] = result.Count
+	return &result
 }
 
 // backfillSteamWebRating 给**已经在库里**的老记录补一次网上评分。
 // 只在库里 web_rating <= 0 时调用（见 storeSteamWork），失败静默 —— 补历史数据
-// 不该打断用户的正常操作。
-func backfillSteamWebRating(ctx context.Context, meta *getmeta.MetaApiService, db *database.SQLiteService, appID string) {
+// 不该打断用户的正常操作。「今天已经查过且有分」同样由闸门挡住。
+//
+// 2026-12-13 起分数由闸门内部直接落库（persistSteamRating），这里不再多写一次，
+// 避免"日期在这里写、分数在别处写"那种两处耦合再次出现。
+func backfillSteamWebRating(ctx context.Context, db *database.SQLiteService, meta *getmeta.MetaApiService, appID string) {
 	if meta == nil || db == nil {
 		return
 	}
-	percent, count, ok := meta.FetchSteamReviewSummary(ctx, appID)
-	if !ok || percent <= 0 {
-		return
-	}
-	_ = db.SetWebRating(ctx, database.SourceSteam, appID, float64(percent)/20, count)
+	_, _ = fetchSteamRatingGated(ctx, db, appID, false, meta.FetchSteamReviewSummary)
 }
 
 // importSteamCover 把 Steam 缓存的封面复制进 covers/ 并记账，返回源文件路径。
@@ -948,6 +1098,10 @@ func decorate(work map[string]any, row *model.LibraryWork, cached bool) map[stri
 	work["webRating"] = row.WebRating
 	work["webRatingCount"] = row.WebRatingCount
 	work["userRating"] = row.UserRating
+	// 网上评分的「上次成功查询日期」（library_works.web_rating_checked_day，
+	// 2026-12-10 按自然日节流）：界面上目前不显示，但调试页/排查"为什么今天没刷新"
+	// 时能直接看到闸门是拿哪一天判的。空串 = 从没成功查过。
+	work["webRatingCheckedDay"] = row.WebRatingCheckedDay
 	return work
 }
 

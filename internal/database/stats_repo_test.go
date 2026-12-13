@@ -305,3 +305,267 @@ func TestStats_WorkIDFilter(t *testing.T) {
 		t.Errorf("没玩过的作品应全是 0: %+v", emptyOverview)
 	}
 }
+
+// ===== 标签分布（ListPlayTagCounts）=====
+//
+// 口径（2026-12-10 用户确认，2026-12-13 用户「去除这条限制 其他保持现状」后扩成）：
+//   - 入选作品 = 区间内 work_play_time.seconds > 0 的那些；
+//   - 标签按作品二选一：整理过（work_tag_edits 有行）只认 work_tags，
+//     没整理过就认 raw_json 里抓取来的 tags；
+//   - 计数单位是**作品数**，不是标签出现次数。
+func TestStats_TagCounts(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+
+	// ① 全新库、work_tags 表都还没建：必须返回空切片 + nil（不能报错）
+	empty, err := s.ListPlayTagCounts(ctx, StatsRange{}, 10)
+	if err != nil {
+		t.Fatalf("空库查标签分布不该报错: %v", err)
+	}
+	if len(empty) != 0 {
+		t.Fatalf("空库应返回空结果: %+v", empty)
+	}
+
+	// ② 两部作品入库，都打上标签；只有 A 有游玩时长
+	a := sampleWork()
+	a.WorkID = "RJ01111111"
+	if err := s.UpsertLibraryWork(ctx, &a); err != nil {
+		t.Fatalf("入库 A 失败: %v", err)
+	}
+	b := sampleWork()
+	b.WorkID = "RJ02222222"
+	if err := s.UpsertLibraryWork(ctx, &b); err != nil {
+		t.Fatalf("入库 B 失败: %v", err)
+	}
+
+	if err := s.SaveWorkTags(ctx, SourceDLsite, "RJ01111111", []string{"RPG", "汉化"}); err != nil {
+		t.Fatalf("写 A 标签失败: %v", err)
+	}
+	if err := s.SaveWorkTags(ctx, SourceDLsite, "RJ02222222", []string{"RPG"}); err != nil {
+		t.Fatalf("写 B 标签失败: %v", err)
+	}
+
+	day := time.Date(2026, 11, 20, 20, 0, 0, 0, time.Local)
+	seedSession(t, s, SourceDLsite, "RJ01111111", day, day.Add(30*time.Minute))
+
+	counts, err := s.ListPlayTagCounts(ctx, StatsRange{From: "2026-11-20", To: "2026-11-20"}, 0)
+	if err != nil {
+		t.Fatalf("查标签分布失败: %v", err)
+	}
+	// 只有 A 有时长，所以只算 A 的两个标签；B 的 RPG 不该被算进来
+	if len(counts) != 2 {
+		t.Fatalf("应只有 A 的 2 个标签，实际 %+v", counts)
+	}
+	byTag := make(map[string]model.PlayTagCount, len(counts))
+	for _, item := range counts {
+		byTag[item.Tag] = item
+	}
+	for _, tag := range []string{"RPG", "汉化"} {
+		item, ok := byTag[tag]
+		if !ok {
+			t.Fatalf("缺少标签 %q：%+v", tag, counts)
+		}
+		if item.Works != 1 {
+			t.Errorf("标签 %q 应只有 1 部作品，实际 %d", tag, item.Works)
+		}
+		if item.Seconds != 30*60 {
+			t.Errorf("标签 %q 的时长应为 1800 秒，实际 %d", tag, item.Seconds)
+		}
+	}
+
+	// ③ B 也开始有游玩时长：RPG 变成 2 部作品（并列时按标签名升序）
+	seedSession(t, s, SourceDLsite, "RJ02222222", day, day.Add(10*time.Minute))
+	counts, err = s.ListPlayTagCounts(ctx, StatsRange{From: "2026-11-20", To: "2026-11-20"}, 0)
+	if err != nil {
+		t.Fatalf("查标签分布失败: %v", err)
+	}
+	if len(counts) != 2 || counts[0].Tag != "RPG" || counts[0].Works != 2 {
+		t.Fatalf("应 RPG(2) 排第一: %+v", counts)
+	}
+	// A 30min + B 10min 都带 RPG，所以累计 2400 秒
+	if counts[0].Seconds != 40*60 {
+		t.Errorf("RPG 的时长应为 2400 秒，实际 %d", counts[0].Seconds)
+	}
+
+	// ④ 区间外：一天都查不到 → 空结果
+	outside, err := s.ListPlayTagCounts(ctx, StatsRange{From: "2026-11-25", To: "2026-11-26"}, 0)
+	if err != nil {
+		t.Fatalf("查区间外标签分布失败: %v", err)
+	}
+	if len(outside) != 0 {
+		t.Errorf("区间外不该有标签: %+v", outside)
+	}
+
+	// ⑤ limit 生效
+	limited, err := s.ListPlayTagCounts(ctx, StatsRange{From: "2026-11-20", To: "2026-11-20"}, 1)
+	if err != nil {
+		t.Fatalf("带 limit 查标签分布失败: %v", err)
+	}
+	if len(limited) != 1 {
+		t.Errorf("limit=1 应只返回 1 条，实际 %d", len(limited))
+	}
+
+	// ⑥ source 过滤：只查 steam 时一条都不该有
+	steamOnly, err := s.ListPlayTagCounts(ctx, StatsRange{From: "2026-11-20", To: "2026-11-20", Source: SourceSteam}, 0)
+	if err != nil {
+		t.Fatalf("按来源查标签分布失败: %v", err)
+	}
+	if len(steamOnly) != 0 {
+		t.Errorf("只看 steam 时不该有标签: %+v", steamOnly)
+	}
+}
+
+// ===== 标签来源：抓取来的标签也要算（2026-12-13）=====
+//
+// 用户原话「当前标签统计是只有自己手动添加过标签的才统计 去除这条限制 其他保持现状」。
+// 下面两条就是这条限制的两面：
+//   - 从没整理过的作品，标签取自 raw_json（以前这种作品在饼图上完全不存在）；
+//   - 整理过的作品只认 work_tags（用户删掉的抓取标签不能再冒出来）。
+func TestStats_TagCountsFromRawJSON(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+
+	// 从没手动整理过标签：work_tags 是空表，标签只在 raw_json 里。
+	// tags 刻意做成 []any 形态：json.Unmarshal 进 map 后就是它，
+	// 顺带带上空串 / 两头空白 / 重复，验证清洗（否则会多出切片或重复计作品）。
+	scraped := sampleWork()
+	scraped.WorkID = "RJ03333333"
+	scraped.RawJSON = `{"id":"RJ03333333","name":"抓取来的标签","tags":["RPG"," RPG ",""," 汉化  ",7,{"name":"坏元素"}]}`
+	if err := s.UpsertLibraryWork(ctx, ptrWork(scraped)); err != nil {
+		t.Fatalf("入库失败: %v", err)
+	}
+
+	day := time.Date(2026, 11, 23, 20, 0, 0, 0, time.Local)
+	seedSession(t, s, SourceDLsite, "RJ03333333", day, day.Add(20*time.Minute))
+
+	counts, err := s.ListPlayTagCounts(ctx, StatsRange{From: "2026-11-23", To: "2026-11-23"}, 0)
+	if err != nil {
+		t.Fatalf("查标签分布失败: %v", err)
+	}
+	// 清洗后应只剩 RPG / 汉化：空白与空串丢掉、重复的按首次出现留一条、非字符串元素丢掉
+	if len(counts) != 2 {
+		t.Fatalf("应只统计清洗后的 2 个抓取标签，实际 %+v", counts)
+	}
+	byTag := make(map[string]model.PlayTagCount, len(counts))
+	for _, item := range counts {
+		byTag[item.Tag] = item
+	}
+	for _, tag := range []string{"RPG", "汉化"} {
+		item, ok := byTag[tag]
+		if !ok {
+			t.Fatalf("缺少标签 %q：%+v", tag, counts)
+		}
+		// 作品数按作品计：raw_json 里重复的 RPG 只能算 1 部
+		if item.Works != 1 {
+			t.Errorf("标签 %q 应只有 1 部作品，实际 %d", tag, item.Works)
+		}
+		if item.Seconds != 20*60 {
+			t.Errorf("标签 %q 的时长应为 1200 秒，实际 %d", tag, item.Seconds)
+		}
+	}
+}
+
+// 整理过的作品：抓取来的旧标签必须彻底消失 —— 用户删掉的就是删掉了。
+//
+// work_tag_edits 的语义是「这个作品的标签被用户整份改写过」（每作品一行），
+// 所以它才是"以 work_tags 为准"的开关；光看 work_tags 有没有行分不清
+// 「从没整理过」与「整理成空列表」，后者必须显示为没有标签。
+func TestStats_TagCountsEditedWorkIgnoresRawJSON(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+
+	edited := sampleWork()
+	edited.WorkID = "RJ04444444"
+	edited.RawJSON = `{"id":"RJ04444444","name":"整理过的作品","tags":["抓取标签A","抓取标签B"]}`
+	if err := s.UpsertLibraryWork(ctx, ptrWork(edited)); err != nil {
+		t.Fatalf("入库失败: %v", err)
+	}
+	// 只保留一个自建标签：抓取的 A / B 都被用户删掉了
+	if err := s.SaveWorkTags(ctx, SourceDLsite, "RJ04444444", []string{"自建标签"}); err != nil {
+		t.Fatalf("写标签失败: %v", err)
+	}
+
+	day := time.Date(2026, 11, 24, 20, 0, 0, 0, time.Local)
+	seedSession(t, s, SourceDLsite, "RJ04444444", day, day.Add(15*time.Minute))
+
+	counts, err := s.ListPlayTagCounts(ctx, StatsRange{From: "2026-11-24", To: "2026-11-24"}, 0)
+	if err != nil {
+		t.Fatalf("查标签分布失败: %v", err)
+	}
+	if len(counts) != 1 || counts[0].Tag != "自建标签" || counts[0].Works != 1 {
+		t.Fatalf("整理过的作品应只算 work_tags 里的『自建标签』: %+v", counts)
+	}
+	if counts[0].Seconds != 15*60 {
+		t.Errorf("『自建标签』的时长应为 900 秒，实际 %d", counts[0].Seconds)
+	}
+
+	// 整理成**空列表**同样要算"整理过"：这个作品一个标签都不贡献，
+	// 绝不能因为它 work_tags 是空的就回落到抓取标签。
+	cleared := sampleWork()
+	cleared.WorkID = "RJ05555555"
+	cleared.RawJSON = `{"id":"RJ05555555","name":"标签被清空的作品","tags":["抓取标签A"]}`
+	if err := s.UpsertLibraryWork(ctx, ptrWork(cleared)); err != nil {
+		t.Fatalf("入库失败: %v", err)
+	}
+	if err := s.SaveWorkTags(ctx, SourceDLsite, "RJ05555555", []string{}); err != nil {
+		t.Fatalf("清空标签失败: %v", err)
+	}
+	seedSession(t, s, SourceDLsite, "RJ05555555", day, day.Add(10*time.Minute))
+
+	counts, err = s.ListPlayTagCounts(ctx, StatsRange{From: "2026-11-24", To: "2026-11-24"}, 0)
+	if err != nil {
+		t.Fatalf("查标签分布失败: %v", err)
+	}
+	if len(counts) != 1 || counts[0].Tag != "自建标签" {
+		t.Fatalf("标签被清空的作品不该贡献任何标签: %+v", counts)
+	}
+}
+
+// 没整理过（work_tag_edits 没行）但 work_tags 里有行：那是旧版本「逐条加标签」
+// 存下来的用户自建标签，详情页会把它和抓取标签合并显示，统计必须跟着这个口径 ——
+// 既不能把它当成"整理过"（那样抓取标签会消失），也不能只看 raw_json（那样用户自己
+// 加过的标签会从饼图上消失）。
+func TestStats_TagCountsLegacyPerTagAddsStillCount(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+
+	work := sampleWork()
+	work.WorkID = "RJ06666666"
+	work.RawJSON = `{"id":"RJ06666666","name":"旧版逐条加过标签","tags":["抓取标签A"]}`
+	if err := s.UpsertLibraryWork(ctx, ptrWork(work)); err != nil {
+		t.Fatalf("入库失败: %v", err)
+	}
+	// 直接往 work_tags 写一行、不写 edits 标记：复刻旧版本逐条添加留下的状态
+	if err := s.ensureWorkTagsTable(ctx); err != nil {
+		t.Fatalf("建表失败: %v", err)
+	}
+	if err := s.Execute(ctx,
+		`INSERT INTO work_tags (source, work_id, tag) VALUES (?, ?, ?)`,
+		SourceDLsite, "RJ06666666", "旧版自建标签"); err != nil {
+		t.Fatalf("写旧标签失败: %v", err)
+	}
+
+	day := time.Date(2026, 11, 25, 20, 0, 0, 0, time.Local)
+	seedSession(t, s, SourceDLsite, "RJ06666666", day, day.Add(5*time.Minute))
+
+	counts, err := s.ListPlayTagCounts(ctx, StatsRange{From: "2026-11-25", To: "2026-11-25"}, 0)
+	if err != nil {
+		t.Fatalf("查标签分布失败: %v", err)
+	}
+	if len(counts) != 2 {
+		t.Fatalf("抓取标签与旧版自建标签都应统计: %+v", counts)
+	}
+	byTag := make(map[string]model.PlayTagCount, len(counts))
+	for _, item := range counts {
+		byTag[item.Tag] = item
+	}
+	for _, tag := range []string{"抓取标签A", "旧版自建标签"} {
+		item, ok := byTag[tag]
+		if !ok {
+			t.Fatalf("缺少标签 %q：%+v", tag, counts)
+		}
+		if item.Works != 1 || item.Seconds != 5*60 {
+			t.Errorf("标签 %q 应为 1 部作品 / 300 秒，实际 %+v", tag, item)
+		}
+	}
+}

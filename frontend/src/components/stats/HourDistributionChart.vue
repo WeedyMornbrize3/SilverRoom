@@ -83,6 +83,15 @@ const option = computed<StatsChartOption>(() => {
       },
       axisLine: { lineStyle: { color: palette.axis } },
       axisTick: { show: false },
+      // 纵向网格线（2026-12-10 用户：「折线统计图背景使用坐标系网格状」，选定
+      // 「纵向刻度线 + 横向刻度线都画」并要求「网格加浓一点」）。
+      // ⚠️ 只在 category 轴上开 splitLine：24 个刻度就是 24 条竖线，
+      //    但与横轴标签同密度（每 3 小时一个）才对得上是"坐标纸"，所以间隔按 3。
+      splitLine: {
+        show: true,
+        interval: 2,
+        lineStyle: { color: palette.gridStrong, width: 1, type: 'solid' },
+      },
     },
     yAxis: {
       type: 'value',
@@ -91,7 +100,8 @@ const option = computed<StatsChartOption>(() => {
         fontSize: 11,
         formatter: (value: number) => formatAxisDuration(value),
       },
-      splitLine: { lineStyle: { color: palette.grid } },
+      // 横向网格线：原来只有极淡的 palette.grid，2026-12-10 要求"加浓"→ 用 gridStrong
+      splitLine: { lineStyle: { color: palette.gridStrong, width: 1 } },
     },
     series: [
       {

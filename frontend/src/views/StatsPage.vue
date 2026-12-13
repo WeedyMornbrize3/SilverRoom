@@ -4,18 +4,23 @@
      页面结构（全部来自本地 SQLite，不联网）：
        ① 顶部工具条  —— 区间选择 + 来源过滤 + 刷新（与其它 router 页同一套标题卡片）
        ② 总览数字    —— 总时长 / 游玩次数 / 活跃天数 / 玩过的作品 / 最长一次
-       ③ 单日运行时长 —— 柱状图（后端已按区间补成连续日历）
-       ④ 最长游戏时长排行 —— 上方环状饼图（各作品占比）+ 下方名次列表
-       ⑤ 时间运行分析 —— 0-23 点的时段分布面积图
+       ③ 单日运行时长 —— 柱状图 / 热力图（后端已按区间补成连续日历）
+       ④ 两张饼图并排 —— 时长占比（各作品） | 标签分布，与 ③ 同高
+       ⑤ 下半区 split —— 左「时间运行分析」（时段 + 周几）| 右「最长游戏时长排名」
+
+     2026-12-13 用户重新排布：「时长占比和标签分布 使用与单日运行时长一样大的新卡片
+     排布在单日运行时长卡片下方 左右排布 下方是原来时间运行分析与时长游戏排名卡片」，
+     所以 ④ 从原来嵌在 split 右栏里提出来了，下半区只剩两栏。同一天还要求
+     「将stats界面的卡片改为圆角」（全站卡片是直角，这一页单独覆盖为 10px）。
 
      布局（2026-11-28 用户第二轮要求：「参考work的split 样式 用来排布不同卡片之间的大小
      参考naive ui 示例 且添加滚条 方便上下滚轮移动」）：
        · 整页是一个滚动容器（自己开滚 + scroll-fade 边缘渐隐），滚轮上下移动所有卡片；
-       · 下半区用**纵向 n-split** 切成「排行卡片 / 时段卡片」两块，中间一条 1px 可拖的分割条
-         （实现照搬 /works 的 WorksSplitBar 手感：静息透明、hover 亮品牌色、
-          上下各 4px 透明热区）；拖出来的高度存进 app store（localStorage，跨会话保留）；
-       · 上半区的工具条与单日卡片不参与 split —— 它们是"看数据的固定前提"，
-         跟着滚轮走即可，让用户把可调的注意力留给下面两块内容区。
+       · 下半区用**横向 n-split** 切成「时间运行分析 / 最长游戏时长排名」两块，
+         中间一条 1px 可拖的分割条（实现照搬 /works 的 WorksSplitBar 手感：
+         静息透明、hover 亮品牌色、左右各 4px 透明热区）；
+       · 上半区的工具条、单日卡片、两张饼图不参与 split —— 它们是"看数据的固定前提"，
+         跟着滚轮走即可，让用户把可调的注意力留给下面那块内容区。
 
      UI 口径（按 2026-11-28 用户的「与其他 router ui 一起排布 ui css 样式统一」）：
        · 根容器 = w-full max-w-* mx-auto h-full min-h-0 flex flex-col（内容区自己开滚动）；
@@ -40,25 +45,35 @@
     <n-scrollbar class="stats-scroll flex-1 min-h-0">
       <!-- min-h-full：内容不足一屏时也撑满，split 区的 flex-1 才能吃到剩余高度 -->
       <div class="stats-scroll-body flex flex-col gap-4 pr-2 pb-2 min-h-full">
-        <!-- ① 工具条：标题 + 区间快捷 + 区间选择 + 来源过滤 + 刷新 -->
+        <!-- ① 工具条：标题 + 区间（块状三档 + 全部 + 自定义日历）+ 来源过滤 + 刷新 -->
         <MetaSection icon="i-lucide-chart-column" title="游玩统计">
         <template #actions>
-          <!-- 快捷区间：近 7 天 / 30 天 / 90 天 / 全部。选中态是品牌色文字。
-               ⚠️ 这里**不显示区间文案**：右边的 n-date-picker 本身就显示着
-               「2026-10-30 → 2026-11-28」，再写一遍是重复信息（截图核对时发现的）。 -->
-          <n-button
-            v-for="preset in quickRanges"
-            :key="preset.days"
-            text
-            size="tiny"
-            :type="isQuickActive(preset.days) ? 'primary' : 'default'"
-            :disabled="stats.loading"
-            @click="stats.useRecentDays(preset.days)"
-          >
-            {{ preset.label }}
-          </n-button>
+          <!-- 区间选择（2026-12-10 用户要求「游玩选择日期统计改为 naive ui 选择器」，
+               问清后定为：「第一个选项当前周 第二个当前月 第三个当前年 块状选择参考 todo
+               的优先级选择样式 使用 naive ui」+「保留日历选择和全部」）。
 
-          <!-- 自定义区间：n-date-picker 的 range 模式（与 /works 编辑页同一套日历控件） -->
+               所以这里是一组 n-radio-group 块状按钮（与 todo 优先级同一个控件，
+               naive 自带的分段单选，选中态是主题色块）：
+                 本周 / 本月 / 今年 / 全部  —— 一键切到自然周期
+                 再右边一个 n-date-picker，供"我要看某个任意区间"。
+               三档自然周期的选中态由 store 的 rangeMode 决定（不是从日期反推：
+               周一那天「本周」与「近 7 天」日期完全重合，反推会显示错的选中态）。 -->
+          <n-radio-group
+            :value="stats.rangeMode === 'custom' ? null : stats.rangeMode"
+            size="small"
+            name="stats-range-mode"
+            aria-label="统计区间"
+            :disabled="stats.loading"
+            @update:value="onRangeModeChange"
+          >
+            <n-radio-button value="week">本周</n-radio-button>
+            <n-radio-button value="month">本月</n-radio-button>
+            <n-radio-button value="year">今年</n-radio-button>
+            <n-radio-button value="all">全部</n-radio-button>
+          </n-radio-group>
+
+          <!-- 自定义区间：n-date-picker 的 range 模式（与 /works 编辑页同一套日历控件）。
+               选完之后三档块会自动退出选中态（rangeMode → custom）。 -->
           <n-date-picker
             v-model:formatted-value="rangeValue"
             type="daterange"
@@ -195,17 +210,100 @@
         <DayHeatmapChart v-else :days="stats.days" />
       </MetaSection>
 
-      <!-- ③ 下半区（用户 2026-11-28 最终定稿：「左侧运行分析 右侧上方饼状图
-           右侧下方最长游戏时间排名」）：
-            横向 split 切「左栏（运行分析）| 右栏」；右栏内部纵向 split 切
-            「饼图（上）| 最长游戏时长排名（下）」。
-            于是下半区 = 左整列时段图 + 右上饼图 + 右下排名，两个方向都能拖。
+      <!-- ③ 两张饼图：标签分布 | 时长占比（2026-12-10 加的标签分布，2026-12-13 用户重新排布：
+             「时长占比和标签分布 使用与单日运行时长一样大的新卡片 排布在单日运行时长卡片
+              下方 左右排布 下方是原来时间运行分析与时长游戏排名卡片」，
+             随后又定「把两张卡片换过来：时长占比改到右边」—— 所以现在是**左标签分布、右时长占比**）。
+
+             所以它们不再是下半区 split 的一格，而是**紧贴在单日运行时长下面的一整行**，
+             两张各占一半、高度与上面那张单日卡片完全一致。
+
+             高度怎么做到"一样大"：不写死像素，而是**复用同一套结构** ——
+             卡片外壳都是 MetaSection，body 里都是同一个高度的图表盒子
+             （单日那张是 StatsChart 的 240px，这里用 .stats-pie-chart 的 240px）。
+             卡片头一样高、内边距一样、图表区一样高，总高自然相等；
+             写死一个 306px 之类反而会在换字体/换主题时错位。
+
+             2026-12-13 追加要求：「时长占比 标签分布保持当前间隔但在中间添加 split」——
+             两张卡片之间那条 16px 间距保留，只把「16px 的空隙」换成「一条 1px 可拖的分割条
+             + 两侧各留同样的间距」。也就是包一层横向 n-split、给 pane 加 padding，
+             视觉上的间隔仍是 16px，但中间那条能拖、能改两张卡的相对宽度。
+             为什么不直接拿 grid 的 gap 当热区：1px 的线需要 ±4px 的热区（见 StatsSplitBar），
+             16px 的 gap 两边各让 8px 就够，不必再借 gap。 -->
+      <div ref="pieSplitEl" class="stats-pie-row">
+        <n-split
+          direction="horizontal"
+          class="stats-pie-split"
+          :size="pieSplitSize"
+          :min="pieSplitMinStr"
+          :max="pieSplitMaxStr"
+          :resize-trigger-size="1"
+          @update:size="onPieSplitSize"
+        >
+          <template #1>
+            <div class="stats-pie-pane stats-pie-pane--left">
+              <MetaSection icon="i-lucide-tags" title="标签分布" class="stats-pie-card">
+                <template #actions>
+                  <span v-if="tagSummary" class="text-xs text-tertiary whitespace-nowrap">{{ tagSummary }}</span>
+                </template>
+                <p v-if="stats.tagsError" class="m-0 text-xs text-tertiary">{{ stats.tagsError }}</p>
+                <div v-else-if="stats.tagCounts.some((t) => t.works > 0)" class="stats-pie-chart">
+                  <TagSharePieChart :tags="stats.tagCounts" :loading="stats.loading && !stats.loaded" />
+                </div>
+                <!-- 空态要说清"为什么没有"：标签分布同时认抓取来的标签与用户手动整理过的标签
+                     （2026-12-13 用户「去除这条限制」之后），所以这里什么都没画只可能是因为
+                     这段时间玩的游戏没入库、或库里那几部确实没带任何标签。
+                     不写清这一点用户会以为是统计坏了。 -->
+                <div v-else-if="stats.loaded" class="stats-pie-empty">
+                  <span class="i-lucide-tags icon-lg text-tertiary" aria-hidden="true" />
+                  <p class="m-0 text-xs text-tertiary text-center leading-relaxed max-w-[42ch]">
+                    这段时间还没有带标签的游玩记录。<br />
+                    标签分布算的是玩过的作品自带的<b class="text-secondary font-medium">抓取标签</b>
+                    加上你<b class="text-secondary font-medium">手动整理过</b>的标签。
+                  </p>
+                </div>
+              </MetaSection>
+            </div>
+          </template>
+
+          <template #resize-trigger>
+            <StatsSplitBar direction="vertical" />
+          </template>
+
+          <template #2>
+            <div class="stats-pie-pane stats-pie-pane--right">
+              <MetaSection icon="i-lucide-pie-chart" title="时长占比" class="stats-pie-card">
+                <template #actions>
+                  <span class="text-xs text-tertiary whitespace-nowrap">前 {{ RANK_LIMIT }} 名</span>
+                </template>
+                <p v-if="stats.ranksError" class="m-0 text-xs text-tertiary">{{ stats.ranksError }}</p>
+                <div v-else-if="stats.ranks.some((r) => r.seconds > 0)" class="stats-pie-chart">
+                  <WorkSharePieChart :ranks="stats.ranks" :loading="stats.loading && !stats.loaded" />
+                </div>
+                <!-- 没有数据时不画空环图（只会让人以为加载失败），直接说一句 -->
+                <p v-else class="stats-pie-empty">这段时间还没有游玩记录。</p>
+              </MetaSection>
+            </div>
+          </template>
+        </n-split>
+      </div>
+
+      <!-- ④ 下半区（用户 2026-11-28 定稿「左侧运行分析 右侧最长游戏时间排名」；
+           2026-12-13 两张饼图挪到上面之后，这里回到最朴素的两栏，
+           同一天又要求「时间运行分析 最长游戏时长排名 split隔开两卡片一定px」——
+           即两卡片之间用一条可拖的 split 隔开，**宽度保持在固定 px 量级**）。
+
+           为什么是「一定 px」而不是百分比：拖出来的宽度应该是固定的那个量，
+           窗口变大变小不该把两张卡片一起拉宽拉窄（这与 /works 那套 split 同源）。
+           默认/上下限都是 px 常量，再夹一个「占可用宽度 15%~85%」的比例兜底 ——
+           这是给窄窗口留的后路：固定 px 在极窄窗口下会出现 min>可用宽度的死结，
+           夹一层比例后仍然拖得动。
 
             容器高度写死（用户 2026-11-28「外层卡片 容器大小写死」「split在容器里面」）：
             不再用 flex-1 吃剩余高度——那样首帧高度=0、量到后才弹开，
             n-split 的 pane 会闪一下。写死 480px 后 split 一进来就有确定尺寸，
             min/max 也确定，不会拉伸异常。 -->
-      <div class="stats-split-host">
+      <div ref="chartsSplitEl" class="stats-split-host">
         <n-split
           direction="horizontal"
           class="stats-split"
@@ -217,8 +315,11 @@
         >
         <template #1>
           <!-- 左栏：一张卡片里上下两张图（2026-12-03 用户：「周一到周日 时间运行分析
-               在同一张卡片上 不需要 split」）。上面 0-23 点时段分布，下面周一到周日横条。 -->
-          <div class="stats-pane flex flex-col min-h-0">
+               在同一张卡片上 不需要 split」）。上面 0-23 点时段分布，下面周一到周日横条。
+               2026-12-13 用户「split隔开两卡片一定px」：这一栏右侧留 8px，
+               配合右栏那 8px，中间那条 1px 分割条两侧各有固定间隔，
+               两卡片不会紧贴在一起（与上面两张饼图的口径一致）。 -->
+          <div class="stats-pane stats-pane--left flex flex-col min-h-0">
             <MetaSection icon="i-lucide-clock" title="时间运行分析" class="stats-fill-card" body-class="stats-body-fill">
               <template #actions>
                 <span class="text-xs text-tertiary whitespace-nowrap">按小时 · 本地时间</span>
@@ -256,55 +357,20 @@
         </template>
 
         <template #2>
-          <!-- 右栏：纵向 split 切「饼图（上）| 最长游戏时长排名（下）」。
-               ⚠️ 这里用 h-full 而不是 flex-1：父容器是外层 split 的 pane2
-               （overflow:hidden 普通块，不是 flex 容器），flex-1 会失效、高度塌成 0。 -->
-          <n-split
-            direction="vertical"
-            class="stats-split-inner h-full min-h-0"
-            :size="splitTopSize"
-            :min="splitTopMinStr"
-            :max="splitTopMaxStr"
-            :resize-trigger-size="1"
-            @update:size="onSplitSize"
-          >
-            <template #1>
-              <div class="stats-pane flex flex-col min-h-0">
-                <MetaSection icon="i-lucide-pie-chart" title="时长占比" class="stats-fill-card" body-class="stats-body-fill">
-                  <template #actions>
-                    <span class="text-xs text-tertiary whitespace-nowrap">前 {{ RANK_LIMIT }} 名</span>
-                  </template>
-                  <p v-if="stats.ranksError" class="m-0 text-xs text-tertiary">{{ stats.ranksError }}</p>
-                  <!-- 饼图：各作品时长占比。没有数据时不画（空环图只会让人以为加载失败） -->
-                  <WorkSharePieChart
-                    v-else-if="stats.ranks.some((r) => r.seconds > 0)"
-                    :ranks="stats.ranks"
-                    :loading="stats.loading && !stats.loaded"
-                  />
-                  <p v-else class="m-0 py-8 text-center text-xs text-tertiary">这段时间还没有游玩记录。</p>
-                </MetaSection>
-              </div>
-            </template>
-
-            <template #resize-trigger>
-              <StatsSplitBar />
-            </template>
-
-            <template #2>
-              <!-- 名次列表：完整的按时长排序（饼图只截前 5 + 其他，这里仍是完整前 10） -->
-              <div class="stats-pane flex flex-col min-h-0">
-                <MetaSection icon="i-lucide-trophy" title="最长游戏时长排名" class="stats-fill-card" body-class="stats-body-fill">
-                  <template #actions>
-                    <span class="text-xs text-tertiary whitespace-nowrap">按时长 · 前 {{ RANK_LIMIT }} 名</span>
-                  </template>
-                  <p v-if="stats.ranksError" class="m-0 text-xs text-tertiary">{{ stats.ranksError }}</p>
-                  <n-scrollbar v-else class="stats-ranks-scroll flex-1 min-h-0">
-                    <WorkRankList :ranks="stats.ranks" :loading="stats.loading && !stats.loaded" />
-                  </n-scrollbar>
-                </MetaSection>
-              </div>
-            </template>
-          </n-split>
+          <!-- 右栏：名次列表，独占整个右栏（2026-12-13 用户「最长游戏时长排名」留在下方）。
+               完整的按时长排序（饼图只截前 5 + 其他，这里仍是完整前 10）
+               左侧 8px 内边距：与左栏那 8px 一起构成中间那条固定间隔。 -->
+          <div class="stats-pane stats-pane--right flex flex-col min-h-0">
+            <MetaSection icon="i-lucide-trophy" title="最长游戏时长排名" class="stats-fill-card" body-class="stats-body-fill">
+              <template #actions>
+                <span class="text-xs text-tertiary whitespace-nowrap">按时长 · 前 {{ RANK_LIMIT }} 名</span>
+              </template>
+              <p v-if="stats.ranksError" class="m-0 text-xs text-tertiary">{{ stats.ranksError }}</p>
+              <n-scrollbar v-else class="stats-ranks-scroll flex-1 min-h-0">
+                <WorkRankList :ranks="stats.ranks" :loading="stats.loading && !stats.loaded" />
+              </n-scrollbar>
+            </MetaSection>
+          </div>
         </template>
       </n-split>
       </div>
@@ -314,13 +380,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onActivated, onMounted, ref, watch } from 'vue'
-import { NButton, NDatePicker, NGi, NGrid, NNumberAnimation, NScrollbar, NSelect, NSkeleton, NSplit } from 'naive-ui'
+import { computed, nextTick, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import { NButton, NDatePicker, NGi, NGrid, NNumberAnimation, NRadioButton, NRadioGroup, NScrollbar, NSelect, NSkeleton, NSplit } from 'naive-ui'
 import MetaSection from '../components/meta/MetaSection.vue'
 import DayDurationChart from '../components/stats/DayDurationChart.vue'
 import DayHeatmapChart from '../components/stats/DayHeatmapChart.vue'
 import HourDistributionChart from '../components/stats/HourDistributionChart.vue'
 import StatsSplitBar from '../components/stats/StatsSplitBar.vue'
+import TagSharePieChart from '../components/stats/TagSharePieChart.vue'
 import WeekdayDurationChart from '../components/stats/WeekdayDurationChart.vue'
 import WorkRankList from '../components/stats/WorkRankList.vue'
 import WorkSharePieChart from '../components/stats/WorkSharePieChart.vue'
@@ -365,6 +432,9 @@ watch(
 
 /** 选完区间就重算；清空 = 不限时间（看全部） */
 function handleRangeChange(value: [string, string] | null) {
+  // 手动挑区间 = 不属于任何自然周期档，让三块退出选中态（否则日历显示 3-1~3-8
+  // 而「本月」还亮着，用户会以为没生效）。
+  stats.clearRangeMode()
   if (!value || value.length !== 2) {
     void stats.setRange('', '')
     return
@@ -373,25 +443,22 @@ function handleRangeChange(value: [string, string] | null) {
 }
 
 /**
- * 快捷区间：全部 = 两个空串（后端按"不限"处理）。
- * ⚠️ 不用「近 365 天」代替"全部"：那样更早的记录会被悄悄截掉，
- *    而用户点"全部"时想看的就是**所有**数据。
+ * 块状区间选择器的切换（2026-12-10）。
+ *
+ * 四档：本周 / 本月 / 今年 / 全部。
+ *   · 前三档走 store 的 useThisWeek / useThisMonth / useThisYear（自然周期，见 store 注释）；
+ *   · 「全部」= 两个空串（后端按"不限"处理）—— 不用「近 365 天」代替：
+ *     那样更早的记录会被悄悄截掉，而用户点「全部」时想看的就是**所有**数据。
+ *     它同样让三档自然周期退出选中态，所以 rangeMode 记成 custom。
  */
-const quickRanges = [
-  { days: 7, label: '近 7 天' },
-  { days: 30, label: '近 30 天' },
-  { days: 90, label: '近 90 天' },
-  { days: 0, label: '全部' },
-] as const
-
-/** 快捷按钮的选中态：日期区间正好等于「近 N 天」才算选中 */
-function isQuickActive(days: number): boolean {
-  if (days === 0) return !stats.from && !stats.to
-  const today = new Date()
-  const to = toLocalDay(today)
-  const start = new Date(today)
-  start.setDate(start.getDate() - (days - 1))
-  return stats.from === toLocalDay(start) && stats.to === to
+async function onRangeModeChange(value: string | number | boolean | null) {
+  if (value === 'week') return void stats.useThisWeek()
+  if (value === 'month') return void stats.useThisMonth()
+  if (value === 'year') return void stats.useThisYear()
+  if (value === 'all') {
+    stats.clearRangeMode()
+    return void stats.setRange('', '')
+  }
 }
 
 /** Date → YYYY-MM-DD（本地时区；toISOString 是 UTC，会差一天，绝对不能用） */
@@ -584,6 +651,23 @@ const daysSummary = computed(() => {
 })
 
 /**
+ * 标签分布卡片右上角：多少个标签 / 覆盖多少部作品。
+ *
+ * 为什么两个数都写：饼图的切片是"标签"，但用户真正关心的是"这些标签覆盖了
+ * 多少部我玩过的游戏"。注意**作品数不等于 slices 求和再相减** —— 一个作品带多个标签时
+ * 会在每个标签里各计一次，所以那列之和大于实际作品数。这里说的"作品"直接取区间内
+ * 有时长的作品数（overview.workCount），与饼图标签计数是两个口径，不能混。
+ */
+const tagSummary = computed(() => {
+  const withWorks = stats.tagCounts.filter((item) => item.works > 0)
+  if (!withWorks.length) return ''
+  const total = stats.overview.workCount
+  return total > 0
+    ? `${withWorks.length} 个标签 · 覆盖 ${total} 部作品`
+    : `${withWorks.length} 个标签`
+})
+
+/**
  * 会话记录的起点说明：告诉用户"哪天之前的次数/时段是缺的"。
  * sessionsSince 是会话表里最早的一条启动时间（RFC3339）。
  */
@@ -596,94 +680,187 @@ const sessionsSinceText = computed(() => {
   return `${day} 起才有"次数"与"时段分布"。`
 })
 
-// ===== 下半区的 split（用户 2026-11-28：「可以通过split调整排布
+// ===== 两处可拖的 split（用户 2026-11-28：「可以通过split调整排布
 //          每一张卡片的间隔都可以用split调整布局」）=====
 //
-// 结构（模板里是嵌套两层 n-split，最终定稿「左侧运行分析 右侧上方饼状图
-// 右侧下方最长游戏时间排名」）：
-//   外层横向 split：左栏「时间运行分析」 / 右栏「饼图+排名」（拖中间竖线改左右宽度）；
-//   内层纵向 split（右栏内部）：上「饼图」 / 下「最长游戏时长排名」（拖横线改上下高度）。
+// 结构（2026-12-13 定稿）：
+//   A. 两张饼图之间：横向 split，左「标签分布」/ 右「时长占比」；
+//   B. 下半区：横向 split，左「时间运行分析」/ 右「最长游戏时长排名」。
+// 两处都是 px 口径（用户 2026-12-13「split隔开两卡片一定px」）：
+// 拖出来的宽度是固定的那个量，窗口变大变小不该把两张卡片一起拉宽拉窄。
 //
-// 与 /works 那套同源：px 而不是百分比（拖出来的尺寸应该是固定的那个量，
-// 窗口变大变小不留白自己长胖），分割条 1px + hover 才亮。
+// 与 /works 那套同源：分割条 1px + hover 才亮（StatsSplitBar）。
 // 这里**不往 localStorage 存**：分析页每次进来都该是完整可见的默认布局，
 // 用户临时调一下版式不必跨会话保留。
 
-/** 上块高度（内层纵向 split 的 pane1 = 饼图）；0 = 还没拖过，用默认 */
-const splitTopPx = ref(0)
-/** 左栏宽度（外层横向 split 的 pane1 = 运行分析）；0 = 还没拖过，用默认 */
+/** 左栏宽度 A（运行分析）；0 = 还没拖过，用默认 */
 const chartsSplitPx = ref(0)
+/** 左栏宽度 B（标签分布那张饼图）；0 = 还没拖过，用默认 */
+const pieSplitPx = ref(0)
 
-/** 饼图默认高度：够放下饼图（约 200 环 + 卡片头） */
-const SPLIT_TOP_DEFAULT = 300
-/** 饼图下限：再矮环就只剩一条线 */
-const SPLIT_TOP_MIN = 180
-/** 饼图上限：再高就挤掉排名列表（写死，不随宿主高度漂移） */
-const SPLIT_TOP_MAX = 560
-/** 运行分析左栏默认宽度（约占总宽的一半） */
-const CHARTS_SPLIT_DEFAULT = 480
+/**
+ * 两行 split 的默认左栏宽度：**可用宽度的一半**（2026-12-13 用户
+ * 「初始卡片左右排布与上方一致」+「宽度」）。
+ *
+ * 为什么不再写死 480 / 460：两行各自写死一个数，实际渲染会被 pane2 的最小内容宽度
+ * 挤掉一点（实测底部那行 flex-basis 480px 被压成 456px），于是上下两行的
+ * 分割条与卡片边界差几个像素 —— 用户一眼就看出来了。改成同一个公式后，
+ * 两行的默认位置在数学上完全相等，分割条上下对齐。
+ *
+ * `- 1` 是那 1px 分割条本身：可用宽度是 hostWidth - triggerSize，
+ * 两栏各要一半，所以左栏 = (hostWidth - 1) / 2。
+ * 量不到宽度时（首帧）退回 460 这个经验值，随后 nextTick 就会校正。
+ */
+function defaultSplitPx(hostWidth: number): number {
+  if (!Number.isFinite(hostWidth) || hostWidth <= 0) return 460
+  return Math.floor((hostWidth - SPLIT_TRIGGER_SIZE) / 2)
+}
+
+/** 分割条宽度（与模板里 :resize-trigger-size 必须一致） */
+const SPLIT_TRIGGER_SIZE = 1
+
 /** 运行分析左栏最小宽度 */
 const CHARTS_SPLIT_MIN = 280
 /** 运行分析左栏最大宽度（写死，不随宿主宽度漂移） */
 const CHARTS_SPLIT_MAX = 820
 
+/** 饼图行左栏最小宽度：再窄环就成了一个点、图例也放不下 */
+const PIE_SPLIT_MIN = 260
+/** 饼图行左栏最大宽度 */
+const PIE_SPLIT_MAX = 900
+
 /**
- * min / max 写死固定 px（用户 2026-11-28「下边界确定 写死 防止split拉伸异常」）：
- * 之前 max 是 computed（依赖 ResizeObserver 量到的宿主尺寸），首帧宿主高度=0
+ * 两处的 min / max 都写死固定 px（用户 2026-11-28「下边界确定 写死 防止split拉伸异常」）：
+ * 之前 max 是 computed（依赖 ResizeObserver 量到的宿主尺寸），首帧宿主宽度=0
  * → max 塌成与 min 相同 → 默认尺寸被钳到下限 → 量到宿主后跳一下。
  * 写死后 n-split 的拖拽边界不再随窗口/侧栏变化而漂移，也不会首帧闪烁。
+ *
+ * ⚠️ 但纯 px 在**极窄窗口**会死锁：可用宽度小于 min 时，naive 会把尺寸夹到
+ * containerUsableSize，pane 挤成一条。所以下面每次换算时再用
+ * [15%, 85%] 的可用宽度二次夹一遍 —— px 是主口径，比例只是窄窗兜底。
  */
-const splitTopMinStr = `${SPLIT_TOP_MIN}px`
-const splitTopMaxStr = `${SPLIT_TOP_MAX}px`
 const chartsSplitMinStr = `${CHARTS_SPLIT_MIN}px`
 const chartsSplitMaxStr = `${CHARTS_SPLIT_MAX}px`
+const pieSplitMinStr = `${PIE_SPLIT_MIN}px`
+const pieSplitMaxStr = `${PIE_SPLIT_MAX}px`
+
+/** 可用宽度里留给"另一栏"的最低比例（窄窗兜底用） */
+const SPLIT_MIN_RATIO = 0.15
+const SPLIT_MAX_RATIO = 0.85
+
+/** 主栏可用宽度的测量值（px，0 = 还没量到） */
+const chartsSplitHostWidth = ref(0)
+const pieSplitHostWidth = ref(0)
+
+/** 一个 pane 的实际宽度：优先用户拖的值，否则默认值，再被 px 上下限与比例上下限夹住 */
+function clampSplitPx(value: number, fallback: number, min: number, max: number, hostWidth: number): number {
+  const target = value > 0 ? value : fallback
+  let low = min
+  let high = max
+  if (hostWidth > 0) {
+    // 比例兜底只用来**放宽**边界（窄窗时把 min 压下去），不会把正常窗口的 px 边界收紧
+    low = Math.min(min, hostWidth * SPLIT_MIN_RATIO)
+    high = Math.max(low, Math.min(max, hostWidth * SPLIT_MAX_RATIO))
+  }
+  return Math.max(low, Math.min(target, high))
+}
 
 const splitMeasured = ref(false)
 
-const splitTopSize = computed(() => {
-  if (!splitMeasured.value) return '100%'
-  return `${clampedTopPx.value}px`
-})
-
-const clampedTopPx = computed(() => {
-  const target = splitTopPx.value > 0 ? splitTopPx.value : SPLIT_TOP_DEFAULT
-  return Math.max(SPLIT_TOP_MIN, Math.min(target, SPLIT_TOP_MAX))
-})
-
-/** 拖动纵向 split：上块高度 */
-function onSplitSize(size: string | number) {
-  const px = typeof size === 'number' ? size : Number.parseFloat(size)
-  if (!Number.isFinite(px)) return
-  splitTopPx.value = Math.round(px)
-}
-
 /**
- * 传给横向 n-split 的 size（时段图宽度）。
- * 首帧没量到宽度时用 '100%' 兜底（与纵向同一原因）。
+ * 传给横向 n-split 的 size（时段图宽度，px 口径）。
+ * 首帧没量到宽度时用 '100%' 兜底（否则 max 会塌到 min，默认尺寸被钳住）。
  */
 const chartsSplitSize = computed(() => {
   if (!splitMeasured.value) return '100%'
   return `${clampedChartsPx.value}px`
 })
 
-const clampedChartsPx = computed(() => {
-  const target = chartsSplitPx.value > 0 ? chartsSplitPx.value : CHARTS_SPLIT_DEFAULT
-  return Math.max(CHARTS_SPLIT_MIN, Math.min(target, CHARTS_SPLIT_MAX))
-})
+const clampedChartsPx = computed(() =>
+  clampSplitPx(
+    chartsSplitPx.value,
+    defaultSplitPx(chartsSplitHostWidth.value),
+    CHARTS_SPLIT_MIN,
+    CHARTS_SPLIT_MAX,
+    chartsSplitHostWidth.value,
+  ),
+)
 
-/** 拖动横向 split：时段图宽度 */
+/** 拖动 A：时段图宽度 */
 function onChartsSplitSize(size: string | number) {
   const px = typeof size === 'number' ? size : Number.parseFloat(size)
   if (!Number.isFinite(px)) return
   chartsSplitPx.value = Math.round(px)
 }
 
+/**
+ * 传给饼图行 n-split 的 size（标签分布那张的宽度，px 口径）。
+ *
+ * 与 A **共用同一个默认公式**（可用宽度的一半）：这样上下两行的分割条在初始状态
+ * 严丝合缝地对齐（用户 2026-12-13「初始卡片左右排布与上方一致」）。
+ * 拖动仍然各自独立 —— 两行是两个独立的 split，各拖各的。
+ */
+const pieSplitSize = computed(() => {
+  if (!splitMeasured.value) return '100%'
+  return `${clampedPiePx.value}px`
+})
+
+const clampedPiePx = computed(() =>
+  clampSplitPx(
+    pieSplitPx.value,
+    defaultSplitPx(pieSplitHostWidth.value),
+    PIE_SPLIT_MIN,
+    PIE_SPLIT_MAX,
+    pieSplitHostWidth.value,
+  ),
+)
+
+/** 拖动 B：两张饼图之间的宽度 */
+function onPieSplitSize(size: string | number) {
+  const px = typeof size === 'number' ? size : Number.parseFloat(size)
+  if (!Number.isFinite(px)) return
+  pieSplitPx.value = Math.round(px)
+}
+
+/** 两个宿主容器：量可用宽度（只用于窄窗兜底与首帧判断） */
+const chartsSplitEl = ref<HTMLElement | null>(null)
+const pieSplitEl = ref<HTMLElement | null>(null)
+
+/**
+ * 量两个 split 宿主的可用宽度。
+ *
+ * 为什么要量：px 上下限是主口径，但窄窗口下「min > 可用宽度」会让 pane 挤成一条，
+ * 那时必须用比例放宽边界。窗口缩放、侧栏折叠都会改可用宽度，所以 resize 与
+ * ResizeObserver 两条都挂（侧栏折叠不改窗口尺寸，单靠 resize 会漏）。
+ */
+function measureSplitHosts() {
+  chartsSplitHostWidth.value = chartsSplitEl.value?.getBoundingClientRect().width ?? 0
+  pieSplitHostWidth.value = pieSplitEl.value?.getBoundingClientRect().width ?? 0
+}
+
+let splitHostObserver: ResizeObserver | null = null
+
 // 每次进入页面都自动刷新（用户 2026-11-28「每次进入stats界面自动刷新」）：
 // onMounted 覆盖首次进入，onActivated 覆盖 keep-alive 缓存页面被重新激活。
 // 不判断 loaded —— 用户可能离开后回来玩了游戏，数据已变旧，每次都该拉新的。
 onMounted(() => {
   void stats.load()
-  void nextTick().then(() => { splitMeasured.value = true })
+  window.addEventListener('resize', measureSplitHosts)
+  if (typeof ResizeObserver !== 'undefined') {
+    if (!splitHostObserver) splitHostObserver = new ResizeObserver(() => measureSplitHosts())
+    if (chartsSplitEl.value) splitHostObserver.observe(chartsSplitEl.value)
+    if (pieSplitEl.value) splitHostObserver.observe(pieSplitEl.value)
+  }
+  void nextTick().then(() => {
+    measureSplitHosts()
+    splitMeasured.value = true
+  })
+})
+
+onUnmounted(() => {
+  window.removeEventListener('resize', measureSplitHosts)
+  splitHostObserver?.disconnect()
+  splitHostObserver = null
 })
 
 onActivated(() => {
@@ -692,6 +869,126 @@ onActivated(() => {
 </script>
 
 <style scoped>
+/* ===== 卡片圆角（2026-12-13 用户「将stats界面的卡片改为圆角」）=====
+   全站卡片在 naiveTheme.ts 的 Card 段里是 borderRadius: '0'（方形，2026-11-25 定），
+   这条**只在本页**覆盖 —— 用户这次点名的是 stats 界面，别的页面不动。
+
+   为什么用 scoped + :deep 而不是改主题：主题是全局的，改一处会影响游戏库、作品页、
+   设置页的所有卡片；而这条需求的范围只有数据分析页。
+
+   半径取 10px：与项目里 Popover / Dropdown 那几处的 10px 同档（见 naiveTheme.ts），
+   在 12~16px 内边距的卡片上刚好是"圆角但不像胶囊"。
+
+   ⚠️ 圆角卡片里如果有贴边的子元素（分割线、滚动条）会露直角，所以一并把
+   naive 给的 overflow 打开：n-card 内部是 border-box，圆角裁切需要 overflow: hidden。 */
+.stats-scroll-body :deep(.n-card) {
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+/* 同一条圆角也要给 n-scrollbar 的滚动内容让出角落：卡片里的滚动区是直角的，
+   贴到卡片右下角时会顶掉圆角那一块（视觉上一个黑角）。这里不做额外裁切，
+   只是把滚动区右边留 1px，避免滚动条压在圆角弧线上。 */
+.stats-scroll-body :deep(.n-card .n-scrollbar-rail--vertical) {
+  right: 1px;
+}
+
+/* ===== 两张饼图那一行（2026-12-13）=====
+   用户要求「使用与单日运行时长一样大的新卡片 排布在单日运行时长卡片下方 左右排布」，
+   随后定「把两张卡片换过来：时长占比改到右边」—— 即 **左标签分布、右时长占比**；
+   再后来「保持当前间隔但在中间添加 split」—— 间隔仍是 16px，但中间换成一条能拖的线。
+   · 左右宽度：n-split 的 size 是 px（默认 460、夹 [260,900]），窄窗按 15%~85% 兜底；
+   · 高度一样大：不写死像素，靠"同样的卡片结构 + 同样的图表高度"自然相等 ——
+     单日那张的图表是 StatsChart 240px，这里的 .stats-pie-chart 也是 240px，
+     卡片头、内边距都由同一个 MetaSection 提供，所以两边总高一模一样。
+     写死一个具体高度反而会在换主题/换字体时错位。
+   ⚠️ 窗口很窄时（< 720px 内容宽）饼图还能看、图例放不下，所以按容器宽度切到单列 ——
+      用容器查询不用 @media（侧栏折叠也会改内容宽度，而 @media 看不见那种变化，见项目规则）。 */
+.stats-scroll-body {
+  container-type: inline-size;
+  container-name: stats-body;
+}
+
+.stats-pie-row {
+  display: flex;
+  min-height: 0;
+}
+
+/* 这一行的 split 撑满整行宽度；高度由卡片自己决定 */
+.stats-pie-split {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* pane：中间那条 1px 分割条两侧各 8px 内边距 —— 合起来视觉间隔仍是原来的 16px
+   （用户「保持当前间隔」）。首尾两侧不加，贴齐页面边。
+   ⚠️ 这里必须用**显式的 --left / --right 类**，不能写 :nth-child(1)/(3)：
+   每个 pane 的根就是那个 div 本身，它在 pane 里永远是 first-child（pane 只有它一个子元素），
+   所以 nth-child 判断"左还是右"必然失灵（踩过：右侧 padding 完全没生效，
+   两张卡的间隔变成了 8px）。 */
+.stats-pie-pane {
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.stats-pie-pane--left {
+  padding-right: 8px;
+}
+
+.stats-pie-pane--right {
+  padding-left: 8px;
+}
+
+/* 卡片撑满 pane（高度由 pane 决定，两张因此等高） */
+.stats-pie-card {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.stats-pie-card :deep(.n-card-content) {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 单列：拖拽没有意义了，直接隐藏分割条、内边距归零，视觉上回到两张独立卡片 */
+@container stats-body (max-width: 720px) {
+  .stats-pie-split :deep(.n-split__resize-trigger-wrapper) {
+    display: none;
+  }
+
+  .stats-pie-pane--left,
+  .stats-pie-pane--right {
+    padding: 0;
+  }
+}
+
+/* 饼图盒子：高度与单日运行时长的 StatsChart 一致（240px），这样两张卡片总高相同。
+   必须给确定高度 —— 饼图要按盒子算半径，flex-1 会让它跟着内容多少伸缩。 */
+.stats-pie-chart {
+  height: 240px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 饼图的空态/错误态：占住与图表同样的高度，避免卡片塌成一条 */
+.stats-pie-empty {
+  height: 240px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
 /* 总览小格：不加边框/底色（它就在卡片 body 里），靠留白与标签层级区分 */
 .stat-cell {
   display: flex;
@@ -778,6 +1075,19 @@ onActivated(() => {
   min-height: 0;
 }
 
+/* 下半区两栏之间的固定间隔（2026-12-13 用户「时间运行分析 于最长游戏时长排名
+   仿照上方窗口split和卡片之间间隔」）——
+   完全照抄上面那行两张饼图的口径：分割条 1px，两侧各 8px 内边距，合计 16px 视觉间隔。
+   ⚠️ 用显式 --left / --right 类而不是 :nth-child：pane 的根就是这两个 div 自己，
+   在各自的 pane 里永远是 first-child，nth-child 判断左右必然失灵。 */
+.stats-pane--left {
+  padding-right: 8px;
+}
+
+.stats-pane--right {
+  padding-left: 8px;
+}
+
 /* 占满整块 pane 的卡片：header + body 都撑开，图表自适应剩余高度 */
 .stats-fill-card {
   height: 100%;
@@ -793,6 +1103,12 @@ onActivated(() => {
   display: flex;
   flex-direction: column;
 }
+
+/* 标签分布卡片（2026-12-10）：高度写死 320px —— 饼图需要确定高度才能算出半径，
+   用 flex-1 的话它会跟着整页内容多少伸缩，切片大小不一致会让人误读占比。 */
+/* 标签分布原来是「独占一整行、高度写死 320px」的 .stats-tags-card（2026-12-10）。
+   2026-12-13 它并进 .stats-pie-row 之后那套样式整体删掉了 ——
+   现在的高度由 .stats-pie-chart 的 240px 决定，宽度由 grid 的两列决定。 */
 
 /* split 卡片的 body 也要是 flex 列：MetaSection 的 body 是普通块，
    不撑开的话 n-scrollbar / 图表的 flex-1 拿不到高度（会被 overflow:hidden 的 content 裁掉）。

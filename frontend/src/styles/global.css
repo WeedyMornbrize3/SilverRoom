@@ -142,6 +142,20 @@ body {
   background: var(--color-scrollbar-hover) !important;
 }
 
+/* ===== 整页滚动锁（2026-12-13 用户「在没取消的时候禁止滚动条滚动」）=====
+   用途：右键菜单（n-dropdown）浮在视口固定坐标上，菜单开着时不允许底下页面滚 ——
+   否则卡片滚走了、菜单还悬在原地，指向的就不是同一张卡了。
+
+   ⚠️ 只有一个作用：**预留滚动条缝**，防止"隐藏滚动条 → 内容宽度 +8px → 整页横向抖一下"。
+   真正的滚动锁在 LibraryContextMenu.vue 的 setPageScrollLocked() 里做，因为本项目
+   不是 html/body 在滚（各页自己开滚动容器），给根节点设 overflow:hidden 根本锁不住。
+   scrollbar-gutter 让浏览器始终留着那条缝，锁与解锁都不改布局宽度。
+   Firefox 也支持；不支持的旧内核上最多是抖一下，不影响功能。 */
+html.scroll-locked,
+html.scroll-locked body {
+  scrollbar-gutter: stable;
+}
+
 /* ===== 滚动边缘渐隐（scroll-fade，2026-11-25）=====
    参考 shadcn 的 scroll-fade：只在「该方向还有内容没滚出来」时把边缘淡掉。
    utils/scrollFade.ts 的 v-scroll-fade 指令按实际滚动位置写 --scroll-fade-top /

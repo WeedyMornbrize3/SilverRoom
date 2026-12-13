@@ -88,7 +88,7 @@
                     :last-launch-at="meta.lastLaunchAt"
                     :play-time-total-seconds="meta.playTimeTotalSeconds"
                     @download="handleStoreIn"
-                    @launch="meta.launchGame"
+                    @launch="handleLaunch"
                     @change-path="meta.changeGamePath"
                     @set-launch-mode="meta.setGameLaunchMode"
                     @refetch="refetch"
@@ -365,7 +365,7 @@ import { useMetaStore } from '../stores/metaStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { useAppStore } from '../stores/App'
 import { useThemeStore } from '../stores/Theme'
-import { toastSuccess } from '../utils/toast'
+import { useGameStatusPolling } from '../composables/useGameStatusPolling'
 import MetaEmptyState from '../components/meta/MetaEmptyState.vue'
 import MetaKeyValueList from '../components/meta/MetaKeyValueList.vue'
 import MetaRatingStars from '../components/meta/MetaRatingStars.vue'
@@ -615,26 +615,44 @@ const steamReviewText = computed(() => {
   return `${reviews.label?.trim() || '评价'} ${reviews.percentPositive}%`
 })
 
-/** 重新抓取元数据：跳过本地库缓存，强制联网再解析一次 */
-async function refetch() {  const work = meta.work
+/**
+ * 重新抓取元数据：跳过本地库缓存，强制联网再解析一次。
+ *
+ * 2026-12-13 用户要求「刷新成功土司提醒去除」：成功后不再弹「刷新完成」。
+ * 这次抓取的结果本身就会把整页内容刷一遍，看得见的更新比一条 toast 更能说明"成功了"；
+ * 失败仍由 store（metaStore.fail）弹错误提示，所以出问题时不会被吞掉。
+ */
+async function refetch() {
+  const work = meta.work
   if (!work || meta.loading) return
   await meta.loadById(work.id, true)
-  // 「刷新完成」是用户 2026-11-25 明确保留的四类成功提示之一；失败已在 store 里弹过错误
-  if (!meta.error) {
-    toastSuccess('刷新完成', { description: '元数据已重新抓取，只读不覆盖编辑过的内容' })
-  }
 }
 
 /**
- * 游戏运行状态轮询：进入详情先检测一次（store 的 applyWork 里已做），
- * 页面打开期间每 5 秒问一次，游戏启动/退出后按钮能在几秒内从
+ * 游戏运行状态轮询：每 5 秒问一次，游戏启动/退出后按钮能在几秒内从
  * 「游戏启动」切成「运行中」再切回来；窗口重新获得焦点时立刻刷新一次。
+ *
+ * 2026-12-13 起轮询本身抽到 composables/useGameStatusPolling.ts —— 因为同一个需求
+ * 在 library 页的 hero 轮播上也有一份，两处各写一套只会让"某一边忘了刷新"这种 bug
+ * 再来一次。这里只保留"查什么"（metaStore.refreshGameStatus），"什么时候查"交给它。
+ *
+ * enabled 用 meta.stored：没入库的作品后端没有可查的记录，轮询只会得到一堆空结果。
  */
-const GAME_STATUS_POLL_MS = 5000
-let statusTimer: number | null = null
+const statusPolling = useGameStatusPolling(() => meta.refreshGameStatus(), {
+  enabled: () => meta.stored,
+})
 
-function pollGameStatus() {
-  void meta.refreshGameStatus()
+/**
+ * 「游戏启动」按钮的处理：先等 store 里的启动动作跑完，再排上启动后的几次状态复核。
+ *
+ * 为什么不能直接绑 meta.launchGame（2026-12-13）：那个函数内部只在成功/失败时各
+ * refreshGameStatus 一次，进程真正跑起来（尤其 Steam 方式要等客户端拉起）往往比
+ * 那一次查询晚 —— 中间这段空窗按钮会停在「启动中」的旧判断上。
+ * 与 hero 用同一套 recheckAfterLaunch（800ms / 2.5s / 5s），两处体验才一致。
+ */
+async function handleLaunch() {
+  await meta.launchGame()
+  statusPolling.recheckAfterLaunch()
 }
 
 /**
@@ -717,10 +735,9 @@ watch(
 onMounted(() => {
   // 列表本身不在这页渲染；这里只是让游戏库 store 有数据（hero 的竖版封面、入库后新卡片都要它）
   void library.load()
-  // 从别的页面进来时 store 里可能已经有作品（applyWork 已检测过），这里再对齐一次
+  // 从别的页面进来时 store 里可能已经有作品（applyWork 已检测过），这里再对齐一次。
+  // 轮询的首次查询由 useGameStatusPolling 的 onMounted 负责，这里只补这一次"立刻对齐"。
   void meta.refreshGameStatus()
-  statusTimer = window.setInterval(pollGameStatus, GAME_STATUS_POLL_MS)
-  window.addEventListener('focus', pollGameStatus)
   window.addEventListener('resize', measureMaskBox)
   void nextTick(() => {
     watchMaskBox()
@@ -728,9 +745,6 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  if (statusTimer !== null) window.clearInterval(statusTimer)
-  statusTimer = null
-  window.removeEventListener('focus', pollGameStatus)
   window.removeEventListener('resize', measureMaskBox)
   maskObserver?.disconnect()
   maskObserver = null

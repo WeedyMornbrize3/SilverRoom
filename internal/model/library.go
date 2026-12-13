@@ -65,6 +65,19 @@ type LibraryWork struct {
 	WebRatingCount int64   `json:"webRatingCount"`
 	UserRating     float64 `json:"userRating"`
 
+	// WebRatingCheckedDay 是「上一次**成功**查到网上好评率的本地自然日」
+	// （YYYY-MM-DD，2026-12-10 用户要求：Steam 好评率一天只查一次）。
+	//
+	// 为什么记「日期」而不是「时间戳」：用户要的口径是**本地自然日**——
+	// 今天查过就不再查，跨过零点才重新放开；滚动 24 小时会让"早上查过、
+	// 晚上还想刷一次"变成不可能，判定也不好解释。与 work_play_time.day 同一套
+	// 日期文本（本地时区 Format("2006-01-02")）。
+	//
+	// 只由 library 服务在**真的拿到 percent > 0** 之后写；失败/无评测保持旧值，
+	// 所以失败之后当天还能再试（见 service 的 shouldQuerySteamRating）。
+	// 空串 = 加这一列之前入库的老记录，等价于"从没查过"。
+	WebRatingCheckedDay string `json:"webRatingCheckedDay,omitempty"`
+
 	// ===== 游玩统计（2026-11-27 用户要求）=====
 	//
 	// QuitGameTimeStamp 是「上一次退出游戏的时间」，同时充当本次计时的起点：

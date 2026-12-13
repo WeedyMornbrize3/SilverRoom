@@ -67,6 +67,13 @@ const option = computed<StatsChartOption>(() => {
       axisLabel: { color: palette.textTertiary, fontSize: 11, interval: 'auto', hideOverlap: true },
       axisLine: { lineStyle: { color: palette.axis } },
       axisTick: { show: false },
+      // 纵向网格线（2026-12-10 用户「折线统计图背景使用坐标系网格状」「网格加浓一点」）。
+      // ⚠️ 这里**不写 interval**：天数由区间决定（7~365 天都可能），写死间隔会变成
+      //    某几天有竖线、某几天没有。交给 ECharts 按可用宽度自动抽稀即可。
+      splitLine: {
+        show: true,
+        lineStyle: { color: palette.gridStrong, width: 1, type: 'solid' },
+      },
     },
     yAxis: {
       type: 'value',
@@ -76,7 +83,8 @@ const option = computed<StatsChartOption>(() => {
         fontSize: 11,
         formatter: (value: number) => formatAxisDuration(value),
       },
-      splitLine: { lineStyle: { color: palette.grid } },
+      // 横向网格线：2026-12-10 起加浓（原来只用极淡的 palette.grid）
+      splitLine: { lineStyle: { color: palette.gridStrong, width: 1 } },
     },
     series: [
       {

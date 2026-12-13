@@ -45,7 +45,17 @@ export function shortDay(day: string): string {
 export interface ChartPalette {
   brand: string
   brandText: string
+  /** 极淡的分隔线（原来折线图唯一的网格线，2026-12-10 起只留给"辅助"用途） */
   grid: string
+  /**
+   * 加浓一档的网格线（2026-12-10 用户：「折线统计图背景使用坐标系网格状」
+   * 「网格加浓一点」）。
+   *
+   * 取 --color-border（比 --color-border-light 深一档）而不是自己调 alpha：
+   * 网格线必须跟着主题走，深色主题下的深灰、浅色主题下的浅灰都是主题算好的，
+   * 硬编码 rgba 会在换肤后变成"浅底上的一道深线"或者干脆看不见。
+   */
+  gridStrong: string
   axis: string
   text: string
   textTertiary: string
@@ -61,6 +71,9 @@ export function chartPalette(): ChartPalette {
     brand: t.primary,
     brandText: t.brandText,
     grid: t.borderLight,
+    // 网格加浓：直接用 border（深一档）。不叠 alpha —— ECharts 的颜色字符串
+    // 走 canvas，hexToRgba 拼出来的 rgba 在浅色主题下会比 border 还淡。
+    gridStrong: t.border,
     axis: t.border,
     text: t.textPrimary,
     textTertiary: t.textTertiary,

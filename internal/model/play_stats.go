@@ -49,6 +49,29 @@ type PlayHourBucket struct {
 	Sessions int64 `json:"sessions"` // 在该小时**开始**的会话数
 }
 
+// PlayTagCount 是「标签分布」饼图的一行：一个标签，以及**带这个标签的作品数**。
+//
+// 2026-12-10 用户要求「游玩游戏标签数量统计 使用饼状统计图」，
+// 问清后的口径是：统计区间内**有游玩时长**的作品，各自带哪些标签，
+// 每个标签算「有多少部作品带它」—— 所以计数单位是**作品数**，不是标签出现次数，
+// 也不是时长。
+//
+// 标签来源（2026-12-13 用户「当前标签统计是只有自己手动添加过标签的才统计
+// 去除这条限制 其他保持现状」之后）：按作品二选一 —— 用户整理过标签的作品只认
+// work_tags 里那份（尊重他删掉的抓取标签），没整理过的取 raw_json 里抓取来的 tags。
+// 具体实现在 database.ListPlayTagCounts，这里只描述对外可见的口径。
+//
+// 为什么还要留 Seconds：饼图目前只画 works，但「带这个标签的作品一共玩了多久」
+// 是同一句 SQL 顺手能算出来的量，留着不占地方，以后想切换口径不必改签名。
+type PlayTagCount struct {
+	Tag   string `json:"tag"`   // 标签文本（原样，来自 work_tags.tag 或 raw_json 的 tags）
+	Works int64  `json:"works"` // 带这个标签的作品数（区间内有游玩时长的那些）
+	// Seconds 是带这个标签的作品在区间内的时长之和（日桶口径）。
+	// ⚠️ 同一个作品带多个标签时，它的时长会在每个标签上各计一次 ——
+	//    这是"按标签看时长"的必然结果，不能把这些 Seconds 相加当总时长用。
+	Seconds int64 `json:"seconds"`
+}
+
 // PlayOverview 是分析页顶部那排总览数字。
 type PlayOverview struct {
 	TotalSeconds          int64 `json:"totalSeconds"`          // 区间内总时长（日桶口径）

@@ -714,3 +714,175 @@ func TestEnsureLibraryColumns_MigratesPlayStatus(t *testing.T) {
 		t.Fatalf("旧库写状态失败: %v", err)
 	}
 }
+
+// ===== 网上评分的本地自然日节流列（library_works.web_rating_checked_day）=====
+//
+// 这一列是 2026-12-10 为保证「Steam 好评率同一自然日只成功查一次」而加的：
+// 存「上次成功查到好评率的本地日期」。
+//
+// 为什么两件事都要测：
+//  1. 旧库迁移 —— 老库文件里根本没有这一列，而 ensureLibraryTables 只在读写前
+//     补列一次；补不出来就等于节流对老用户完全失效（每次刷新都打 GetItems）。
+//  2. Upsert 的覆盖语义 —— web_rating 有「只有新值 > 0 才覆盖」的 CASE 保护，
+//     新列必须沿用同一条思路（空日期不能把库里的日期冲掉），否则一次用旧
+//     raw_json 的重新入库就把「今天已经查过」抹掉了。
+
+// 旧库（还没有 web_rating_checked_day）要先能补列，补完能写能读。
+func TestEnsureLibraryColumns_MigratesWebRatingCheckedDay(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+
+	// 旧版结构：有评分三列、但没有 web_rating_checked_day（模拟 2026-12-10 之前的库）
+	oldSchema := `CREATE TABLE library_works (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		source TEXT NOT NULL DEFAULT 'dlsite',
+		work_id TEXT NOT NULL,
+		name TEXT NOT NULL DEFAULT '',
+		maker TEXT DEFAULT '',
+		maker_id TEXT DEFAULT '',
+		series TEXT DEFAULT '',
+		series_id TEXT DEFAULT '',
+		work_type TEXT DEFAULT '',
+		age_rating TEXT DEFAULT '',
+		release_date TEXT DEFAULT '',
+		cover_url TEXT DEFAULT '',
+		source_url TEXT DEFAULT '',
+		raw_json TEXT NOT NULL DEFAULT '{}',
+		fetched_at TEXT DEFAULT '',
+		cover_dir TEXT DEFAULT '',
+		cover_path TEXT DEFAULT '',
+		cover_abs_path TEXT DEFAULT '',
+		cover_bytes INTEGER DEFAULT 0,
+		cover_suffix TEXT DEFAULT '',
+		game_path TEXT DEFAULT '',
+		launch_mode TEXT DEFAULT '',
+		play_status TEXT DEFAULT 'wishlist',
+		hero_dir TEXT DEFAULT '',
+		hero_path TEXT DEFAULT '',
+		hero_abs_path TEXT DEFAULT '',
+		hero_bytes INTEGER DEFAULT 0,
+		hero_suffix TEXT DEFAULT '',
+		hero_url TEXT DEFAULT '',
+		quit_game_time_stamp DATETIME DEFAULT '',
+		last_launch_at DATETIME DEFAULT '',
+		play_time_total_seconds INTEGER DEFAULT 0,
+		web_rating REAL DEFAULT 0,
+		web_rating_count INTEGER DEFAULT 0,
+		user_rating REAL DEFAULT 0,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE(source, work_id)
+	)`
+	if err := s.Execute(ctx, oldSchema); err != nil {
+		t.Fatalf("建旧版表失败: %v", err)
+	}
+	if err := s.Execute(ctx,
+		`INSERT INTO library_works (source, work_id, name, raw_json) VALUES (?, ?, ?, ?)`,
+		SourceDLsite, "RJ01721474", "老作品", `{"id":"RJ01721474","name":"老作品"}`); err != nil {
+		t.Fatalf("插入老记录失败: %v", err)
+	}
+
+	// 老记录读出来应该是空串（= 从没成功查过），不能报错
+	day, err := s.GetWebRatingCheckedDay(ctx, SourceDLsite, "RJ01721474")
+	if err != nil {
+		t.Fatalf("旧库读查询日期失败（迁移没生效？）: %v", err)
+	}
+	if day != "" {
+		t.Fatalf("老记录不该有查询日期，实际 %q", day)
+	}
+
+	// 写进去再读回来
+	if err := s.SetWebRatingCheckedDay(ctx, SourceDLsite, "RJ01721474", "2026-12-10"); err != nil {
+		t.Fatalf("旧库写查询日期失败（迁移没生效？）: %v", err)
+	}
+	day, err = s.GetWebRatingCheckedDay(ctx, SourceDLsite, "RJ01721474")
+	if err != nil {
+		t.Fatalf("旧库回读查询日期失败: %v", err)
+	}
+	if day != "2026-12-10" {
+		t.Fatalf("查询日期应为 2026-12-10，实际 %q", day)
+	}
+
+	// 整行读出也要带上这一列（workColumns 末尾追加，读的是同一份列序）
+	got, err := s.FindLibraryWork(ctx, SourceDLsite, "RJ01721474")
+	if err != nil || got == nil {
+		t.Fatalf("旧库整行读取失败: %v", err)
+	}
+	if got.WebRatingCheckedDay != "2026-12-10" {
+		t.Fatalf("FindLibraryWork 应带出查询日期，实际 %q", got.WebRatingCheckedDay)
+	}
+	if got.Name != "老作品" {
+		t.Fatalf("补列后其它字段不该串位，name 实际 %q", got.Name)
+	}
+}
+
+// 查询日期在 Upsert 里的覆盖语义：空日期保旧值，非空日期才覆盖；
+// 同时确认新列没有破坏 web_rating 的 CASE 保护（> 0 才覆盖）。
+func TestUpsertLibraryWork_WebRatingCheckedDaySemantics(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+
+	work := sampleWork()
+	work.WebRating = 4.6
+	work.WebRatingCount = 320
+	work.WebRatingCheckedDay = "2026-12-10"
+	if err := s.UpsertLibraryWork(ctx, &work); err != nil {
+		t.Fatalf("首次入库失败: %v", err)
+	}
+	if day, _ := s.GetWebRatingCheckedDay(ctx, SourceDLsite, work.WorkID); day != "2026-12-10" {
+		t.Fatalf("入库应写入查询日期，实际 %q", day)
+	}
+
+	// 第二次入库（比如重新抓取时被闸门挡住，没带上日期、也没抓到评分）：
+	// 日期与评分都应该保住旧值
+	again := sampleWork()
+	again.WebRating = 0
+	again.WebRatingCount = 0
+	again.WebRatingCheckedDay = ""
+	if err := s.UpsertLibraryWork(ctx, &again); err != nil {
+		t.Fatalf("重新入库失败: %v", err)
+	}
+	got, err := s.FindLibraryWork(ctx, SourceDLsite, work.WorkID)
+	if err != nil || got == nil {
+		t.Fatalf("回读失败: %v", err)
+	}
+	if got.WebRatingCheckedDay != "2026-12-10" {
+		t.Fatalf("空日期不该冲掉库里已记的日期，实际 %q", got.WebRatingCheckedDay)
+	}
+	if got.WebRating != 4.6 || got.WebRatingCount != 320 {
+		t.Fatalf("评分 CASE 保护被破坏: %+v", got)
+	}
+
+	// 第三天抓到新日期：覆盖
+	third := sampleWork()
+	third.WebRating = 4.8
+	third.WebRatingCount = 400
+	third.WebRatingCheckedDay = "2026-12-11"
+	if err := s.UpsertLibraryWork(ctx, &third); err != nil {
+		t.Fatalf("第三次入库失败: %v", err)
+	}
+	got, _ = s.FindLibraryWork(ctx, SourceDLsite, work.WorkID)
+	if got == nil || got.WebRatingCheckedDay != "2026-12-11" {
+		t.Fatalf("新日期应该覆盖旧值，实际 %+v", got)
+	}
+	if got.WebRating != 4.8 || got.WebRatingCount != 400 {
+		t.Fatalf("新评分应覆盖旧值: %+v", got)
+	}
+}
+
+// 作品不在库里时读写这一列都不该报错（Fetch 是只读路径，没入库什么都不写）。
+func TestWebRatingCheckedDay_MissingWorkIsNoop(t *testing.T) {
+	s := newTestService(t)
+	ctx := context.Background()
+
+	if err := s.SetWebRatingCheckedDay(ctx, SourceSteam, "1229490", "2026-12-10"); err != nil {
+		t.Fatalf("给不在库里的作品写日期不该报错，实际: %v", err)
+	}
+	day, err := s.GetWebRatingCheckedDay(ctx, SourceSteam, "1229490")
+	if err != nil {
+		t.Fatalf("读不在库里的作品不该报错，实际: %v", err)
+	}
+	if day != "" {
+		t.Fatalf("不该凭空造出记录，实际读到 %q", day)
+	}
+}

@@ -12,7 +12,12 @@ import { computed, ref, watch } from 'vue'
 import { metaApi } from '../services/metaService'
 import type { DownloadResult, SearchCandidate, SteamStats, WorkMeta } from '../services/metaService'
 import { LIBRARY_SOURCE_DLSITE, LIBRARY_SOURCE_STEAM, libraryApi } from '../services/libraryService'
-import type { LibraryMeta, LibraryPlayStatus, LibrarySource } from '../services/libraryService'
+import type {
+  LibraryMeta,
+  LibraryPlayStatus,
+  LibrarySource,
+  WorkImageKind,
+} from '../services/libraryService'
 import {
   LIBRARY_PLAY_STATUS_DEFAULT,
   normalizePlayStatus,
@@ -331,12 +336,14 @@ export const useMetaStore = defineStore('meta', () => {
   // ===== 一次性反馈 =====
   // 2026-11-25 用户要求：页面内的 MetaMessage 全部改成 toast；随即又要求
   // 「减少 toast 频率 —— 只有删除成功、编辑保存后、出现错误、刷新完成后才弹」。
+  // 2026-12-13 又去掉了「刷新完成」那一条（用户：「刷新成功土司提醒去除」）——
+  // 重新抓取的结果本身会把整页刷一遍，看得见的更新比一条 toast 更能说明成功了。
   // 所以这里重新分工：
   //   · fail  → 错误，**继续弹**（用户明确保留）；
   //   · note  → 例行状态（搜索了几条、按编号命中、从缓存读取…），只写 status 不弹；
   //   · done  → 非编辑类的成功（入库 / 启动 / 换程序 / 切启动方式），只写 status 不弹，
   //             页面本身的状态变化（按钮变「运行中」、库状态变已入库）就是反馈；
-  //   · 编辑保存（saveMeta / saveTags）与刷新完成在各自动作里单独弹成功 toast。
+  //   · 只剩「删除成功 / 编辑保存（saveMeta / saveTags）/ 换图成功」这三类会弹成功 toast。
   function fail(message: string) {
     error.value = message
     toastError(message)
@@ -1222,6 +1229,118 @@ export const useMetaStore = defineStore('meta', () => {
     if (!coversLoaded.value) void refreshCoversDir()
   }
 
+  /**
+   * 用户自己换一张图（2026-12-13 需求①：「hero图像 cover图像可以自定义」）。
+   *
+   * 这是 `编辑` tab 里那两个「选择图片」按钮最终落到的地方。三件事：
+   *   1. 调后端 setWorkImage（copyInto 决定"复制进 covers"还是"只记路径"）；
+   *   2. 把返回里的**指针字段**并回 meta.work —— 编辑页/信息页读的是 work 上的值，
+   *      不并回去的话刚设好的图要等重新拉整页才看得到；
+   *   3. 把返回的 data URL 立刻写进 coverAbsPath / heroSrc 相关缓存（见下）。
+   *
+   * 为什么这里单独维护一个 workCoverSrc：这个 store 原本没有"当前作品封面图"的 ref
+   * （封面是 libraryStore 管的，按 `来源:编号` 缓存）。编辑页只要显示当前这一张，
+   * 为它拉整个 libraryStore 没有意义；而换图接口本来就把新图一起返回了，
+   * 直接接住最省事。组件读 workCoverSrc 优先、拿不到再退回 libraryStore。
+   */
+  const workCoverSrc = ref('')
+  const imageSaving = ref(false)
+
+  async function setWorkImage(
+    kind: WorkImageKind,
+    absPath: string,
+    copyInto: boolean,
+  ): Promise<boolean> {
+    const current = work.value
+    const path = absPath.trim()
+    if (!current || !stored.value || imageSaving.value) return false
+    if (!path) {
+      toastError('请先选择一张图片，或填写图片的绝对路径')
+      return false
+    }
+    imageSaving.value = true
+    try {
+      const result = await libraryApi.setWorkImage({
+        workId: current.id,
+        source: source.value,
+        kind,
+        absPath: path,
+        copyInto,
+      })
+      // 期间换作品了：丢弃这次结果（否则会把上一部的图贴到当前作品上）
+      if (work.value?.id !== current.id) return false
+
+      // 指针字段并回 work：后端返回的键名与 LibraryMeta 上的完全一致，
+      // 直接展开即可（多出来的 workId/kind/DataUrl 对 WorkMeta 是多余的键，
+      // 它有索引签名，不会报错）。
+      const next = { ...(work.value as Record<string, unknown>) }
+      for (const [key, value] of Object.entries(result)) {
+        if (key.endsWith('DataUrl') || key === 'copied' || key === 'kind') continue
+        next[key] = value
+      }
+      work.value = next as WorkMeta
+
+      if (kind === 'hero') {
+        // hero 的显示源就是 heroSrc（页面 <img> 只读它），先用接口带回来的那张顶上，
+        // 保证点完立刻看到新图；随后交给 refreshHero 去重算预模糊遮罩
+        // （模糊图必须按新原图重新生成，否则遮罩还是旧图的内容）。
+        heroSrc.value = result.heroDataUrl ?? ''
+        heroBlurred.value = ''
+        void refreshHero()
+      } else {
+        // 封面：编辑页与信息页都会用到，直接接住这张新图
+        workCoverSrc.value = result.coverDataUrl ?? ''
+        // coverAbsPath 是「这个作品有没有本地封面」的判据之一，换完图它必须跟上
+        if (result.coverAbsPath) coverAbsPath.value = result.coverAbsPath
+      }
+
+      toastSuccess(kind === 'hero' ? 'hero 大图已更换' : '封面已更换', {
+        description: copyInto
+          ? `已复制到 covers/（${result.coverPath || result.heroPath || 'covers'}）`
+          : '只记录了图片路径，原图移走后需要重新选择',
+      })
+      return true
+    } catch (err) {
+      // 换图是显式操作，失败必须说清楚原因（路径写错 / 不是图片 / 超体积）
+      fail(`更换图片失败：${toMessage(err)}`)
+      return false
+    } finally {
+      imageSaving.value = false
+    }
+  }
+
+  /** 重新取当前作品的封面图（进入详情页 / 换图之后调）；失败就留空，不打扰用户 */
+  async function refreshWorkCover() {
+    const current = work.value
+    if (!current) {
+      workCoverSrc.value = ''
+      return
+    }
+    try {
+      const url = await libraryApi.coverDataUrl(current.id, source.value)
+      if (work.value?.id !== current.id) return
+      workCoverSrc.value = url
+    } catch {
+      if (work.value?.id === current.id) workCoverSrc.value = ''
+    }
+  }
+
+  // 换作品 / 换来源时先清掉上一部那张封面图。
+  // 为什么必须单独写这一条：workCoverSrc 是本次新增的缓存，applyWork / clearResult
+  // 都不认识它（那两个函数不允许改），不清的话上一部的封面会短暂贴到新作品的编辑页上
+  // —— 用户看到"这两张图的封面一模一样"就会怀疑换图没生效。
+  watch(
+    () => [work.value?.id ?? '', source.value] as const,
+    (next, prev) => {
+      // ⚠️ 必须自己比一遍值：getter 每次返回新数组，只要依赖里有任何一格被读到就
+      // 会触发回调 —— 而 `work.value = next`（保存元数据、换图成功）同样会触发。
+      // 不比的话，刚换好的封面会被这条 watch 立刻抹掉，表现为"点了没反应"。
+      if (prev && next[0] === prev[0] && next[1] === prev[1]) return
+      workCoverSrc.value = ''
+    },
+    { immediate: true },
+  )
+
   return {
     // State
     keyword,
@@ -1267,6 +1386,11 @@ export const useMetaStore = defineStore('meta', () => {
     steamStatsLoading,
     heroSrc,
     heroBlurred,
+    // 自定义图像（2026-12-13 需求①）
+    workCoverSrc,
+    imageSaving,
+    setWorkImage,
+    refreshWorkCover,
     lastLaunchAt,
     playTimeTotalSeconds,
     quitGameTimeStamp,

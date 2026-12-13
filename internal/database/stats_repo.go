@@ -18,6 +18,7 @@ package database
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -301,6 +302,211 @@ func (r StatsRange) metaFilter() (string, []interface{}) {
 		args = append(args, workID)
 	}
 	return joinWhere(clauses), args
+}
+
+// ===== 标签分布（按标签）=====
+
+// ListPlayTagCounts 返回区间内「每个标签被多少部有游玩时长的作品带着」，
+// 按作品数降序（并列按标签升序），最多 limit 条（limit <= 0 = 不限）。
+//
+// 2026-12-10 用户要求「游玩游戏标签数量统计 使用饼状统计图」，2026-12-13 又要求
+// 「当前标签统计是只有自己手动添加过标签的才统计 去除这条限制 其他保持现状」。
+// 两版合起来，现在的口径是：
+//
+//	· 入选作品 = 区间内 work_play_time.seconds > 0 的 (source, work_id)；
+//	  所以"这周玩过的游戏都带什么标签"与顶部日期区间、来源过滤口径一致；
+//	· 标签**按作品二选一**：这个作品被用户整理过（work_tag_edits 里有行）就只认
+//	  work_tags 里那几行；没整理过的 = raw_json 里抓取来的 tags（再并上旧版本逐条
+//	  加过的标签，见下面 ③ 那段）。
+//	  不能把两张表简单 UNION —— 整理过的作品会同时冒出抓取标签（正是用户亲手删掉的
+//	  那些）；也不能因为"没整理过"就当它没标签 —— 那是这次要拿掉的限制；
+//	· 计数单位是**作品数**，不是标签出现次数，也不是时长。同一作品上的重复标签
+//	  （work_tags 有 UNIQUE 兜底，raw_json 里可没保证）在合并时就洗掉了，不会重复计。
+//
+// 时长的口径要小心：一个作品带 3 个标签时，它的秒数会在 3 个标签上各算一次。
+// 这是"按标签看时长"的必然结果，不是 bug；但它意味着**不能把这些秒数相加**
+// 当总时长用，界面上要写清楚（前端目前只画作品数，不画时长）。
+//
+// 为什么标签合并放 Go 而不是继续一句 SQL 聚合：raw_json 是一整份文本，SQLite 里
+// 展不开（还要同时吃 []string / []any 两种形态），而"按作品二选一"本身是有状态的判断。
+// 所以 SQL 只收敛出候选作品，标签在内存里聚一次。查询数固定三次（候选作品 / work_tags /
+// work_tag_edits），作品量是几十到几千，不是 N+1。
+//
+// 候选作品用 LEFT JOIN library_works：标签行的归属是「来源 + 编号」，与"是否还在库里"
+// 无关（见 ensureWorkTagsTable 上面那段），被移出游戏库的作品只要当初整理过标签、
+// 区间内又有时长，仍然应该出现 —— 那是它的旧记录还在，不是错误数据。
+//
+// work_tags / work_tag_edits 是惰性建表（见 ensureWorkTagsTable）：这里显式调一次，
+// 表还没建时它会建出来 —— 空表查询返回空结果，不影响"还没整理过标签"的用户。
+func (s *SQLiteService) ListPlayTagCounts(ctx context.Context, r StatsRange, limit int) ([]model.PlayTagCount, error) {
+	if s == nil || s.DB == nil {
+		return []model.PlayTagCount{}, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, statsQueryTimeout)
+	defer cancel()
+	if err := s.ensureLibraryTables(ctx); err != nil {
+		return nil, err
+	}
+	if err := s.ensureWorkTagsTable(ctx); err != nil {
+		return nil, err
+	}
+
+	// ① 候选作品：区间内真的有游玩时长的那些，顺手把 raw_json 带出来（抓取标签在里面）。
+	// 先收敛再 JOIN：反过来（先 JOIN 再过滤）会把没有时长作品的标签也带进来，
+	// 还得在外层补一次 GROUP BY 去重。日期与来源过滤都在子查询里做完
+	// （dayFilter("") 就是给 work_play_time 用的），外层不用再写一遍。
+	dayWhere, dayArgs := r.dayFilter("")
+	candidates, err := s.Query(ctx,
+		`SELECT p.source AS source, p.work_id AS work_id, p.seconds AS seconds,
+		        lw.raw_json AS raw_json
+		 FROM (
+		     SELECT source, work_id, SUM(seconds) AS seconds
+		     FROM work_play_time`+dayWhere+`
+		     GROUP BY source, work_id
+		 ) p
+		 LEFT JOIN library_works lw ON lw.source = p.source AND lw.work_id = p.work_id
+		 WHERE p.seconds > 0`, dayArgs...)
+	if err != nil {
+		return nil, fmt.Errorf("统计标签分布失败: %w", err)
+	}
+	if len(candidates) == 0 {
+		return []model.PlayTagCount{}, nil
+	}
+
+	// ② 两张标签表整表读一次（不是按作品逐条查）：它们只装"用户手动整理过的作品"，
+	// 量级与候选作品同阶，一次读比拼可变长度的 IN 简单（与 fillWorkNames 取作品名同理），
+	// 也避免 SQL 参数上限。work_tags 按 id 升序 = 用户保存时的顺序。
+	editRows, err := s.Query(ctx, `SELECT source, work_id FROM work_tag_edits`)
+	if err != nil {
+		return nil, fmt.Errorf("统计标签分布失败: %w", err)
+	}
+	edited := make(map[string]struct{}, len(editRows))
+	for _, row := range editRows {
+		edited[sessionKey(textOf(row["source"]), textOf(row["work_id"]))] = struct{}{}
+	}
+
+	tagRows, err := s.Query(ctx, `SELECT source, work_id, tag FROM work_tags ORDER BY id ASC`)
+	if err != nil {
+		return nil, fmt.Errorf("统计标签分布失败: %w", err)
+	}
+	savedTags := make(map[string][]string, len(tagRows))
+	for _, row := range tagRows {
+		key := sessionKey(textOf(row["source"]), textOf(row["work_id"]))
+		savedTags[key] = append(savedTags[key], textOf(row["tag"]))
+	}
+
+	// ③ 内存里按"一个作品一份标签列表"聚合：整理过的以 work_tags 为准（整理成空列表
+	// 就是"这个作品没有标签"，绝不会回落到抓取标签）；没整理过的取"抓取标签 + 旧标签"。
+	//
+	// 后者为什么还要并上 work_tags：没有 edits 标记的 work_tags 行不是抓取数据，而是
+	// 旧版本「逐条加标签」留下的用户自建标签 —— 详情页读到 Edited=false 时也正是把
+	// 两者合并显示的（见 libraryService.getTags 的注释）。所以统计跟着展示口径走：
+	// 用户在详情页看得见的标签，饼图上就得有，否则等于把"手动添加过的标签"从统计里
+	// 抹掉了，与 2026-12-13 这次「去除限制」的方向正好相反。
+	type tagBucket struct {
+		works   int64
+		seconds int64
+	}
+	buckets := make(map[string]*tagBucket, 16)
+	for _, row := range candidates {
+		key := sessionKey(textOf(row["source"]), textOf(row["work_id"]))
+		seconds := intOf(row["seconds"])
+
+		var tags []string
+		if _, ok := edited[key]; ok {
+			tags = tagList(savedTags[key])
+		} else {
+			tags = tagList(append(rawJSONTags(textOf(row["raw_json"])), savedTags[key]...))
+		}
+
+		for _, tag := range tags {
+			bucket, ok := buckets[tag]
+			if !ok {
+				bucket = &tagBucket{}
+				buckets[tag] = bucket
+			}
+			bucket.works++
+			bucket.seconds += seconds
+		}
+	}
+
+	out := make([]model.PlayTagCount, 0, len(buckets))
+	for tag, bucket := range buckets {
+		out = append(out, model.PlayTagCount{
+			Tag:     tag,
+			Works:   bucket.works,
+			Seconds: bucket.seconds,
+		})
+	}
+	// map 的遍历顺序是随机的：这里排死（作品数降序、并列按标签升序），
+	// 否则同样的数据两次请求颜色/顺序都会变，看图的人会以为数据在动。
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Works != out[j].Works {
+			return out[i].Works > out[j].Works
+		}
+		return out[i].Tag < out[j].Tag
+	})
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// rawJSONTags 从 library_works.raw_json 里取出抓取来的 "tags" 列表。
+//
+// DLsite 与 Steam 的作品元数据都有这个键，但形态不稳：直接 Unmarshal 进 map 之后
+// 是 []any（元素不保证是字符串），有的旧记录经过一次 json 往返又是 []string。
+// 所以两种都认，其余元素（数字、嵌套对象）一律丢掉 —— 标签名要拿去按名字合并计数，
+// 混进一个 "" 或 "0" 就会在饼图上多出一个莫名其妙的切片。
+//
+// 解析失败（raw_json 是空壳 / 坏掉的文本）当作"这个作品没有抓取标签"，不报错：
+// 一份坏 json 不该让整张报表变成错误页。
+func rawJSONTags(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "{}" {
+		return nil
+	}
+	work := map[string]interface{}{}
+	if err := json.Unmarshal([]byte(raw), &work); err != nil {
+		return nil
+	}
+	switch value := work["tags"].(type) {
+	case []string:
+		return tagList(value)
+	case []interface{}:
+		out := make([]string, 0, len(value))
+		for _, item := range value {
+			if tag, ok := item.(string); ok {
+				out = append(out, tag)
+			}
+		}
+		return tagList(out)
+	}
+	return nil
+}
+
+// tagList 清洗一份标签：去两头空白、丢空串、按首次出现去重并保住顺序。
+//
+// 只 trim 不折叠中间空白：work_tags 里的文本是用户自己敲的，展示时原样给回去；
+// 中间空白的差异在保存时已经由 service 的 normalizeTagSet 收过了。
+func tagList(raw []string) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(raw))
+	seen := make(map[string]struct{}, len(raw))
+	for _, item := range raw {
+		tag := strings.TrimSpace(item)
+		if tag == "" {
+			continue
+		}
+		if _, ok := seen[tag]; ok {
+			continue
+		}
+		seen[tag] = struct{}{}
+		out = append(out, tag)
+	}
+	return out
 }
 
 // ===== 时段分布（按小时）=====
