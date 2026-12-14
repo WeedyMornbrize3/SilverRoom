@@ -42,7 +42,7 @@
     trigger="manual"
     placement="bottom-start"
     :options="options"
-    :render-option="renderOption"
+    :render-label="renderLabel"
     @select="onSelect"
     @clickoutside="emit('update:show', false)"
     @update:show="(value: boolean) => emit('update:show', value)"
@@ -70,9 +70,10 @@
 
 <script setup lang="ts">
 import { computed, h, onUnmounted, ref, watch } from 'vue'
+import type { VNodeChild } from 'vue'
 import { NButton, NDropdown, NModal } from 'naive-ui'
 import type { DropdownOption } from 'naive-ui'
-import type { RenderOption } from 'naive-ui/es/dropdown/src/interface'
+import type { RenderLabel } from 'naive-ui/es/dropdown/src/interface'
 import {
   LIBRARY_PLAY_STATUSES,
   LIBRARY_PLAY_STATUS_DEFAULT,
@@ -208,19 +209,31 @@ const options = computed<DropdownOption[]>(() => {
 })
 
 /**
- * 自定义渲染：只把「开始游戏」那一项换成真按钮，其余交给 naive 默认渲染。
+ * 自定义渲染：只把「开始游戏」那一项的**内容**换成真按钮，其余交给 naive 默认渲染。
  *
- * naive 的 render-option 收到 `{ node, option }`，返回 node 就是原样。
- * 这里对 launch 那项返回一个**包着 n-button 的 div** ——
- * 不直接替换成裸 button 的原因：dropdown 的键盘上下移动、`data-dropdown-option`
- * 命中、点击后关闭菜单这些行为都挂在原始 node 的 handler 上；把按钮**包在**外面
- * 只会丢 hover 底色（那个本来就该丢，按钮自己有），父子关系与选项元素都还在。
+ * ⚠️ 为什么是 render-label 而不是 render-option（2026-12-14 修 bug，用户报
+ * 「cover右键下拉菜单 启动游戏按钮检查 bug 无法启动」）：
+ *   naive 的 DropdownOption 里，整条选项的 `<div data-dropdown-option>` 与它身上的
+ *   `onClick / onMouseenter` 是**组件自己在 render 里拼好**的，`render-option` 拿到的
+ *   就是那个 node，返回值会**整体替换**掉它（DropdownOption.mjs 末尾：
+ *   `if (renderOption) return renderOption({ node, option })`）。之前返回一个只包着
+ *   n-button 的 div，等于把承载点击逻辑的那个 div 扔了 —— 按钮长得对、也确实被点了，
+ *   但 onClick 没人接，表现为「点了没反应、菜单不关、也不启动」。
+ *   render-label 只替换 label 那一格的内容，外层 `<div data-dropdown-option>`、
+ *   `.n-dropdown-option-body` 以及它的 onClick 全部原样保留 —— 点按钮 → 冒泡到
+ *   option body → naive 走 doSelect(key) → onSelect('launch')。
  *
- * 按钮本身的点击仍然走 onSelect('launch')（n-dropdown 的内置 onClick 在父节点上，
- * 冒泡就能收到），所以不需要在这里再挂一次业务逻辑。
+ * 于是两个样式需要配套（见文件末尾非 scoped 那段）：
+ *   · label 容器是 `white-space: nowrap; flex: 1` 且行高被 optionHeight(32px) 卡着，
+ *     35.2px 的按钮直接塞进去会被压/溢出 —— 包一层 .lib-ctx-launch-row 撑开高度，
+ *     并把行高、nowrap 在容器里重置掉。
+ *   · naive 默认还在 label 左边渲染 prefix 占位（--n-option-prefix-width，默认 32px），
+ *     按钮左边会凹进去一块。给这一项把 prefix 宽度归零，按钮才真正撑满菜单宽度。
+ * 键盘上下仍能选中这一项、回车仍能触发 —— tree 与 doSelect 都没被动过。
  */
-const renderOption: RenderOption = ({ node, option }) => {
-  if (option.key !== 'launch') return node
+const renderLabel: RenderLabel = (option) => {
+  // 非 launch 项原样交回 naive 的 label（字符串 / VNode 都行）
+  if (option.key !== 'launch') return option.label as VNodeChild
   const isLaunching = launching.value
   const isRunning = Boolean(running.value)
   // 与 MetaDownloadButton 完全同一套三态（运行中要显示「运行中」并禁用）
@@ -436,19 +449,65 @@ async function doRemove() {
      所以这条必须写非 scoped（与 LibraryPage 里 .add-game-modal 同一处理）。 -->
 <style>
 /* 「开始游戏」那一行（2026-12-13 用户「开始游戏选项样式 可以复用work的开始游戏btn」）。
-   renderOption 把这一项换成了真按钮（n-button type=primary，与 /works 那颗同一套
-   theme token：品牌实心底、--color-text-on-brand 文字、6px 圆角、play/activity 图标）。
+   renderLabel 把这一项的**内容**换成了真按钮（n-button type=primary，与 /works 那颗
+   同一套 theme token：品牌实心底、--color-text-on-brand 文字、6px 圆角、
+   play/activity 图标）。
 
    这里只负责把这一行**包住按钮的容器**摆好，不碰按钮自己的颜色 ——
    颜色、hover、禁用透明度全部由 naive Button 主题给（见 styles/naiveTheme.ts 的
    buttonLike），这样它与 /works 那颗是同一个来源，将来改主题两边一起变。
-   容器给 6px 内边距：让按钮不贴菜单两侧边缘，也不压住下面那条分割线。 */
+   容器给 6px 内边距：让按钮不贴菜单两侧边缘，也不压住下面那条分割线。
+
+   ⚠️ 下面三条都是为了「按钮装进 naive 的 label 格子里还能保持原尺寸」（2026-12-14）：
+     · line-height: normal —— label 容器的行高是 optionHeight(32px)，按钮 35.2px 高，
+       不重置的话整行会被行高撑成 32px 而按钮溢出/被裁；
+     · white-space: normal —— label 容器是 nowrap，按钮里的文字本来不会换行，
+       留着 nowrap 只是让"启动中…"这种文案在极窄窗口下不至于从按钮里溢出去；
+     · padding 上下给足，让 35.2px 的按钮在 32px 行高里也有 4~6px 的呼吸空间。 */
 .lib-ctx-launch-row {
   padding: 4px 8px 6px;
+  line-height: normal;
+  white-space: normal;
 }
 
 /* 按钮撑满这一行宽度（block 已经做了 100%，这里只是保证父容器不会收缩成内容宽） */
 .lib-ctx-launch-row .n-button {
   width: 100%;
+}
+
+/* 那两条「修正」只作用于「装着 launch 行的那条 option」，靠 :has() 精确限定，
+   不影响同一个菜单里别的选项（游玩状态 / 从库中删除 仍然保留正常缩进与行高）。
+   optionHeightMedium 是 32px，这里让它按内容自适应：按钮 35.2px + 上下 padding。
+   注意 body 自己还带着 --disabled / --pending / --active 这些修饰类（naive 把它们
+   加在 body 上，不在 option 上），所以下面改的是 body 自身。 */
+.n-dropdown-option > .n-dropdown-option-body:has(> .n-dropdown-option-body__label > .lib-ctx-launch-row) {
+  height: auto;
+  line-height: normal;
+  padding: 0;
+  /* naive 的禁用态会给整条 body 压 40% 透明；按钮自己有禁用样式，再压一层会变成
+     "灰上加灰"，与 /works 那颗禁用态对不上。这里把 body 的透明度还原，只让按钮自己表达。 */
+  opacity: 1;
+}
+
+.n-dropdown-option
+  > .n-dropdown-option-body:has(> .n-dropdown-option-body__label > .lib-ctx-launch-row)
+  > .n-dropdown-option-body__prefix,
+.n-dropdown-option
+  > .n-dropdown-option-body:has(> .n-dropdown-option-body__label > .lib-ctx-launch-row)
+  > .n-dropdown-option-body__suffix {
+  width: 0;
+  min-width: 0;
+  padding: 0;
+}
+
+/* 这一项不要把 naive 的 hover 底色铺出来：里面整块是品牌色实心按钮，
+   再垫一层 --n-option-color-hover 只会在按钮上下左右漏出一圈方块。
+   仍保留 pending（键盘选中）与 active 两态的底色 —— 那时按钮可能正被键盘"指着"，
+   需要这层提示。 */
+.n-dropdown-option
+  > .n-dropdown-option-body:has(> .n-dropdown-option-body__label > .lib-ctx-launch-row):not(
+    .n-dropdown-option-body--pending
+  ):not(.n-dropdown-option-body--active)::before {
+  background-color: transparent;
 }
 </style>

@@ -103,6 +103,20 @@ type LibraryWork struct {
 	HeroSuffix  string `json:"heroSuffix,omitempty"`
 	HeroURL     string `json:"heroUrl,omitempty"`
 
+	// ===== 标签（2026-12-14 新增，游戏库筛选用）=====
+	//
+	// Tags 是「这个作品的标签列表」，口径与 /stats 的标签分布**完全一致**
+	// （按作品二选一）：用户整理过标签（work_tag_edits 里有行）就只认 work_tags
+	// 里那份，不再回落抓取标签 —— 他删掉的抓取标签不该在这里又冒出来；
+	// 没整理过则取 raw_json.tags ∪ work_tags（旧版本逐条加过的标签）。
+	//
+	// 为什么只在 ListLibraryWorks 里填、不作为表列：
+	// 标签的真实存放在 work_tags 表（一对多），这里只是**读出来顺带给前端**，
+	// 让游戏库页能纯前端做标签筛选，不必为每个作品各发一次 GetTags（N+1 次 IPC）。
+	// Upsert 不写这一列（它压根不是列）；调用 ListLibraryWorks 以外的地方
+	// 拿到的 Tags 是 nil，这正好表示"没查过标签"，而不是"没有标签"。
+	Tags []string `json:"tags,omitempty"`
+
 	// 入库时间与最后一次更新时间（由数据库维护）
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`

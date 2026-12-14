@@ -370,7 +370,66 @@ func (s *SQLiteService) ListLibraryWorks(ctx context.Context, source string) ([]
 	for _, row := range rows {
 		works = append(works, rowToLibraryWork(row))
 	}
+
+	// 标签顺带一次补齐（2026-12-14）：游戏库页要做标签筛选，逐个作品发一次
+	// GetTags 会变成 N+1 次 IPC（几十条作品就是几十次往返）。这里整表读一次
+	// work_tags / work_tag_edits 再在内存里分发，与 ListPlayTagCounts 同一套做法。
+	//
+	// 失败**不影响列表本身**：标签拿不到就不填（前端按"没有标签"处理），
+	// 不该因为标签表读失败让整个游戏库打不开。
+	if err := s.fillWorkTags(ctx, works); err != nil {
+		return works, nil
+	}
 	return works, nil
+}
+
+// fillWorkTags 给一批作品补上 Tags（就地写回切片元素）。
+//
+// 口径与 ListPlayTagCounts 的注释**完全一致**（按作品二选一）：
+//   - 整理过（work_tag_edits 有行）：只认 work_tags 那份，整理成空列表就是"没有标签"，
+//     绝不回落到抓取标签 —— 否则用户在详情页删掉的抓取标签又会在筛选项里冒出来；
+//   - 没整理过：raw_json.tags ∪ work_tags（后者是旧版本「逐条加标签」留下的用户标签）。
+//
+// 一次读两张表而不是按作品逐条查：作品量级是几十到几千，拼 IN 列表要处理参数上限，
+// 整表读反而更简单也更快（两张表只装"用户动过标签的作品"）。
+func (s *SQLiteService) fillWorkTags(ctx context.Context, works []model.LibraryWork) error {
+	if s == nil || s.DB == nil || len(works) == 0 {
+		return nil
+	}
+	if err := s.ensureWorkTagsTable(ctx); err != nil {
+		return err
+	}
+
+	editRows, err := s.Query(ctx, `SELECT source, work_id FROM work_tag_edits`)
+	if err != nil {
+		return fmt.Errorf("读取标签标记失败: %w", err)
+	}
+	edited := make(map[string]struct{}, len(editRows))
+	for _, row := range editRows {
+		edited[sessionKey(textOf(row["source"]), textOf(row["work_id"]))] = struct{}{}
+	}
+
+	tagRows, err := s.Query(ctx, `SELECT source, work_id, tag FROM work_tags ORDER BY id ASC`)
+	if err != nil {
+		return fmt.Errorf("读取标签失败: %w", err)
+	}
+	saved := make(map[string][]string, len(tagRows))
+	for _, row := range tagRows {
+		key := sessionKey(textOf(row["source"]), textOf(row["work_id"]))
+		saved[key] = append(saved[key], textOf(row["tag"]))
+	}
+
+	for i := range works {
+		key := sessionKey(works[i].Source, works[i].WorkID)
+		var tags []string
+		if _, ok := edited[key]; ok {
+			tags = tagList(saved[key])
+		} else {
+			tags = tagList(append(rawJSONTags(works[i].RawJSON), saved[key]...))
+		}
+		works[i].Tags = tags
+	}
+	return nil
 }
 
 // UpsertLibraryWork 写入或更新一条作品。

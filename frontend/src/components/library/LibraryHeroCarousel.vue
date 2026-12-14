@@ -623,4 +623,68 @@ onMounted(async () => {
     transition: none;
   }
 }
+
+/* ===== 窄内容区自适应（2026-12-14）=====
+   用户本次要求「让内容随着窗口大小变化而变化」，hero 原本是**所有窗口都 260px 高、
+   标题一律 22px** 的死值。实测下来它在窄窗口有两个问题：
+     · 左下角文字块（left:20px）与左侧箭头（left:10px，宽 30px）重叠 ——
+       内容区宽度 ≤ 700px 时必然发生，实测 700 / 650 / 600 三档全部 body_prev=True；
+     · 260px 高的横幅在 600px 宽的窗口里占掉近一半首屏，网格被挤到看不见。
+
+   断点用**容器查询**（容器 lib-body 定义在 LibraryPage.vue，是这里的外层祖先），
+   不用 @media：本机 dpr=1.25，@media 量视口，窗口看着还宽就已经塌了；
+   侧栏折叠 72 ↔ 展开 250 也会改内容宽度 178px，@media 完全看不见（项目既有规则）。
+
+   两档：≤ 899px 收一档、≤ 639px 再收一档。高度与标题字号同步缩，
+   文字块左内边距同时加大到能避开左侧箭头。
+   ⚠️ 这段必须放在文件**最末尾**：容器查询的优先级与普通规则相同（都是 0,1,0），
+      靠源码顺序决胜负 —— 放在 .lib-hero-title / .lib-hero-body 的基础规则之前，
+      会被基础规则整条盖掉（2026-12-14 实测踩到：标题一直停在 22px）。 */
+@container lib-body (max-width: 899px) {
+  .lib-hero {
+    height: 220px;
+  }
+
+  .lib-hero-title {
+    font-size: 19px;
+  }
+
+  /* 20px 起步会压到左箭头（10 + 30 = 40px），收到 48px 让出箭头并留 8px 呼吸位 */
+  .lib-hero-body {
+    left: 48px;
+    bottom: 16px;
+    right: 48px;
+  }
+
+  .lib-hero-kicker {
+    font-size: 10px;
+  }
+}
+
+@container lib-body (max-width: 639px) {
+  .lib-hero {
+    height: 190px;
+  }
+
+  .lib-hero-title {
+    font-size: 17px;
+  }
+
+  .lib-hero-launch {
+    --n-height: 34px;
+    --n-padding: 0 16px;
+    --n-font-size: 13px;
+  }
+
+  .lib-hero-body {
+    bottom: 12px;
+    gap: 4px;
+  }
+
+  /* 底部圆点与左下角按钮在很窄时也会挤在一起：把圆点贴到底部正中、
+     并给文字块多留 18px 底边，避免按钮压住圆点。 */
+  .lib-hero-dots {
+    bottom: 6px;
+  }
+}
 </style>

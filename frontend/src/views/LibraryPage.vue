@@ -14,9 +14,9 @@
 <template>
   <div
     v-scroll-fade
-    class="scroll-fade w-full max-w-5xl mx-auto h-full min-h-0 overflow-y-auto scrollbar-theme select-text"
+    class="lib-page scroll-fade w-full mx-auto h-full min-h-0 overflow-y-auto scrollbar-theme select-text"
   >
-    <div class="flex flex-col gap-4 pb-2 pr-2">
+    <div class="lib-body flex flex-col gap-4 pb-2 pr-2">
         <!-- ── 最近游玩队列（2026-12-10 用户要求：「library界面 header使用最近游玩的游戏
              队列排序 显示队列顶部游戏 容量为5 header使用hero 圆角边框 左下角开始游戏」）。
 
@@ -26,62 +26,141 @@
                 队列为空（一次都没启动过）时组件自己显示说明，不占额外的高度逻辑。 -->
         <LibraryHeroCarousel />
 
-    <!-- ── 顶部：标题 + 已入库数量 + 刷新 + 添加游戏 + 批量操作 ───────────────
-         平时只有标题这一行（没有内容区），MetaSection 会把上下内边距收到 header 上；
-         「添加游戏」入口与「批量操作」按钮都放在这张卡里（用户 2026-11-23 要求）；
-         进入批量模式后，操作项在右侧的浮空长条卡片里（lib-batch-panel，图标竖排）。 -->
-      <MetaSection icon="i-lucide-gamepad-2" title="游戏库">
-        <template #actions>
-          <!-- 已入库数量放在标题栏右侧；进入批量模式后这行换成操作提示（同一行替换，不挤压布局） -->
-          <span v-if="batchMode" class="text-xs text-tertiary whitespace-nowrap">
-            点击封面选择 · 已选
-            <span class="text-primary font-medium tabular-nums">{{ selectedCount }}</span>
-            款
-          </span>
-          <span v-else class="text-xs text-tertiary whitespace-nowrap">
-            已入库 <span class="text-primary font-medium tabular-nums">{{ library.count }}</span> 款
-          </span>
-          <n-button text size="tiny" :disabled="library.loading" @click="library.refresh">
-            <template #icon>
-              <span class="i-lucide-refresh-cw icon-xs" aria-hidden="true" />
-            </template>
-            {{ library.loading ? '刷新中…' : '刷新' }}
-          </n-button>
-          <!-- 「添加游戏」入口（用户 2026-11-23 要求：不再用网格末尾的圆形加号，
-               改放到「游戏库」标题所在的这张卡里） -->
-          <n-button
-            text
-            size="tiny"
-            title="添加游戏：扫描 Steam 库 / 本地文件夹，或手动搜索"
-            @click="openAddGame"
-          >
-            <template #icon>
-              <span class="i-lucide-plus icon-xs" aria-hidden="true" />
-            </template>
-            添加游戏
-          </n-button>
-          <n-button
-            v-if="!batchMode"
-            text
-            size="tiny"
-            :disabled="!library.count"
-            title="进入批量操作：选几张卡一起删除"
-            @click="enterBatch"
-          >
-            <template #icon>
-              <span class="i-lucide-list-checks icon-xs" aria-hidden="true" />
-            </template>
-            批量操作
-          </n-button>
-          <n-button v-else text size="tiny" title="退出批量操作" @click="exitBatch">
-            <template #icon>
-              <span class="i-lucide-x icon-xs" aria-hidden="true" />
-            </template>
-            退出批量
-          </n-button>
-        </template>
+    <!-- ── 顶部工具条（2026-12-14 重构）────────────────────────────────────────
+         用户要求「将原本的游戏库所在卡片删去 原位置左侧支持库内搜索功能
+         原游戏库所在卡片位置右侧 添加筛选游戏功能」。
 
-      </MetaSection>
+         所以原来那张「游戏库」标题卡片**整张删掉**了，换成一条**无卡片的裸工具条**：
+           左侧：搜索框（flex-1，回车才搜，右侧带清除按钮）+ 已入库/已筛出数量小字
+           右侧：刷新 / 添加游戏 / 批量操作三个图标按钮 + 筛选按钮（带条件数徽标）
+
+         为什么不做成带外框的第二张卡片：卡片本来就是为了装「游戏库」这个标题，
+         标题没了之后卡片只剩一条空壳；而且 hero 与网格之间会多出一条边框，
+         视觉重量与原来的卡片一样重，等于什么都没省（用户选的就是「完全不用卡片」）。
+
+         进入批量模式后，数量小字换成「已选 N 款」，三个图标按钮里的「批量操作」
+         换成「退出批量」—— 与原来的替换逻辑一致，不额外占行。
+
+         ⚠️ 图标按钮为什么保留 text 形态而不是做成 n-button circle：
+             圆按钮在 30px 行高里会显得比搜索框高，整行对不齐。text 形态的
+             三条按钮天然与 34px 的搜索框居中对齐，也延续了原来这一行的观感。 -->
+    <div class="lib-toolbar">
+      <!-- 搜索框：flex-1 吃掉剩余宽度。
+           n-input 的 type=text + clearable 自带右侧 ✕（用户要求「输入框右侧带清除按钮」），
+           但 clearable 只在**有值**时出现，正好符合"平时不占位置"。
+           ⚠️ 回车才搜：这里刻意不 watch 输入值去过滤，只有 @keyup.enter / @clear 才提交。 -->
+      <n-input
+        v-model:value="searchText"
+        class="lib-search"
+        type="text"
+        size="small"
+        clearable
+        placeholder="搜索游戏名 / 制作方 / 标签，回车搜索"
+        aria-label="库内搜索"
+        @keyup.enter="submitLibrarySearch"
+        @clear="submitLibrarySearch"
+      >
+        <template #prefix>
+          <span class="i-lucide-search icon-sm text-tertiary" aria-hidden="true" />
+        </template>
+      </n-input>
+
+      <!-- 数量：批量模式下显示选择进度，平时显示「可见 / 总数」。
+           ⚠️ 为什么平时也要显示"筛出 N / 共 M"而不只是总数：用户开着筛选时
+           最容易以为"库里的东西丢了"，把分母明确写出来就没有这个疑问。 -->
+      <span v-if="batchMode" class="lib-count">
+        点击封面选择 · 已选
+        <span class="text-primary font-medium tabular-nums">{{ selectedCount }}</span>
+        款
+      </span>
+      <span v-else class="lib-count">
+        <template v-if="filterActive">
+          <span class="text-primary font-medium tabular-nums">{{ visibleWorks.length }}</span>
+          <span class="text-tertiary"> / {{ library.count }} 款</span>
+        </template>
+        <template v-else>
+          已入库 <span class="text-primary font-medium tabular-nums">{{ library.count }}</span> 款
+        </template>
+      </span>
+
+      <!-- 右侧按钮组：三个图标按钮 + 筛选。gap 收紧到 2px，
+           因为这些按钮都是 text 形态、本身带内边距，再大就散开了。 -->
+      <div class="lib-toolbar-actions">
+        <n-button
+          text
+          size="tiny"
+          :disabled="library.loading"
+          title="刷新游戏库"
+          aria-label="刷新游戏库"
+          @click="library.refresh"
+        >
+          <template #icon>
+            <span class="i-lucide-refresh-cw icon-xs" aria-hidden="true" />
+          </template>
+          <span class="lib-btn-text">{{ library.loading ? '刷新中…' : '刷新' }}</span>
+        </n-button>
+
+        <n-button
+          text
+          size="tiny"
+          title="添加游戏：扫描 Steam 库 / 本地文件夹，或手动搜索"
+          aria-label="添加游戏"
+          @click="openAddGame"
+        >
+          <template #icon>
+            <span class="i-lucide-plus icon-xs" aria-hidden="true" />
+          </template>
+          <span class="lib-btn-text">添加游戏</span>
+        </n-button>
+
+        <n-button
+          v-if="!batchMode"
+          text
+          size="tiny"
+          :disabled="!visibleWorks.length"
+          title="进入批量操作：选几张卡一起删除"
+          aria-label="批量操作"
+          @click="enterBatch"
+        >
+          <template #icon>
+            <span class="i-lucide-list-checks icon-xs" aria-hidden="true" />
+          </template>
+          <span class="lib-btn-text">批量操作</span>
+        </n-button>
+        <n-button v-else text size="tiny" title="退出批量操作" aria-label="退出批量操作" @click="exitBatch">
+          <template #icon>
+            <span class="i-lucide-x icon-xs" aria-hidden="true" />
+          </template>
+          <span class="lib-btn-text">退出批量</span>
+        </n-button>
+
+        <!-- 筛选按钮：徽标显示「已启用条件数」（用户要求）。
+             有筛选时按钮变主题色描边 —— 抽屉关着也能一眼看出"现在不是全量视图"。
+             n-badge 的 value 为 0 时 naive 自动不渲染圆点（show-zero 默认 false），
+             所以这里直接传数字，不必再写 v-if。 -->
+        <n-badge
+          :value="filterActiveCount"
+          :max="99"
+          :offset="[2, -2]"
+          class="lib-filter-badge"
+        >
+          <n-button
+            text
+            size="tiny"
+            class="lib-filter-btn"
+            :class="{ 'lib-filter-btn--on': filterActiveCount > 0 }"
+            :title="filterActiveCount > 0 ? `筛选游戏（已启用 ${filterActiveCount} 项条件）` : '筛选游戏'"
+            aria-label="筛选游戏"
+            @click="filterOpenDrawer"
+          >
+            <template #icon>
+              <span class="i-lucide-sliders-horizontal icon-xs" aria-hidden="true" />
+            </template>
+            <span class="lib-btn-text">筛选</span>
+          </n-button>
+        </n-badge>
+      </div>
+    </div>
 
       <!-- 读取/删除失败统一走 toast（libraryStore 里弹） -->
 
@@ -112,7 +191,7 @@
                  选中时**边框与遮罩都用品牌色**。
                  平时：hover 轻微上浮 + 封面放大 + 底部名称浮层（仿 Steam 库卡片），
                  点击从指针位置扩散一圈水纹（lib-ripple）。 -->
-            <div v-for="item in library.works" :key="itemKey(item)" class="group relative">
+            <div v-for="item in visibleWorks" :key="itemKey(item)" class="group relative">
               <button
                 type="button"
                 class="lib-card relative block w-full overflow-hidden rounded-none bg-secondary cursor-pointer p-0"
@@ -160,15 +239,36 @@
             </div>
           </div>
 
-          <!-- 空库提示：添加入口在顶栏「游戏库」卡片里，这里只补一句"下一步做什么" -->
+          <!-- 空态（2026-12-14 拆成两种）：
+               · 库里真的没有作品 → 「游戏库还是空的」+ 引导去添加；
+               · 库里有作品但被搜索/筛选筛没了 → 「没有符合条件的游戏」+ 一键清除条件。
+                 这两种必须分开：混在一起的话，用户筛出 0 条会以为**库被清空了**。 -->
           <n-empty
-            v-if="!library.loading && !library.works.length"
+            v-if="library.works.length && !visibleWorks.length && !library.loading"
+            class="py-8"
+            :description="filterActive ? '没有符合条件的游戏' : '游戏库还是空的'"
+          >
+            <template #extra>
+              <p v-if="filterActive" class="m-0 mb-3 text-xs text-tertiary max-w-[46ch] text-center">
+                当前搜索词或筛选条件把 {{ library.works.length }} 款作品都筛掉了。
+              </p>
+              <n-button v-if="filterActive || searchText" size="small" @click="clearAllConditions">
+                <template #icon>
+                  <span class="i-lucide-rotate-ccw icon-xs" aria-hidden="true" />
+                </template>
+                清除搜索与筛选
+              </n-button>
+            </template>
+          </n-empty>
+
+          <n-empty
+            v-else-if="!library.loading && !library.works.length"
             class="py-8"
             description="游戏库还是空的"
           >
             <template #extra>
               <p class="m-0 text-xs text-tertiary max-w-[46ch] text-center">
-                点顶部「游戏库」卡片里的「添加游戏」：扫描 Steam 库 / 本地文件夹，也可以手动输入 RJ 编号或作品名；点开详情、再点「入库」才会收进这里。
+                点顶部工具栏的「添加游戏」：扫描 Steam 库 / 本地文件夹，也可以手动输入 RJ 编号或作品名；点开详情、再点「入库」才会收进这里。
               </p>
             </template>
           </n-empty>
@@ -182,13 +282,25 @@
              条内只放得下图标：标题图标 + 已选数量 + 全选 / 删除 / 退出三个图标按钮，
              文字说明走 title / aria-label；选中与否由卡片自己的品牌色边框 + 遮罩表达。 -->
         <Transition name="lib-drawer">
-          <aside
-            v-if="batchMode"
-            class="lib-batch-panel"
-            :style="batchPanelStyle"
-            aria-label="批量操作"
-            title="批量操作：点击封面选择作品"
-          >
+          <!-- ⚠️ 必须 Teleport 到 body（2026-12-14 修「大窗口下胶囊只显示部分」）。
+               根因：这一页的滚动容器 `.lib-page.scroll-fade` 同时有
+               `overflow-y: auto`（→ overflow-x 被算成 auto/hidden）和 `mask-image`
+               （scroll-fade 的边缘渐隐），两者都会把**内部 position:fixed 的后代裁到自己的
+               边界内**。而胶囊的 right 是相对**视口**算的，大窗口下内容区只有 1280 宽、
+               居中后外侧留白在滚动容器之外 —— 胶囊右半边就伸出了滚动容器，被整条切掉。
+               实测 1920 窗口：胶囊 CSS 范围 1602~1657.6，滚动容器右边缘 1636，
+               像素扫描只能画到 ~1634，右边 21.6px 直接消失（竖向滚动条位置正好也压在那里）。
+               getBoundingClientRect 看不出这个问题 —— 它返回的是布局盒，不是被裁剪后的可见区域。
+               Teleport 出去后胶囊不再有裁剪祖先，fixed 才真正按视口定位。 -->
+          <Teleport to="body">
+            <aside
+              v-if="batchMode"
+              ref="batchPanelEl"
+              class="lib-batch-panel"
+              :style="batchPanelStyle"
+              aria-label="批量操作"
+              title="批量操作：点击封面选择作品"
+            >
             <span class="i-lucide-list-checks icon-sm text-brand flex-center" aria-hidden="true" />
 
             <p class="lib-batch-count" :title="`已选 ${selectedCount} / ${library.count}`">
@@ -249,7 +361,8 @@
                 退出批量
               </n-tooltip>
             </div>
-          </aside>
+            </aside>
+          </Teleport>
         </Transition>
       </div>
       </div>
@@ -394,6 +507,24 @@
       @changed="handleContextChanged"
     />
 
+    <!-- ── 筛选抽屉（2026-12-14 新增，右侧 n-drawer）────────────────────────
+         草稿条件（draft）直接传进去改，点「应用」才拷到已应用（applied）上 ——
+         侧栏里删掉的那张「游戏库」卡片位置右侧就是工具条上的「筛选」按钮。
+
+         ⚠️ 抽屉自己会把 show 变化 emit 回来：关闭时要清掉草稿里的改动
+             （用户没点应用就关掉，等价于放弃，下次打开应该看到的是生效中的条件）。
+             这件事交给 closeDrawer 做（它会重新从 applied 拷一份）。 -->
+    <LibraryFilterDrawer
+      v-model:show="filterDrawerOpen"
+      :draft="filterDraft"
+      :applied="filterApplied"
+      :works="library.works"
+      :tag-options="tagOptions"
+      @close="filterCloseDrawer"
+      @apply="handleApplyFilter"
+      @reset="handleResetFilter"
+    />
+
   </div>
 </template>
 
@@ -401,8 +532,10 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
+  NBadge,
   NButton,
   NEmpty,
+  NInput,
   NModal,
   NPopconfirm,
   NProgress,
@@ -415,11 +548,13 @@ import { useMetaStore } from '../stores/metaStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import type { LibrarySource, LibraryWork } from '../services/libraryService'
 import { toastError, toastSuccess } from '../utils/toast'
+// 算法本身是独立函数（抽屉的实时预览也用同一份实现），这里直接引进来算网格
+import { applyLibraryFilter, buildTagOptions, useLibraryFilter } from '../composables/useLibraryFilter'
 import MetaCandidateList from '../components/meta/MetaCandidateList.vue'
 import MetaPager from '../components/meta/MetaPager.vue'
 import MetaSearchBar from '../components/meta/MetaSearchBar.vue'
-import MetaSection from '../components/meta/MetaSection.vue'
 import LibraryContextMenu from '../components/library/LibraryContextMenu.vue'
+import LibraryFilterDrawer from '../components/library/LibraryFilterDrawer.vue'
 import LibraryHeroCarousel from '../components/library/LibraryHeroCarousel.vue'
 import ScanPanel from '../components/library/ScanPanel.vue'
 
@@ -429,6 +564,100 @@ type AddMode = 'scan' | 'manual'
 const library = useLibraryStore()
 const meta = useMetaStore()
 const router = useRouter()
+
+// ===== 库内搜索 / 筛选 / 排序（2026-12-14 新增）=====
+//
+// 状态与算法在 composables/useLibraryFilter.ts（含 localStorage 持久化）。
+//
+// ⚠️ 必须**解构到顶层**而不是 `const filter = useLibraryFilter()` 后用 filter.xxx：
+//    setup 的返回对象会被 proxyRefs 包一层，只有**顶层绑定**的 ref 才会在模板里
+//    自动解包、并且 v-model 能正常写回；嵌套在普通对象里的 ref 在模板里读到的是
+//    Ref 对象本身（渲染出来是 "[object Object]"），v-model 也写不进去。
+const {
+  applied: filterApplied,
+  draft: filterDraft,
+  drawerOpen: filterDrawerOpen,
+  activeCount: filterActiveCount,
+  openDrawer: filterOpenDrawer,
+  closeDrawer: filterCloseDrawer,
+  applyDraft: filterApplyDraft,
+  resetAll: filterResetAll,
+  setQuery: filterSetQuery,
+} = useLibraryFilter()
+
+/**
+ * 搜索框的**实时输入值**（与已生效的搜索词是两回事：用户要求回车才搜）。
+ * 提交时才通过 filterSetQuery 落到已应用条件里，所以打字期间网格不会跳。
+ */
+const searchText = ref(filterApplied.query)
+
+/**
+ * 网格真正渲染的列表：搜索 + 各维筛选 + 排序之后的结果。
+ * 批量模式的「全选」「已选 N」也跟着它走 —— 用户看到几张就该能全选几张，
+ * 不然"全选"会把筛掉的作品也一起删掉，那是灾难。
+ */
+const visibleWorks = computed(() => applyLibraryFilter(library.works, filterApplied))
+
+/** 是否有任何筛选/搜索条件在生效（空态文案与文案分支都靠它） */
+const filterActive = computed(() => filterActiveCount.value > 0)
+
+/** 库里所有标签（带作品数），给抽屉的 chip 输入做下拉建议 */
+const tagOptions = computed(() => buildTagOptions(library.works))
+
+/**
+ * 工具条搜索框提交（回车或点清除按钮）。
+ *
+ * ⚠️ 函数名带 Library 前缀：这个页面里已经有一个 `submitSearch`（「添加游戏」弹窗的
+ * 联网搜索），两者同名会让 vue-tsc 报 TS2393 Duplicate function implementation。
+ *
+ * ⚠️ 这里必须同时更新 searchText：清除按钮点下去时 naive 会自己把 v-model 清空，
+ * 但按 Esc / 键盘清空的情况不一定触发 @clear，所以统一在提交时对齐一次。
+ * 反过来，从抽屉里「清除全部」也会把 applied.query 清掉，那时要由 watch 反向同步输入框
+ * （见下面那段）。
+ */
+function submitLibrarySearch() {
+  filterSetQuery(searchText.value)
+  // 提交后立刻同步一次：setQuery 会 trim，输入框里的前后空格顺手削掉
+  searchText.value = filterApplied.query
+}
+
+/**
+ * 抽屉里改了条件（含「清除全部」把搜索词清掉）之后，把搜索框的值跟回来。
+ *
+ * 不做这一步的话：用户在抽屉点「清除全部」，条件确实全清了，但工具条搜索框里
+ * 还留着刚才的词 —— 界面自相矛盾（"有搜索词但结果没按它筛"），
+ * 而且用户再按一次回车会把词又筛回去。
+ */
+watch(
+  () => filterApplied.query,
+  (value) => {
+    if (searchText.value !== value) searchText.value = value
+  },
+)
+
+/** 抽屉「应用」：把草稿整份拷进已应用（内部已含关抽屉），搜索框顺手同步 */
+function handleApplyFilter() {
+  filterApplyDraft()
+  searchText.value = filterApplied.query
+}
+
+/** 抽屉「清除全部」：立刻生效（用户点这个按钮就是要恢复全量），草稿也一起清 */
+function handleResetFilter() {
+  filterResetAll()
+  searchText.value = ''
+}
+
+/**
+ * 空态里的「清除搜索与筛选」：搜索框与所有条件一起清空，并退出批量模式。
+ *
+ * 批量模式要一起退出：那时网格是空的，留在批量模式下用户只能点"退出批量"，
+ * 而这个按钮的语义就是"回到能看见东西的状态"。
+ */
+function clearAllConditions() {
+  if (batchMode.value) exitBatch()
+  filterResetAll()
+  searchText.value = ''
+}
 
 /**
  * 翻页加载提示：2026-11-25 用户收紧 toast 口径后不再弹浮层，
@@ -587,6 +816,12 @@ const BATCH_PANEL_MIN_EDGE = 12
 /** 长条右边缘离视口右边的距离（px） */
 const batchPanelRight = ref(BATCH_PANEL_MIN_EDGE)
 
+/** 长条上边缘离视口顶部的距离（px）；0 = 还没测到，此时保持 CSS 里的居中兜底 */
+const batchPanelTop = ref(0)
+
+/** 长条元素本身：测 offsetHeight 用（要按真实高度算纵向居中） */
+const batchPanelEl = ref<HTMLElement | null>(null)
+
 /**
  * 测量并写入长条的 right。
  *
@@ -611,10 +846,40 @@ function measureBatchPanel() {
   batchPanelRight.value = outerSpace >= needed
     ? outerSpace - BATCH_PANEL_GAP - BATCH_PANEL_WIDTH
     : BATCH_PANEL_MIN_EDGE
+  measureBatchPanelTop()
 }
 
-/** 长条的内联样式（只有一个 right，其余全在 CSS 里） */
-const batchPanelStyle = computed(() => ({ right: `${batchPanelRight.value}px` }))
+/**
+ * 长条纵向位置（2026-12-14 新增）。
+ *
+ * 原来写死 top:50% + translateY(-50%)，是**相对整个视口**居中。
+ * 但内容区上方还有标题栏（30px）与 hero（260px），页面顶部那一行「退出批量」
+ * 按钮就在 y≈341 的地方 —— 视口 700 高时长条正好落在 250~449，
+ * 于是一进批量模式，胶囊就把「退出批量」按钮压掉了（实测 600~1150px 全部命中）。
+ *
+ * 现在改成在**网格区域**里居中：上界取网格顶部（= 标题卡片下沿），
+ * 下界取视口底部。这样长条永远不会盖住标题卡片里的任何按钮，
+ * 也不会因为窗口很矮而跑到网格上方去。网格还没测量到之前（第一帧）先不动。
+ */
+function measureBatchPanelTop() {
+  const row = gridRowEl.value
+  if (!row) return
+  const rect = row.getBoundingClientRect()
+  const top = Math.max(rect.top, 0)
+  const bottom = window.innerHeight
+  // 可用高度不够整条时，贴着上界放（优先保证不压标题栏按钮）
+  const space = bottom - top
+  const panelH = batchPanelEl.value?.offsetHeight ?? 0
+  batchPanelTop.value = panelH > 0 && space > panelH
+    ? Math.round(top + (space - panelH) / 2)
+    : Math.round(top + 8)
+}
+
+/** 长条的内联样式：right 与 top 都由上面的测量算出来 */
+const batchPanelStyle = computed(() => ({
+  right: `${batchPanelRight.value}px`,
+  top: `${batchPanelTop.value}px`,
+}))
 
 /**
  * 盯住网格那一行的尺寸变化（侧栏折叠/展开只改内容区宽度、不改窗口尺寸，
@@ -622,14 +887,27 @@ const batchPanelStyle = computed(() => ({ right: `${batchPanelRight.value}px` })
  */
 let batchPanelObserver: ResizeObserver | null = null
 
-/** 当前选中的库记录（删除时交给 store；按当前列表过滤，刷新后不会带上已不存在的 key） */
+/**
+ * 当前选中的库记录（删除时交给 store）。
+ *
+ * **按 visibleWorks 过滤**（2026-12-14 改，原来是 library.works）：
+ * 批量模式与筛选是叠加的 —— 用户开了筛选、进了批量模式，屏幕上只看到 5 张，
+ * 这时"全选"如果选的是库里全部 40 张，一删就是 40 张。任何涉及"用户看得到什么"的
+ * 操作都必须以 visibleWorks 为准。同时它天然保证刷新后不会带上已不存在的 key。
+ */
 const selectedWorks = computed(() =>
-  library.works.filter((item) => selectedKeys.value.includes(itemKey(item))),
+  visibleWorks.value.filter((item) => selectedKeys.value.includes(itemKey(item))),
 )
 const selectedCount = computed(() => selectedWorks.value.length)
-/** 当前列表是否已经全选（空库不算全选） */
+
+/**
+ * 当前可见的列表是否已经全选（空列表不算全选）。
+ *
+ * 口径是"可见项"而不是"全库"：与 selectedWorks 一致，
+ * 否则筛出 5 张、库里 40 张时，全选按钮永远显示"未全选"（选了 5 也还是 5/40）。
+ */
 const allSelected = computed(
-  () => library.works.length > 0 && selectedWorks.value.length === library.works.length,
+  () => visibleWorks.value.length > 0 && selectedWorks.value.length === visibleWorks.value.length,
 )
 
 function isSelected(item: Pick<LibraryWork, 'source' | 'workId'>): boolean {
@@ -640,8 +918,13 @@ function isSelected(item: Pick<LibraryWork, 'source' | 'workId'>): boolean {
 function enterBatch() {
   batchMode.value = true
   selectedKeys.value = []
-  // 进批量模式的同一帧就要知道该不该给网格让出右侧留白，否则第一帧会长条压住卡片
-  void nextTick(measureBatchPanel)
+  // 进批量模式的同一帧就要知道该不该给网格让出右侧留白，否则第一帧会长条压住卡片。
+  // ⚠️ 纵向位置要等长条**渲染出来**才能量到 offsetHeight，所以第二帧再补一次：
+  //    第一帧拿到 right（网格位置已知），第二帧按真实高度算 top。
+  void nextTick(() => {
+    measureBatchPanel()
+    void nextTick(measureBatchPanelTop)
+  })
 }
 
 /** 退出批量模式：卡片恢复成"点开详情" */
@@ -658,8 +941,16 @@ function toggleSelect(item: LibraryWork) {
     : [...selectedKeys.value, key]
 }
 
+/**
+ * 全选 / 取消全选：只作用在**当前可见**的作品上（与 selectedWorks 同口径）。
+ *
+ * 不做"条件变了就自动清空选中"那套：用户的典型流程是"筛一批 → 全选 → 删除"，
+ * 中途改条件再改回来很常见，清空会让他白选一遍。代价是条件变化后可能残留
+ * 一些已不可见的选中项 —— 但那不影响安全，因为 selectedWorks 会**过滤掉**它们，
+ * 删除时永远只删看得见的那些。避免的正是"悄悄多删"。
+ */
 function toggleSelectAll() {
-  selectedKeys.value = allSelected.value ? [] : library.works.map((item) => itemKey(item))
+  selectedKeys.value = allSelected.value ? [] : visibleWorks.value.map((item) => itemKey(item))
 }
 
 /**
@@ -761,8 +1052,11 @@ async function handleBatchDelete() {
     // 部分失败时 libraryStore 已弹「有游戏没能删除」的 toast，这里不再重复
   }
 
-  // 全删光了就没有"选卡"的意义了，自动退回普通浏览
-  if (removed > 0 && !library.works.length) exitBatch()
+  // 全删光了就没有"选卡"的意义了，自动退回普通浏览。
+  // 判据是 **visibleWorks**（不是 library.works）：开着筛选时删完可见的那几张，
+  // 库里可能还剩被筛掉的，但当前视图已经一张都没有了 —— 继续留在批量模式下
+  // 用户会盯着空网格无从下手。
+  if (removed > 0 && !visibleWorks.value.length) exitBatch()
 }
 
 /**
@@ -860,6 +1154,41 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/* ===== 页面内容宽度（2026-12-14 改）=====
+   原来是模板里的 `max-w-5xl`（= 1024px）钉死。问题不是"居中不好看"，而是
+   **大窗口下白放着空间不用**：1600px 窗口里内容区 1024，左右各空 324/252；
+   1920px 里空 484/412。封面网格因此永远是 5 列 × 181px，窗口再宽也不变 ——
+   用户本次要求「让内容随着窗口大小变化而变化」。
+
+   改成 1280px（80rem）上限：
+   · 1600 / 1920 → 都是 7 列 × 163px（比原来 5 列 × 181px 每行多放两张）；
+   · 1200 → 6 列；1000 → 5 列；900 → 4 列；600 → 2 列。
+   没做成"完全铺满"：1920 会变成 11 列 × 152px，一行 11 张竖版封面太碎，
+   而且与 /stats（6xl）、/todo（3xl）的居中口径差得更远。
+
+   ⚠️ max-width 必须写在页面自己的类上、而不是模板里：外层 router-view 会把
+   `flex-1 min-w-0 ... bg-primary p-6` 这些类**合并到页面根元素**上，
+   模板里再写 `max-w-*` 是拼在同一批工具类里，改断点时会跟外层那串混在一起难分辨。 */
+.lib-page {
+  max-width: 1280px;
+}
+
+/* ===== 内容区的容器查询宿主（2026-12-14）=====
+   用户本次要求「让内容随着窗口大小变化而变化」，所以 hero 这类固定像素的东西
+   也要跟着内容区宽度走。断点用**容器查询**而不是 @media —— 项目既有规则
+   （见 SilverRoom 项目记忆）：本机 dpr=1.25，@media 量的是视口，
+   窗口"看起来还很宽"时就已经塌了；而且侧栏折叠 72 ↔ 展开 250 会改内容区宽度 178px，
+   @media 完全看不见。容器查询量的就是这一列的真实宽度，三种变化同一条判据。
+
+   ⚠️ container-type 会造出 containing block —— 实测**不影响**里面那颗
+   `position: fixed` 的批量胶囊（它仍然贴视口右边，坐标完全不变），
+   因为 fixed 的包含块只被 transform / filter / will-change / contain:paint 打断，
+   而 inline-size 的尺寸遏制不属于这几类。 */
+.lib-body {
+  container-type: inline-size;
+  container-name: lib-body;
+}
+
 /* ===== 加载骨架屏（2026-11-27 用户要求：数据加载中用 naive 的 Skeleton）=====
    与真实封面同比例（2:3）、同约宽，加载完成后卡片在原地替换它，不跳布局。 */
 .lib-skeleton {
@@ -872,14 +1201,25 @@ onUnmounted(() => {
   border-radius: 0;
 }
 
-/* ===== 封面卡片（仿 Steam 库卡片，2026-11-25）=====
-   · hover：上浮 2px + 阴影 + 封面轻微放大 + 底部名称浮层淡入；
+/* ===== 封面卡片（仿 Steam 库卡片，2026-11-25；hover 效果 2026-12-14 换成参考 CSS）=====
+   · hover：上浮 3px + 放大 1.05 + 透视后仰 rotateX(15deg) + 阴影加深
+           + 封面轻微放大 + 一道高光斜扫 + 底部名称浮层淡入；
    · 点击：从指针落点扩散一圈水纹（.lib-ripple）；
    · 批量模式：未选中压暗去饱和、左上角常驻方形勾选框（见 .lib-batch-mode）。
    位移只用 transform，不参与网格布局 —— 相邻卡片不会被挤走。
+
+   transform-origin: center top（参考 CSS 原值）：倾斜时**上沿钉住、下沿向外倒**，
+   卡片只朝观察者展开、不会整体往上窜；如果沿用默认的 center，rotateX 会让卡片
+   下半截往外甩、上半截往后退，密集网格里看着像整块在滑动。
+   transform-style: preserve-3d 一并带上（与参考一致）；注意 overflow: hidden 存在时
+   浏览器会把 preserve-3d 降级成 flat，这里不影响观感，留着是为了将来去掉 overflow 时不返工。
    半透明色一律 color-mix（UnoCSS 规则是精确匹配，不能写 bg-secondary/50）。 */
 .lib-card {
   border: 1px solid var(--color-border);
+  box-shadow: var(--color-shadow);
+  transform-origin: center top;
+  transform-style: preserve-3d;
+  transform: translateZ(0);
   transition:
     border-color var(--motion-fast) var(--ease-enter),
     box-shadow var(--motion-base) var(--ease-enter),
@@ -890,18 +1230,52 @@ onUnmounted(() => {
 
 .lib-card:hover {
   z-index: 2;
-  transform: translateY(-2px);
-  border-color: var(--color-border-dark);
+  transform: translateY(-3px) scale(1.05) rotateX(15deg);
   box-shadow: var(--color-shadow-heavy);
 }
 
+/* 高光斜扫（参考 CSS 的 .card:after）：一条 200% 宽的白色斜带，平时停在卡片右上角外、
+   只留 10% 的一层薄反光；hover 时变大角度（45°→25°）并往上掠过，亮度提到 15%。
+   位置只用 top/transform，width 溢出部分由 .lib-card 的 overflow: hidden 裁掉。
+   z-index 2：压在封面之上、名称浮层（3）与勾选框（4）之下，不会盖住任何交互元素。 */
+.lib-card::after {
+  content: '';
+  position: absolute;
+  top: -90%;
+  left: -20px;
+  z-index: 2;
+  width: 200%;
+  height: 100%;
+  background: linear-gradient(
+    to top,
+    transparent,
+    color-mix(in srgb, var(--color-text-on-image) 100%, transparent) 15%,
+    color-mix(in srgb, var(--color-text-on-image) 50%, transparent)
+  );
+  opacity: 0.1;
+  transform: rotate(45deg);
+  pointer-events: none;
+  transition:
+    transform var(--motion-base) var(--ease-enter),
+    top var(--motion-base) var(--ease-enter),
+    opacity var(--motion-base) var(--ease-enter);
+}
+
+.lib-card:hover::after {
+  top: -40%;
+  opacity: 0.15;
+  transform: rotate(25deg);
+}
+
+/* 封面图**不再单独放大**：参考 CSS 的缩放是做在卡片上的（scale 1.05），
+   图跟着卡片一起放大；再叠一层内部缩放会变成 1.05 × 1.045 ≈ 1.1 的两段放大，
+   边缘会明显发虚、也和参考不一致。要恢复内部微放大，把下面这条 scale 放回去即可。 */
 .lib-card-img {
   transition: transform var(--motion-slow) var(--ease-enter);
-  will-change: transform;
 }
 
 .lib-card:hover .lib-card-img {
-  transform: scale(1.045);
+  transform: none;
 }
 
 /* 名称浮层：平时在封面下沿外、透明，hover / 键盘聚焦时淡入。
@@ -979,9 +1353,13 @@ onUnmounted(() => {
   filter: none;
 }
 
-/* 选卡时不上浮、不显示名称浮层：避免点错，也避免名称盖住勾选框 */
+/* 选卡时不上浮、不倾斜、不扫高光：避免点错，也避免高光盖住勾选框 */
 .lib-batch-mode .lib-card:hover {
   transform: none;
+}
+
+.lib-batch-mode .lib-card::after {
+  display: none;
 }
 
 .lib-batch-mode .lib-card-caption {
@@ -1017,10 +1395,12 @@ onUnmounted(() => {
   border: 2px solid var(--color-primary);
 }
 
-/* 选中遮罩：铺满封面，品牌色半透明；勾选图标用反色文字（浅色品牌配米白、深色品牌配深绿） */
+/* 选中遮罩：铺满封面，品牌色半透明；勾选图标用反色文字（浅色品牌配米白、深色品牌配深绿）。
+   z-index 3：必须高于高光斜扫（::after z-index 2），否则选中时那道白边会浮在品牌色遮罩之上。 */
 .lib-select-mask {
   position: absolute;
   inset: 0;
+  z-index: 3;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1040,12 +1420,13 @@ onUnmounted(() => {
    作为独立卡片弹出」「不遮盖现有ui」「不挤压现有ui」「太宽了 遮挡住了ui」；
    2026-12-13 又要求「批量操作的弹出框在窗口不同大小可能被遮挡 修改 同时css样式改为胶囊形状」。
 
-   定位（half 的算法在 script 里，见 measureBatchPanel）：
+   定位（两个方向的算法都在 script 里，见 measureBatchPanel / measureBatchPanelTop）：
      · 横向 right 由 JS 算 —— 外侧留白够就整条贴到内容区右边缘之外（只用那条本来空着的
        留白，谁也碰不到）；不够就收到离窗口右边 12px（宁可轻微压住最后一列卡片的右角，
        也不能被窗口裁掉）。这就是「窗口不同大小被遮挡」的修法：不再写死 right:15px。
-     · 纵向 top:50% + translateY(-50%) 居中：原来没有 top，走的是"静态位置"，
-       窗口一矮它就贴着内容往下跑、容易被下边缘切掉。
+     · 纵向 top 由 JS 算 —— 在**网格区域**（标题卡片下沿 → 视口底部）里居中，
+       而不是相对整个视口居中（2026-12-14 改）。旧写法 top:50% + translateY(-50%)
+       会让长条落到 y≈250~450，正好压住标题卡片里那颗「退出批量」按钮（实测 600~1150px 全命中）。
      · fixed 而不是 absolute：页面滚动时它要一直停在视野里（长条是操作栏，
        不该跟着卡片滚出屏幕）。宽 56px，**不参与网格布局**，网格宽度一个像素都不变。
 
@@ -1054,8 +1435,12 @@ onUnmounted(() => {
    z-index 1050：低于标题栏（1100）、高于侧栏（1000）与页面内容。 */
 .lib-batch-panel {
   position: fixed;
+  /* 纵向位置由 measureBatchPanelTop() 按「网格区域」算出来写进内联 top。
+     ⚠️ 这里**不能再写 translateY(-50%)**：内联 top 已经给的是上边缘坐标，
+     再叠一条 -50% 的位移会把长条整体上移半个身高、跑到网格上方去。
+     （2026-12-13 的写法是 top:50% + translateY(-50%)，两者是配套的；
+       现在只保留了测量式定位，那条 transform 必须一起删掉。） */
   top: 50%;
-  transform: translateY(-50%);
   z-index: 1050;
   display: flex;
   flex-direction: column;
@@ -1066,7 +1451,15 @@ onUnmounted(() => {
   padding: 16px 0;
   border: 1px solid var(--color-border);
   border-radius: 999px;
-  background: var(--color-bg-card);
+  /* 2026-12-14：改成**半透明毛玻璃**。
+     之前这里是 `background: var(--color-bg-card)`（完全不透明 #1f272f），
+     可下面 measureBatchPanel 的注释一直写着"半透明压在卡片上方" —— 注释与实现不符。
+     窄窗口（≤1150px）时胶囊必然会压住最后一列封面的右角 24-26px，实心色块压上去
+     等于把那块封面挖掉一角；半透明 + 背景模糊则能透出下面的图，看得出"这是一层浮在上面的工具"。
+     72% 是不压死内容、又保证胶囊内图标与数字对比度足够的值（实测图标仍清晰可辨）。 */
+  background: color-mix(in srgb, var(--color-bg-card) 72%, transparent);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
   box-shadow: var(--color-shadow-heavy);
 }
 
@@ -1102,9 +1495,8 @@ onUnmounted(() => {
 /* 长条里的图标按钮沿用 naive 自己的口径（size=small + quaternary，28px），
    这里不额外覆盖尺寸 —— 它们与侧栏、标题栏的图标按钮同一套。 */
 /* 出入场：从右侧滑入 + 淡入。
-   ⚠️ transform 必须带上 translateY(-50%)：长条靠它纵向居中，而 Transition 期间
-   这里写的 transform 会**整个覆盖**元素上的那条 —— 只写 translateX 的话，
-   动画那 0.2 秒里长条会突然跳到偏下的位置，看起来像"闪一下"。 */
+   ⚠️ 纵向位置由内联 top 决定（measureBatchPanelTop），元素自身不带 translateY，
+   所以这里只写 translateX 即可，不会再像旧版那样需要把 -50% 一起带上。 */
 .lib-drawer-enter-active,
 .lib-drawer-leave-active {
   transition:
@@ -1115,12 +1507,85 @@ onUnmounted(() => {
 .lib-drawer-enter-from,
 .lib-drawer-leave-to {
   opacity: 0;
-  transform: translateY(-50%) translateX(12px);
+  transform: translateX(12px);
 }
 
 /* ===== 添加游戏弹窗（n-modal preset=card）=====
    目标：结果多时只让候选列表滚动、分页固定在卡片底部；弹窗整体不超过 86vh 且垂直居中，
    不必滚动整个窗口才能看到分页。 */
+
+/* ===== 顶部工具条（2026-12-14 新增）=====
+   一条**没有卡片外框**的工具条：搜索框（flex-1）+ 数量小字 + 右侧图标按钮组。
+   为什么不套卡片：原「游戏库」卡片是为装标题而生的，标题删掉后卡片只剩空壳，
+   还平白多一条边框（用户明确选了「完全不用卡片」）。 */
+.lib-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  /* 与网格、hero 之间统一 16px（外层 .lib-body 已有 gap-4，这里只管行内对齐）。
+     上下各留 2px：让卡片式的 hero 与网格之间有一点呼吸，又不至于把工具条显得浮起来。 */
+  padding: 2px 0;
+}
+
+/* 搜索框吃掉剩余宽度。min-width 给个下限，窄窗下按钮组不会被挤到换行 */
+.lib-search {
+  flex: 1 1 auto;
+  min-width: 160px;
+  max-width: 460px;
+}
+
+/* 数量小字：不换行、数字等宽（筛选状态变化时数字跳变不会把整行推来推去） */
+.lib-count {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 右侧按钮组 */
+.lib-toolbar-actions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* 按钮文字：窄窗（内容区被侧栏挤窄）时隐藏，只留图标 —— 图标本身已经带 title/aria-label，
+   功能不会因为看不见文字而丢失。整个工具条在窄窗下仍然是一行，不会折成两行。
+   ⚠️ 容器查询块必须放在 style 块**最末尾**：@container 的优先级与普通规则相同（0,1,0），
+      靠源码顺序决胜负（项目记忆里记过这个坑，2026-12-14 hero 标题就栽过一次）。 */
+@container lib-body (max-width: 620px) {
+  .lib-btn-text {
+    display: none;
+  }
+}
+
+/* 筛选按钮有生效条件时：品牌色文字 + 描边（用户要求「有筛选时按钮变成主题色描边」）。
+   n-button text 形态没有边框，所以用 ::after 造一圈胶囊描边 —— 比改成 outlined
+   按钮更轻，且不会改变这一行按钮的高度。 */
+.lib-filter-btn {
+  position: relative;
+}
+.lib-filter-btn--on {
+  color: var(--color-brand-text);
+}
+.lib-filter-btn--on::after {
+  content: '';
+  position: absolute;
+  inset: -3px -8px;
+  border: 1px solid var(--color-primary);
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+/* 徽标容器：让 naive 的圆点压在按钮右上角而不把这一行撑高 */
+.lib-filter-badge {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
 </style>
 
 <!-- n-modal 会 teleport 到 body：这条规则必须非 scoped，否则不一定命中卡片根元素 -->
