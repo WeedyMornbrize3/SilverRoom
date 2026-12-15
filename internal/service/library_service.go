@@ -83,6 +83,10 @@ func (s *LibraryService) Fetch(ctx context.Context, req FetchWorkRequest) (map[s
 	if source == database.SourceSteam {
 		return s.fetchSteamWork(ctx, workID, req.Refresh)
 	}
+	// VNDB 源：编号是 vndbid（v17 / 17），走 Kana API；同样缓存优先、只读不写。
+	if source == database.SourceVNDB {
+		return s.fetchVndbWork(ctx, workID, req.Refresh)
+	}
 
 	if workID == "" {
 		if id, ok := getmeta.NormalizeDLsiteID(keyword); ok {
@@ -201,6 +205,33 @@ func (s *LibraryService) fetchSteamWork(ctx context.Context, appID string, refre
 	return decorate(work, row, false), nil
 }
 
+// fetchVndbWork 取一个 VNDB 作品：**缓存优先**（库里已有完整 raw_json 就直接读）。
+func (s *LibraryService) fetchVndbWork(ctx context.Context, rawID string, refresh bool) (map[string]any, error) {
+	id := getmeta.NormalizeVndbID(rawID)
+	if id == "" {
+		return nil, errors.New("VNDB 编号无效（应为 v17 这类 vndbid，或纯数字）")
+	}
+	dbID := strings.ToUpper(id)
+
+	if !refresh {
+		if row, err := s.DB.FindLibraryWork(ctx, database.SourceVNDB, dbID); err == nil && row != nil {
+			if work, ok := workFromRawJSON(row); ok && workIsComplete(work) {
+				row = s.syncWebRating(ctx, database.SourceVNDB, dbID, work, row)
+				return decorate(work, row, true), nil
+			}
+		}
+	}
+
+	work, err := s.ensureMeta().FetchVndbWork(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	row, _ := s.DB.FindLibraryWork(ctx, database.SourceVNDB, dbID)
+	keepUserFields(work, row)
+	row = s.syncWebRating(ctx, database.SourceVNDB, dbID, work, row)
+	return decorate(work, row, false), nil
+}
+
 // keepUserFields 把「只属于用户、抓取拿不到」的字段从库里那行搬回到刚抓回来的 work 上。
 //
 // 为什么必须有这一步（2026-12-02 实测出来的问题）：Fetch(refresh=true) 是**联网重新解析**，
@@ -289,6 +320,10 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 	// Steam 源：元数据来自商店接口，封面来自本机 appcache\librarycache，走单独一条路径
 	if source == database.SourceSteam {
 		return s.storeSteamWork(ctx, workID, gamePath)
+	}
+	// VNDB 源：元数据来自 Kana API（含 releases / characters），封面从 t.vndb.org 下载
+	if source == database.SourceVNDB {
+		return s.storeVndbWork(ctx, workID, gamePath)
 	}
 
 	// ① 库里已有**完整**文本：不再抓；封面也在了就直接返回。
@@ -427,6 +462,61 @@ func (s *LibraryService) storeSteamWork(ctx context.Context, appID, gamePath str
 	}
 
 	if saved, ferr := s.DB.FindLibraryWork(ctx, database.SourceSteam, appID); ferr == nil && saved != nil {
+		return decorate(work, saved, false), nil
+	}
+	return decorate(work, nil, false), nil
+}
+
+// storeVndbWork 把一部 VNDB 视觉小说收进游戏库（source='vndb'，编号=vndbid）。
+func (s *LibraryService) storeVndbWork(ctx context.Context, rawID, gamePath string) (map[string]any, error) {
+	id := getmeta.NormalizeVndbID(rawID)
+	if id == "" {
+		return nil, errors.New("VNDB 编号无效（应为 v17 这类 vndbid，或纯数字）")
+	}
+	dbID := strings.ToUpper(id)
+
+	// ① 库里已有完整元数据：不再抓；顺手补位置/封面
+	if row, err := s.DB.FindLibraryWork(ctx, database.SourceVNDB, dbID); err == nil && row != nil {
+		if work, ok := workFromRawJSON(row); ok && workIsComplete(work) {
+			if perr := s.saveGamePath(ctx, database.SourceVNDB, dbID, gamePath); perr != nil {
+				return nil, perr
+			}
+			if strings.TrimSpace(row.CoverAbsPath) == "" {
+				if coverURL := strOf(work["coverUrl"]); coverURL != "" {
+					if _, cerr := s.ensureMeta().DownloadCoverForSource(ctx, database.SourceVNDB, dbID, coverURL); cerr != nil {
+						return nil, fmt.Errorf("封面下载失败: %w", cerr)
+					}
+				}
+			}
+			if saved, ferr := s.DB.FindLibraryWork(ctx, database.SourceVNDB, dbID); ferr == nil && saved != nil {
+				return decorate(work, saved, true), nil
+			}
+			return decorate(work, row, true), nil
+		}
+	}
+
+	// ② 抓详情（VN + releases + characters）
+	work, err := s.ensureMeta().FetchVndbWork(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !workIsComplete(work) {
+		return nil, fmt.Errorf("VNDB 作品 %s 的元数据不完整（缺少名称或详情字段），已取消入库", id)
+	}
+	row := rowFromWork(database.SourceVNDB, work)
+	row.WorkID = dbID
+	if err := s.DB.UpsertLibraryWork(ctx, &row); err != nil {
+		return nil, fmt.Errorf("写入游戏库失败: %w", err)
+	}
+	if err := s.saveGamePath(ctx, database.SourceVNDB, dbID, gamePath); err != nil {
+		return nil, err
+	}
+	if coverURL := strOf(work["coverUrl"]); coverURL != "" {
+		if _, cerr := s.ensureMeta().DownloadCoverForSource(ctx, database.SourceVNDB, dbID, coverURL); cerr != nil {
+			return nil, fmt.Errorf("元数据已入库，但封面下载失败: %w", cerr)
+		}
+	}
+	if saved, ferr := s.DB.FindLibraryWork(ctx, database.SourceVNDB, dbID); ferr == nil && saved != nil {
 		return decorate(work, saved, false), nil
 	}
 	return decorate(work, nil, false), nil
@@ -1145,25 +1235,26 @@ func workIsComplete(work map[string]any) bool {
 //   - Steam：appdetails 没有好评率，入库前由 storeSteamWork 多请求一次
 //     FetchSteamReviewSummary，把 percentPositive/20 先写进 work["webRating"]，
 //     这里优先用它。
+//
 // 用户自己那份（user_rating）**不经过这里**：它只由 SetUserRating 写，
 // 重新抓取/编辑元数据都不会带它，所以不会被冲掉。
 func rowFromWork(source string, work map[string]any) model.LibraryWork {
 	webRating, webRatingCount := webRatingOf(work)
 	return model.LibraryWork{
-		Source:      source,
-		WorkID:      strings.ToUpper(strOf(work["id"])),
-		Name:        strOf(work["name"]),
-		Maker:       strOf(work["maker"]),
-		MakerID:     strOf(work["makerId"]),
-		Series:      strOf(work["series"]),
-		SeriesID:    strOf(work["seriesId"]),
-		WorkType:    strOf(work["workType"]),
-		AgeRating:   strOf(work["ageRating"]),
-		ReleaseDate: strOf(work["releaseDate"]),
-		CoverURL:    strOf(work["coverUrl"]),
-		SourceURL:   strOf(work["sourceUrl"]),
-		RawJSON:     jsonOf(work),
-		FetchedAt:   strOf(work["fetchedAt"]),
+		Source:         source,
+		WorkID:         strings.ToUpper(strOf(work["id"])),
+		Name:           strOf(work["name"]),
+		Maker:          strOf(work["maker"]),
+		MakerID:        strOf(work["makerId"]),
+		Series:         strOf(work["series"]),
+		SeriesID:       strOf(work["seriesId"]),
+		WorkType:       strOf(work["workType"]),
+		AgeRating:      strOf(work["ageRating"]),
+		ReleaseDate:    strOf(work["releaseDate"]),
+		CoverURL:       strOf(work["coverUrl"]),
+		SourceURL:      strOf(work["sourceUrl"]),
+		RawJSON:        jsonOf(work),
+		FetchedAt:      strOf(work["fetchedAt"]),
 		WebRating:      webRating,
 		WebRatingCount: webRatingCount,
 	}

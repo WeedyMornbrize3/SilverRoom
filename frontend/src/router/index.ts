@@ -48,14 +48,6 @@ const routes = [
         component: () => import('../views/WorksPage.vue'),
         meta: { title: '作品库', fullBleed: true }
       },
-      {
-        path: '/testing',
-        name: 'Testing',
-        component: () => import('../views/test.vue'),
-        meta: { title: '接口测试' }
-      },
-      // 旧路径保留为重定向，避免老书签 404（组件仍是同一个 test.vue）
-      { path: '/test', redirect: '/testing' },
     ]
   }
 ]

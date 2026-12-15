@@ -187,12 +187,13 @@ import { NButton, NCheckbox, NInput, NRadioButton, NRadioGroup, NSpin, NTag } fr
 import { useScanStore } from '../../stores/scanStore'
 import type { FolderScanMode, ScanMatch, ScanSource, ScanStoreResult } from '../../stores/scanStore'
 import { toastError } from '../../utils/toast'
+import type { LibrarySource } from '../../services/libraryService'
 import MetaCover from '../meta/MetaCover.vue'
 
 const scan = useScanStore()
 
 /** 详情要带上来源：同一个编号在 dlsite / steam 里是两条库记录 */
-const emit = defineEmits<{ detail: [workId: string, source: 'dlsite' | 'steam'] }>()
+const emit = defineEmits<{ detail: [workId: string, source: LibrarySource] }>()
 
 /** Steam 条目按 appid 取商店详情，说法上不叫「搜索」*/
 const searchLabel = computed(() => (scan.source === 'steam' ? '获取信息' : '搜索中'))

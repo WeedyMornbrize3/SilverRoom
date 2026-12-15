@@ -77,7 +77,7 @@ func main() {
 	// 游戏启动服务：游戏库里的作品 → 本机上的游戏程序。
 	// 位置就是 library_works 上的 game_path 列（与元数据同表、互不覆盖）；
 	// 扫描添加入库时会顺手记录 exe 路径，手动入库的作品第一次启动时让用户选一次。
-	gameService := &game.GameService{DB: dbService}
+	gameService := &game.GameService{DB: dbService, SteamNames: metaService}
 
 	// 数据分析服务（2026-11-28）：游玩时长/次数的聚合，给 /stats 报表页用。
 	// 只读库、不联网：把 work_play_time（日桶）与 work_play_sessions（会话区间）

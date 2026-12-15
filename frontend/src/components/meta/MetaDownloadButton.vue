@@ -38,6 +38,7 @@
           v-model:show="modeMenuOpen"
           trigger="click"
           :options="modeOptions"
+          :render-label="renderRichDropdownRow"
           :disabled="launching || running"
           @select="onSelectMode"
         >
@@ -96,8 +97,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { NButton, NDropdown } from 'naive-ui'
+import { richOption, renderRichDropdownRow } from '../../utils/dropdownMenu'
 
 const props = withDefaults(
   defineProps<{
@@ -170,18 +172,20 @@ const modeLabel = computed(() => (props.launchMode === 'steam' ? '通过 Steam' 
 
 /** 下拉选项：当前方式前面打勾（原来是自绘菜单的勾选标记） */
 const modeOptions = computed(() => [
-  {
+  richOption({
     key: 'steam',
     label: '通过 Steam 启动',
-    icon: () =>
-      props.launchMode === 'steam' ? h('span', { class: 'i-lucide-check icon-xs text-brand' }) : null,
-  },
-  {
+    description: '交给 Steam 客户端运行（steam://rungameid/<appid>）',
+    menuIcon: 'i-lucide-cloud',
+    selected: props.launchMode === 'steam',
+  }),
+  richOption({
     key: 'exe',
     label: '本地程序启动',
-    icon: () =>
-      props.launchMode === 'exe' ? h('span', { class: 'i-lucide-check icon-xs text-brand' }) : null,
-  },
+    description: '直接运行库内记录的本地游戏程序',
+    menuIcon: 'i-lucide-monitor-play',
+    selected: props.launchMode === 'exe',
+  }),
 ])
 
 function onSelectMode(key: string | number) {

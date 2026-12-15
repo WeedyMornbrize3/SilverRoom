@@ -102,7 +102,6 @@ const menuItemsUp: MenuOption[] = [
   // 数据分析（2026-11-28）：柱状图图标，与「游戏库」图标同档（20px icon-md）
   { path: '/stats', label: '数据分析', icon: 'i-lucide-chart-column' },
   { path: '/todo', label: 'TODO', icon: 'i-lucide-list-todo' },
-  { path: '/testing', label: '测试', icon: 'i-lucide-flask-conical' },
 ].map(toMenuOption)
 
 // 下导航菜单项（沉在底部）
@@ -165,7 +164,6 @@ const MENU_LABELS = new Map<string, string>([
   ['/library', '游戏库'],
   ['/stats', '数据分析'],
   ['/todo', 'TODO'],
-  ['/testing', '测试'],
   ['/settings', '设置'],
 ])
 

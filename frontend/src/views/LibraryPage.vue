@@ -45,17 +45,15 @@
              圆按钮在 30px 行高里会显得比搜索框高，整行对不齐。text 形态的
              三条按钮天然与 34px 的搜索框居中对齐，也延续了原来这一行的观感。 -->
     <div class="lib-toolbar">
-      <!-- 搜索框：flex-1 吃掉剩余宽度。
-           n-input 的 type=text + clearable 自带右侧 ✕（用户要求「输入框右侧带清除按钮」），
-           但 clearable 只在**有值**时出现，正好符合"平时不占位置"。
-           ⚠️ 回车才搜：这里刻意不 watch 输入值去过滤，只有 @keyup.enter / @clear 才提交。 -->
+      <!-- 搜索框：胶囊形 + 淡色背景（仿参考 UI）。回车才搜，clearable 自带右侧清除按钮。 -->
       <n-input
         v-model:value="searchText"
         class="lib-search"
         type="text"
-        size="small"
+        size="medium"
+        round
         clearable
-        placeholder="搜索游戏名 / 制作方 / 标签，回车搜索"
+        placeholder="搜索游戏…"
         aria-label="库内搜索"
         @keyup.enter="submitLibrarySearch"
         @clear="submitLibrarySearch"
@@ -83,82 +81,89 @@
         </template>
       </span>
 
-      <!-- 右侧按钮组：三个图标按钮 + 筛选。gap 收紧到 2px，
-           因为这些按钮都是 text 形态、本身带内边距，再大就散开了。 -->
+      <!-- 右侧按钮组：仿截图 —— 浅色底图标按钮（刷新 / 批量 / 筛选）+ 带图标与文字的「添加游戏」下拉 -->
       <div class="lib-toolbar-actions">
-        <n-button
-          text
-          size="tiny"
-          :disabled="library.loading"
-          title="刷新游戏库"
-          aria-label="刷新游戏库"
-          @click="library.refresh"
-        >
-          <template #icon>
-            <span class="i-lucide-refresh-cw icon-xs" aria-hidden="true" />
+        <n-tooltip trigger="hover">
+          <template #trigger>
+            <n-button
+              :style="toolButtonStyle"
+              :disabled="library.loading"
+              aria-label="刷新游戏库"
+              @click="library.refresh"
+            >
+              <template #icon>
+                <span class="i-lucide-refresh-cw icon-sm" aria-hidden="true" />
+              </template>
+            </n-button>
           </template>
-          <span class="lib-btn-text">{{ library.loading ? '刷新中…' : '刷新' }}</span>
-        </n-button>
+          {{ library.loading ? '刷新中…' : '刷新游戏库' }}
+        </n-tooltip>
 
-        <n-button
-          text
-          size="tiny"
-          title="添加游戏：扫描 Steam 库 / 本地文件夹，或手动搜索"
-          aria-label="添加游戏"
-          @click="openAddGame"
-        >
-          <template #icon>
-            <span class="i-lucide-plus icon-xs" aria-hidden="true" />
+        <n-tooltip v-if="!batchMode" trigger="hover">
+          <template #trigger>
+            <n-button
+              :style="toolButtonStyle"
+              :disabled="!visibleWorks.length"
+              aria-label="批量操作"
+              @click="enterBatch"
+            >
+              <template #icon>
+                <span class="i-lucide-list-checks icon-sm" aria-hidden="true" />
+              </template>
+            </n-button>
           </template>
-          <span class="lib-btn-text">添加游戏</span>
-        </n-button>
+          批量操作
+        </n-tooltip>
+        <n-tooltip v-else trigger="hover">
+          <template #trigger>
+            <n-button :style="toolButtonStyle" aria-label="退出批量操作" @click="exitBatch">
+              <template #icon>
+                <span class="i-lucide-x icon-sm" aria-hidden="true" />
+              </template>
+            </n-button>
+          </template>
+          退出批量操作
+        </n-tooltip>
 
-        <n-button
-          v-if="!batchMode"
-          text
-          size="tiny"
-          :disabled="!visibleWorks.length"
-          title="进入批量操作：选几张卡一起删除"
-          aria-label="批量操作"
-          @click="enterBatch"
-        >
-          <template #icon>
-            <span class="i-lucide-list-checks icon-xs" aria-hidden="true" />
-          </template>
-          <span class="lib-btn-text">批量操作</span>
-        </n-button>
-        <n-button v-else text size="tiny" title="退出批量操作" aria-label="退出批量操作" @click="exitBatch">
-          <template #icon>
-            <span class="i-lucide-x icon-xs" aria-hidden="true" />
-          </template>
-          <span class="lib-btn-text">退出批量</span>
-        </n-button>
-
-        <!-- 筛选按钮：徽标显示「已启用条件数」（用户要求）。
-             有筛选时按钮变主题色描边 —— 抽屉关着也能一眼看出"现在不是全量视图"。
-             n-badge 的 value 为 0 时 naive 自动不渲染圆点（show-zero 默认 false），
-             所以这里直接传数字，不必再写 v-if。 -->
         <n-badge
           :value="filterActiveCount"
           :max="99"
           :offset="[2, -2]"
           class="lib-filter-badge"
         >
-          <n-button
-            text
-            size="tiny"
-            class="lib-filter-btn"
-            :class="{ 'lib-filter-btn--on': filterActiveCount > 0 }"
-            :title="filterActiveCount > 0 ? `筛选游戏（已启用 ${filterActiveCount} 项条件）` : '筛选游戏'"
-            aria-label="筛选游戏"
-            @click="filterOpenDrawer"
-          >
-            <template #icon>
-              <span class="i-lucide-sliders-horizontal icon-xs" aria-hidden="true" />
+          <n-tooltip trigger="hover">
+            <template #trigger>
+              <n-button
+                :style="toolButtonStyle"
+                class="lib-filter-btn"
+                :class="{ 'lib-filter-btn--on': filterActiveCount > 0 }"
+                aria-label="筛选游戏"
+                @click="filterOpenDrawer"
+              >
+                <template #icon>
+                  <span class="i-lucide-sliders-horizontal icon-sm" aria-hidden="true" />
+                </template>
+              </n-button>
             </template>
-            <span class="lib-btn-text">筛选</span>
-          </n-button>
+            {{ filterActiveCount > 0 ? `筛选游戏（已启用 ${filterActiveCount} 项条件）` : '筛选游戏' }}
+          </n-tooltip>
         </n-badge>
+
+        <n-dropdown
+          trigger="click"
+          placement="bottom-end"
+          :options="addGameMenuOptions"
+          :render-label="renderRichDropdownRow"
+          @select="handleAddGameMenuSelect"
+        >
+          <n-button :style="addGameButtonStyle" aria-label="添加游戏">
+            <template #icon>
+              <span class="i-lucide-plus icon-sm" aria-hidden="true" />
+            </template>
+            <span class="lib-add-game-label">添加游戏</span>
+            <span class="i-lucide-chevron-down icon-xs ml-1" aria-hidden="true" />
+          </n-button>
+        </n-dropdown>
       </div>
     </div>
 
@@ -400,57 +405,54 @@
         <!-- 扫描添加：扫出来的名字点一下就进搜索（名字同时会写进手动搜索的输入框） -->
         <ScanPanel v-if="addMode === 'scan'" class="min-h-0" @detail="openScanResult" />
 
-        <!-- 手动搜索：**一次同时查 DLsite 与 Steam**（用户 2026-11-23 要求
-             「手动搜索只显示 DLsite 数据源，应该也显示 steam 数据源」），
-             两个来源各自成页、用上面的源切换器查看（2026-11-24），不再把两源塞进同一列表。 -->
+        <!-- 手动搜索：只搜当前选定的数据源（DLsite / Steam / VNDB） -->
         <template v-else>
+          <div class="flex items-center gap-2 shrink-0">
+            <n-radio-group
+              class="shrink-0"
+              :value="meta.manualSearchSource"
+              size="small"
+              name="manual-search-source"
+              aria-label="数据源"
+              @update:value="(value: string | number | boolean) => meta.setManualSearchSource(value as LibrarySource)"
+            >
+              <n-radio-button value="dlsite">DLsite</n-radio-button>
+              <n-radio-button value="steam">Steam</n-radio-button>
+              <n-radio-button value="vndb">VNDB</n-radio-button>
+            </n-radio-group>
+            <MetaSearchBar
+              class="flex-1 min-w-0"
+              v-model="meta.keyword"
+              :loading="meta.loading"
+              @submit="submitSearch"
+            />
+          </div>
           <p class="m-0 shrink-0 text-xs text-tertiary">{{ searchHint }}</p>
-          <MetaSearchBar class="shrink-0" v-model="meta.keyword" :loading="meta.loading" @submit="submitSearch" />
         </template>
 
         <!-- 搜索/分页/游戏库的一次性反馈全部走 toast（2026-11-25 用户要求） -->
 
-        <!-- 候选：**不同来源分开显示**（用户 2026-11-24 要求：不要把多源数据归并到一页里）。
-             用源切换器选看 Steam 或 DLsite，分页只属于当前源（Steam 最多 10 条、没有分页）。
-             列表与分页仍是一张卡片：列表滚动、分页固定在卡片底部。
-             2026-11-28 起是**流式**的：某一源一回来就立刻出现在这里（不必等另一源），
-             还在路上的源在切换器里显示「搜索中…」，回来后再补上条数。 -->
-        <template v-if="addMode === 'manual' && sourceOptions.length">
-          <!-- 源切换：已经有候选的源出现并带条数；还在搜的源也占一格（禁用 + 搜索中）
-               —— 用户要「有一条源返回数据则立刻显示返回了的源」，同时也要知道另一边还没到。 -->
-          <n-radio-group
-            class="shrink-0"
-            :value="activeSource"
-            size="small"
-            name="candidate-source"
-            aria-label="候选来源"
-            @update:value="(value: string | number | boolean) => (searchSource = value as LibrarySource)"
-          >
-            <n-radio-button
-              v-for="option in sourceOptions"
-              :key="option.value"
-              :value="option.value"
-              :disabled="option.pending || option.failed"
-            >
-              {{ option.label }}（{{ option.pending ? '搜索中…' : option.failed ? '失败' : option.count }}）
-            </n-radio-button>
-          </n-radio-group>
-
+        <!-- 候选：只显示当前选中数据源的结果（分页固定在卡片底部） -->
+        <template v-if="addMode === 'manual' && manualResultVisible">
           <div class="flex min-h-[140px] flex-1 flex-col overflow-hidden rounded-none border-theme bg-card">
             <div v-scroll-fade class="scroll-fade min-h-0 flex-1 overflow-y-auto scrollbar-theme">
               <MetaCandidateList
-                v-if="activeSource === 'dlsite'"
+                v-if="meta.manualSearchSource === 'dlsite'"
                 :candidates="meta.pagedCandidates"
                 :covers="meta.candidateCovers"
                 @select="chooseCandidate"
               />
               <MetaCandidateList
-                v-else
+                v-else-if="meta.manualSearchSource === 'steam'"
                 :candidates="meta.steamCandidates"
                 @select="chooseSteamCandidate"
               />
-              <!-- 当前这一源还在路上、且一条候选都没有：铺骨架屏而不是「没有结果」
-                   （不原子操作，不能在这一刻就下"没搜到"的结论）。 -->
+              <MetaCandidateList
+                v-else
+                :candidates="meta.vndbCandidates"
+                @select="chooseVndbCandidate"
+              />
+              <!-- 选中的源还在路上、且一条候选都没有：铺骨架屏而不是「没有结果」 -->
               <div
                 v-if="activePending && !activeCandidates.length"
                 class="flex flex-col gap-2 p-4"
@@ -458,24 +460,27 @@
               >
                 <n-skeleton v-for="i in 4" :key="`cand-skeleton-${i}`" height="44px" :sharp="true" />
               </div>
-              <!-- 两个源都结束、确实一条都没有才说"没搜到"（有失败时已弹 toast，不重复） -->
+              <!-- 已结束、确实一条都没有才说"没搜到"（失败时已弹 toast，不重复） -->
               <p
                 v-else-if="showNoResult && !activeCandidates.length"
                 class="m-0 px-5 py-6 text-center text-xs text-tertiary"
               >
-                没有搜索到结果：换个关键词，或直接输入 RJ 编号。
+                没有搜索到结果：换个关键词再试。
               </p>
             </div>
 
-            <!-- 分页只属于当前源；Steam 没有分页，所以只在 DLsite 下出现。
+            <!-- 分页只属于当前源；Steam 没有分页。
                  翻页改成顶部那条很细的「处理中」进度条（原来是常驻 loading toast，
                  2026-11-25 用户收紧 toast 口径后放回页面内，不再弹浮层）。 -->
             <div
-              v-if="activeSource === 'dlsite' && meta.candidateTotal > 0"
+              v-if="
+                (meta.manualSearchSource === 'dlsite' && meta.candidateTotal > 0) ||
+                (meta.manualSearchSource === 'vndb' && meta.vndbCandidates.length > 0)
+              "
               class="shrink-0 border-t-theme-light px-2 py-2"
             >
               <n-progress
-                v-if="meta.pageLoading"
+                v-if="meta.pageLoading || meta.multiSearching"
                 class="mb-2"
                 type="line"
                 :percentage="100"
@@ -484,9 +489,16 @@
                 :height="2"
               />
               <MetaPager
+                v-if="meta.manualSearchSource === 'dlsite'"
                 :page="meta.candidatePage"
                 :page-count="meta.candidatePageCount"
                 @change="meta.setCandidatePage"
+              />
+              <MetaPager
+                v-else
+                :page="meta.vndbCandidatePage"
+                :page-count="meta.vndbPageCount"
+                @change="meta.setVndbCandidatePage"
               />
             </div>
           </div>
@@ -534,6 +546,7 @@ import { useRouter } from 'vue-router'
 import {
   NBadge,
   NButton,
+  NDropdown,
   NEmpty,
   NInput,
   NModal,
@@ -546,8 +559,10 @@ import {
 } from 'naive-ui'
 import { useMetaStore } from '../stores/metaStore'
 import { useLibraryStore } from '../stores/libraryStore'
+import { useScanStore } from '../stores/scanStore'
 import type { LibrarySource, LibraryWork } from '../services/libraryService'
 import { toastError, toastSuccess } from '../utils/toast'
+import { richOption, renderRichDropdownRow } from '../utils/dropdownMenu'
 // 算法本身是独立函数（抽屉的实时预览也用同一份实现），这里直接引进来算网格
 import { applyLibraryFilter, buildTagOptions, useLibraryFilter } from '../composables/useLibraryFilter'
 import MetaCandidateList from '../components/meta/MetaCandidateList.vue'
@@ -563,7 +578,74 @@ type AddMode = 'scan' | 'manual'
 
 const library = useLibraryStore()
 const meta = useMetaStore()
+const scan = useScanStore()
 const router = useRouter()
+
+/** 工具条浅底图标按钮 / 添加游戏按钮的内联主题变量（naive 会把按钮色写成内联变量，class 盖不住） */
+const toolButtonStyle: Record<string, string> = {
+  width: '36px',
+  height: '36px',
+  padding: '0',
+  borderRadius: '10px',
+  '--n-color': 'color-mix(in srgb, var(--color-bg-card) 88%, transparent)',
+  '--n-color-hover': 'var(--color-bg-hover)',
+  '--n-color-pressed': 'var(--color-bg-tertiary)',
+  '--n-color-focus': 'var(--color-bg-hover)',
+  '--n-text-color': 'var(--color-text-secondary)',
+  '--n-text-color-hover': 'var(--color-text-primary)',
+  '--n-text-color-pressed': 'var(--color-text-primary)',
+  '--n-text-color-focus': 'var(--color-text-primary)',
+  '--n-border': '1px solid color-mix(in srgb, var(--color-border) 55%, transparent)',
+  '--n-border-hover': '1px solid var(--color-border)',
+  '--n-border-pressed': '1px solid var(--color-border)',
+  '--n-border-focus': '1px solid var(--color-border)',
+}
+const addGameButtonStyle: Record<string, string> = {
+  ...toolButtonStyle,
+  width: 'auto',
+  padding: '0 14px',
+  fontSize: '13px',
+  fontWeight: '500',
+}
+
+/** 「添加游戏」下拉菜单：只保留现有数据源（Steam / DLsite / VNDB），不新增导入来源 */
+const addGameMenuOptions = [
+  richOption({
+    key: 'manual',
+    label: '手动搜索',
+    description: '输入关键词搜索 DLsite / Steam / VNDB 作品',
+    menuIcon: 'i-lucide-search',
+  }),
+  richOption({
+    key: 'steam',
+    label: '从 Steam 导入',
+    description: '扫描本机已安装的 Steam 库游戏',
+    menuIcon: 'i-lucide-gamepad-2',
+  }),
+  richOption({
+    key: 'folder',
+    label: '从本地文件夹导入',
+    description: '选择 DLsite 游戏目录批量扫描添加',
+    menuIcon: 'i-lucide-folder-open',
+  }),
+]
+
+/** 点下拉菜单项：打开对应模式的添加弹窗 */
+function handleAddGameMenuSelect(key: string | number) {
+  if (key === 'manual') {
+    openAddGame('manual')
+    return
+  }
+  if (key === 'steam') {
+    scan.setSource('steam')
+    openAddGame('scan')
+    return
+  }
+  if (key === 'folder') {
+    scan.setSource('folder')
+    openAddGame('scan')
+  }
+}
 
 // ===== 库内搜索 / 筛选 / 排序（2026-12-14 新增）=====
 //
@@ -664,11 +746,17 @@ function clearAllConditions() {
  * 改为分页条上方一条 2px 的「处理中」进度条（见模板），加载期间不打断视线。
  */
 
-/** 两个来源的输入提示：DLsite 支持 RJ 精确抓，Steam 按名字搜（候选最多 10 条、无分页） */
-const searchHint = computed(
-  () =>
-    '一次同时搜索 DLsite 与 Steam：DLsite 支持 RJ 编号精确抓取（如 RJ01721474），Steam 按游戏名搜（最多 10 个候选）。两边结果分开显示（上方切换来源），点「详情」核对后再入库。',
-)
+/** 当前选中数据源的输入提示 */
+const searchHint = computed(() => {
+  switch (meta.manualSearchSource) {
+    case 'steam':
+      return 'Steam：按游戏名搜索（最多 10 个候选，无分页）；点「详情」核对后再入库。'
+    case 'vndb':
+      return 'VNDB：按标题 / 别名搜索（每页 10 条），也可输入 v17 或纯数字 17 精确抓取；点「详情」核对后再入库。'
+    default:
+      return 'DLsite：支持作品名模糊搜索与 RJ / RE / VJ 编号精确抓取；点「详情」核对后再入库。'
+  }
+})
 
 /** 一张卡片的唯一 key（编号在两个来源里可能重复，所以带上 source） */
 function itemKey(item: Pick<LibraryWork, 'source' | 'workId'>): string {
@@ -677,107 +765,45 @@ function itemKey(item: Pick<LibraryWork, 'source' | 'workId'>): string {
 
 /** 搜索弹窗开关 */
 const searchOpen = ref(false)
-/** 弹窗当前方式：默认扫描添加；切到手动搜索走原来的输入框流程 */
-const addMode = ref<AddMode>('scan')
-/** 手动搜索当前查看的候选来源：不同源不归并到同一页，用切换器分开看 */
-const searchSource = ref<LibrarySource>('dlsite')
+/** 弹窗当前方式：默认手动搜索；扫描菜单项会直接以 scan 模式打开 */
+const addMode = ref<AddMode>('manual')
 
-/**
- * 候选来源切换器的选项（2026-11-28 改成「流式可用」）：
- *   · 已经有候选的源：正常出现，按钮上带条数；
- *   · 还在路上的源：也占一格，显示「搜索中…」并禁用 —— 用户要「谁先返回先显示谁」，
- *     同时不能让人以为另一边"根本没这条源"；
- *   · 回来但失败的源：显示「失败」（不能当成 0 条，那是两回事）；
- *   · 已经回来且确实没候选的源：不出现（没东西可切）。
- */
-const sourceOptions = computed(() => {
-  const options: Array<{
-    value: LibrarySource
-    label: string
-    count: number
-    pending: boolean
-    failed: boolean
-  }> = []
-  const dlsitePending = meta.multiSearching && !meta.dlsiteSettled
-  const steamPending = meta.multiSearching && !meta.steamSettled
-
-  if (meta.candidateTotal > 0 || dlsitePending || meta.searchFailed.dlsite) {
-    options.push({
-      value: 'dlsite',
-      label: 'DLsite',
-      count: meta.candidateTotal,
-      pending: meta.candidateTotal === 0 && dlsitePending,
-      failed: meta.searchFailed.dlsite,
-    })
-  }
-  if (meta.steamCandidates.length || steamPending || meta.searchFailed.steam) {
-    options.push({
-      value: 'steam',
-      label: 'Steam 商店',
-      count: meta.steamCandidates.length,
-      pending: meta.steamCandidates.length === 0 && steamPending,
-      failed: meta.searchFailed.steam,
-    })
-  }
-  return options
+/** 当前选中数据源的候选是否已经进入可见阶段（还在搜或已结束） */
+const manualResultVisible = computed(() => {
+  if (meta.manualSearchSource === 'dlsite') return meta.multiSearching || meta.dlsiteSettled
+  if (meta.manualSearchSource === 'steam') return meta.multiSearching || meta.steamSettled
+  return meta.multiSearching || meta.vndbSettled
 })
 
-/**
- * 生效的源：优先停在用户选的源上；那个源没有候选（还没到 / 失败 / 搜到 0 条）时，
- * 落到**第一个真有候选的源**（不能让界面停在一个 disabled 的「搜索中… / 失败」按钮上）；
- * 一个都没候选时退回第一个选项（此时列表本来就是空的，由骨架屏或空态兜住）。
- */
-const activeSource = computed<LibrarySource>(() => {
-  const withData = sourceOptions.value.filter((option) => option.count > 0)
-  if (withData.some((option) => option.value === searchSource.value)) return searchSource.value
-  if (withData.length) return withData[0].value
-  const values = sourceOptions.value.map((option) => option.value)
-  return values.includes(searchSource.value) ? searchSource.value : (values[0] ?? 'dlsite')
+/** 当前选中数据源是否还在返回中（候选区据此铺骨架而不是「没结果」） */
+const activePending = computed(() => {
+  if (!meta.multiSearching) return false
+  if (meta.manualSearchSource === 'dlsite') return !meta.dlsiteSettled
+  if (meta.manualSearchSource === 'steam') return !meta.steamSettled
+  return !meta.vndbSettled
 })
 
-/** 当前查看的源是否还在返回中（候选区据此铺骨架而不是「没结果」） */
-const activePending = computed<boolean>(() =>
-  activeSource.value === 'dlsite'
-    ? meta.multiSearching && !meta.dlsiteSettled
-    : meta.multiSearching && !meta.steamSettled,
-)
+/** 当前选中数据源已有的候选（判断"是否真的没结果"用） */
+const activeCandidates = computed<unknown[]>(() => {
+  if (meta.manualSearchSource === 'dlsite') return meta.pagedCandidates
+  if (meta.manualSearchSource === 'steam') return meta.steamCandidates
+  return meta.vndbCandidates
+})
 
-/** 当前查看的源已有的候选（判断"是否真的没结果"用） */
-const activeCandidates = computed<unknown[]>(() =>
-  activeSource.value === 'dlsite' ? meta.pagedCandidates : meta.steamCandidates,
-)
+/** 选中的源是否已经结束（成功或失败都算） */
+const selectedSettled = computed(() => {
+  if (meta.manualSearchSource === 'dlsite') return meta.dlsiteSettled
+  if (meta.manualSearchSource === 'steam') return meta.steamSettled
+  return meta.vndbSettled
+})
 
-/** 多源搜索是否已经全部结束（两路都回来 = 不再是"还在搜"） */
-const searchFinished = computed(() => !meta.multiSearching && Boolean(meta.keyword))
-
-/** 已返回的源里是否有任何一个真有候选（决定要不要显示"没有搜索到结果"） */
-const sourceHasData = computed(
-  () => meta.candidateTotal > 0 || meta.steamCandidates.length > 0,
-)
-
-/**
- * 该显示「没有搜索到结果」吗：两路都已结束、没有任何候选、且**没有失败**
- * （失败已经弹过 toast，错误页不该再写一句"没搜到"）。
- */
+/** 已结束、确实一条都没有、且没有失败（失败已弹过 toast，不重复） */
 const showNoResult = computed(
   () =>
-    searchFinished.value &&
-    !sourceHasData.value &&
-    !meta.searchFailed.dlsite &&
-    !meta.searchFailed.steam,
-)
-
-/**
- * 流式搜索的落点（用户 2026-11-28：「哪个搜索先返回就优先使用哪个，
- * 只要有一条源返回数据就立刻显示返回了的源，不原子操作」）：
- * store 记下第一个带回候选的源，这里立刻把候选区切到它 —— 不必等另一路。
- * 后到的源只补自己的条数（按钮上会多一个），不会把已经看到的列表切走。
- */
-watch(
-  () => meta.searchFirstSource,
-  (first) => {
-    if (first) searchSource.value = first
-  },
+    selectedSettled.value &&
+    !meta.multiSearching &&
+    !meta.searchFailed[meta.manualSearchSource] &&
+    activeCandidates.value.length === 0,
 )
 
 // ===== 批量操作（用户 2026-11-23）=====
@@ -1060,17 +1086,16 @@ async function handleBatchDelete() {
 }
 
 /**
- * 打开「添加游戏」弹窗：清掉上一次的搜索结果/错误/状态，并**清空输入框**，默认落在扫描添加。
- * 搜索成功后 `runSearch` 会把关键词（往往是 RJ 编号）留在 store 里，弹窗一开就会
- * 在输入框里显示出来 —— 用户明确不要"上次搜过的编号"自动出现，所以每次开窗都从空白开始。
- * 候选也一起清掉：现在是 DLsite + Steam 两组，留着上次的两组候选比只剩 DLsite 时更让人困惑。
+ * 打开「添加游戏」弹窗：清掉上一次的搜索结果/错误/状态，并清空输入框。
+ * mode=manual 时默认 DLsite；mode=scan 时沿用下拉菜单刚设置的扫描来源。
  * 扫描结果保留（scanStore 独立于弹窗），重新打开还能接着点上次扫到的名字。
  */
-function openAddGame() {
+function openAddGame(mode: AddMode = 'manual') {
   meta.clearResult()
   meta.keyword = ''
-  addMode.value = 'scan'
-  searchSource.value = 'dlsite'
+  meta.setManualSearchSource('dlsite')
+  meta.clearResult()
+  addMode.value = mode
   searchOpen.value = true
 }
 
@@ -1110,6 +1135,12 @@ async function chooseCandidate(id: string) {
 /** 点 Steam 候选「详情」：按 appid 取商店详情（source='steam'）→ 进作品库 */
 async function chooseSteamCandidate(id: string) {
   await meta.loadById(id, false, 'steam')
+  if (meta.work) finishSearch()
+}
+
+/** 点 VNDB 候选「详情」：按 vndbid 取 Kana 详情（source='vndb'）→ 进作品库 */
+async function chooseVndbCandidate(id: string) {
+  await meta.loadById(id, false, 'vndb')
   if (meta.work) finishSearch()
 }
 
@@ -1514,27 +1545,33 @@ onUnmounted(() => {
    目标：结果多时只让候选列表滚动、分页固定在卡片底部；弹窗整体不超过 86vh 且垂直居中，
    不必滚动整个窗口才能看到分页。 */
 
-/* ===== 顶部工具条（2026-12-14 新增）=====
-   一条**没有卡片外框**的工具条：搜索框（flex-1）+ 数量小字 + 右侧图标按钮组。
-   为什么不套卡片：原「游戏库」卡片是为装标题而生的，标题删掉后卡片只剩空壳，
-   还平白多一条边框（用户明确选了「完全不用卡片」）。 */
+/* ===== 顶部工具条（2026-12-15 改版：仿参考 UI）=====
+   胶囊搜索框 + 浅色底图标按钮 + 带图标与文字的「添加游戏」下拉按钮。
+   搜索框与按钮都是 36px 高，整行垂直居中对齐。 */
 .lib-toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  /* 与网格、hero 之间统一 16px（外层 .lib-body 已有 gap-4，这里只管行内对齐）。
-     上下各留 2px：让卡片式的 hero 与网格之间有一点呼吸，又不至于把工具条显得浮起来。 */
+  gap: 12px;
   padding: 2px 0;
 }
 
-/* 搜索框吃掉剩余宽度。min-width 给个下限，窄窗下按钮组不会被挤到换行 */
 .lib-search {
   flex: 1 1 auto;
   min-width: 160px;
-  max-width: 460px;
+  max-width: 560px;
 }
 
-/* 数量小字：不换行、数字等宽（筛选状态变化时数字跳变不会把整行推来推去） */
+.lib-search {
+  border-radius: 999px !important;
+  background: color-mix(in srgb, var(--color-bg-card) 62%, transparent) !important;
+}
+
+.lib-search :deep(.n-input__border),
+.lib-search :deep(.n-input__state-border) {
+  border-radius: 999px !important;
+}
+
+/* 数量小字：不换行、数字等宽 */
 .lib-count {
   flex-shrink: 0;
   font-size: 12px;
@@ -1548,35 +1585,23 @@ onUnmounted(() => {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin-left: auto;
 }
 
-/* 按钮文字：窄窗（内容区被侧栏挤窄）时隐藏，只留图标 —— 图标本身已经带 title/aria-label，
-   功能不会因为看不见文字而丢失。整个工具条在窄窗下仍然是一行，不会折成两行。
-   ⚠️ 容器查询块必须放在 style 块**最末尾**：@container 的优先级与普通规则相同（0,1,0），
-      靠源码顺序决胜负（项目记忆里记过这个坑，2026-12-14 hero 标题就栽过一次）。 */
-@container lib-body (max-width: 620px) {
-  .lib-btn-text {
-    display: none;
-  }
-}
-
-/* 筛选按钮有生效条件时：品牌色文字 + 描边（用户要求「有筛选时按钮变成主题色描边」）。
-   n-button text 形态没有边框，所以用 ::after 造一圈胶囊描边 —— 比改成 outlined
-   按钮更轻，且不会改变这一行按钮的高度。 */
+/* 筛选按钮有生效条件时：品牌色描边（用户要求「有筛选时按钮变成主题色描边」） */
 .lib-filter-btn {
   position: relative;
 }
 .lib-filter-btn--on {
-  color: var(--color-brand-text);
+  color: var(--color-brand-text) !important;
 }
 .lib-filter-btn--on::after {
   content: '';
   position: absolute;
-  inset: -3px -8px;
+  inset: -2px;
   border: 1px solid var(--color-primary);
-  border-radius: 999px;
+  border-radius: 10px;
   pointer-events: none;
 }
 
@@ -1585,6 +1610,13 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   line-height: 1;
+}
+
+/* 窄窗：隐藏添加游戏按钮的文字只留图标，避免工具条折成两行（容器查询块放最末尾） */
+@container lib-body (max-width: 620px) {
+  .lib-toolbar .lib-add-game-label {
+    display: none;
+  }
 }
 </style>
 
@@ -1600,4 +1632,5 @@ onUnmounted(() => {
 .add-game-modal .n-card-header {
   flex-shrink: 0;
 }
+
 </style>

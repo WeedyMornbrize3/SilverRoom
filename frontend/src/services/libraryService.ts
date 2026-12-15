@@ -15,11 +15,25 @@ import type { WorkMeta } from './metaService'
 
 export type { LibraryWork, TagSet }
 
-/** 支持的元数据来源：dlsite（RJ 编号，联网抓页面）/ steam（appid，商店接口 + 本机封面） */
-export type LibrarySource = 'dlsite' | 'steam'
+/** 支持的元数据来源：dlsite（RJ 编号，联网抓页面）/ steam（appid，商店接口 + 本机封面）/ vndb（vndbid，Kana API） */
+export type LibrarySource = 'dlsite' | 'steam' | 'vndb'
 
 export const LIBRARY_SOURCE_DLSITE: LibrarySource = 'dlsite'
 export const LIBRARY_SOURCE_STEAM: LibrarySource = 'steam'
+export const LIBRARY_SOURCE_VNDB: LibrarySource = 'vndb'
+
+/** 来源显示名（界面统一用它，避免各组件各写一套三元判断） */
+export function librarySourceLabel(source: string): string {
+  switch (String(source).toLowerCase()) {
+    case 'steam':
+      return 'Steam'
+    case 'vndb':
+      return 'VNDB'
+    case 'dlsite':
+    default:
+      return 'DLsite'
+  }
+}
 
 /**
  * 游玩状态（2026-12-03 用户要求，界面在作品详情 hero 右上角）。
@@ -44,6 +58,18 @@ export const LIBRARY_PLAY_STATUSES: ReadonlyArray<{ value: LibraryPlayStatus; la
   { value: 'onhold', label: '搁置' },
   { value: 'dropped', label: '弃坑' },
 ]
+
+/** 游玩状态在富下拉里的图标/说明（封面右键子菜单、hero 状态下拉共用） */
+export const LIBRARY_PLAY_STATUS_META: Record<
+  LibraryPlayStatus,
+  { icon: string; description: string }
+> = {
+  wishlist: { icon: 'i-lucide-bookmark', description: '计划之后游玩' },
+  playing: { icon: 'i-lucide-gamepad-2', description: '正在游玩中' },
+  finished: { icon: 'i-lucide-check', description: '已经通关或玩完' },
+  onhold: { icon: 'i-lucide-clock', description: '暂时搁置，之后可能继续' },
+  dropped: { icon: 'i-lucide-x', description: '不打算继续游玩' },
+}
 
 /** 把后端/存档里的任意字符串收窄成合法状态（不认识的一律当作「想玩」） */
 export function normalizePlayStatus(value: unknown): LibraryPlayStatus {

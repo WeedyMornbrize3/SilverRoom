@@ -221,6 +221,16 @@ func heroDownloadCandidates(source string, row *model.LibraryWork, fallbackURL s
 		}
 	}
 
+	// VNDB：screenshots 就是宽幅截图，按原顺序（第一张优先）作为 hero 候选；
+	// 没有截图才回落封面。
+	if source == database.SourceVNDB {
+		for _, shot := range stringListOf(work["previewImages"]) {
+			add(shot)
+		}
+		add(strOf(work["coverUrl"]))
+		return out
+	}
+
 	// 画廊大图：第一张是封面，第二张才是 hero（与前端 backgroundUrl 的口径一致）
 	previews := stringListOf(work["previewImages"])
 	if len(previews) > 1 {

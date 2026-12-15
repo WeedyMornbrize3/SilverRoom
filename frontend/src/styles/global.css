@@ -334,3 +334,184 @@ a.text-brand:hover {
     scroll-behavior: auto !important;
   }
 }
+
+/* =============================================================================
+   统一下拉浮层样式（2026-12-15 用户要求：所有下拉浮层统一为参考图的
+   圆角卡片 + 图标/标题/说明双行；跟随应用明暗主题）
+   · n-dropdown 操作菜单：固定约 300px 宽、16px 圆角、8px 内边距；
+     每项 = 32px 图标底座 + 标题 + 说明，选中项右侧打勾。
+   · n-select 表单下拉：只统一圆角/底色/间距/阴影与选项高亮，保持单行。
+   ⚠️ naive 的卡片外观与选项高亮是运行时 CSS-in-JS（变量在 .n-dropdown-menu /
+      .n-base-select-menu 上），所以关键属性与 --n-* 变量都要 !important 才能压过。
+   ============================================================================= */
+.n-dropdown-menu {
+  width: 300px !important;
+  min-width: 300px !important;
+  max-width: 300px !important;
+  box-sizing: border-box;
+  padding: 8px !important;
+  border-radius: 16px !important;
+  border: 1px solid var(--color-border) !important;
+  background-color: var(--color-bg-card) !important;
+  box-shadow: var(--color-shadow-heavy) !important;
+  color: var(--color-text-primary) !important;
+  --n-color: var(--color-bg-card) !important;
+  --n-border-radius: 12px !important;
+  --n-padding: 8px !important;
+  --n-divider-color: var(--color-border) !important;
+  --n-option-text-color: var(--color-text-primary) !important;
+  --n-option-text-color-hover: var(--color-text-primary) !important;
+  --n-option-text-color-active: var(--color-brand-text) !important;
+  --n-option-text-color-child-active: var(--color-brand-text) !important;
+  --n-option-color-hover: var(--color-bg-hover) !important;
+  --n-option-color-active: color-mix(in srgb, var(--color-primary) 14%, transparent) !important;
+  --n-option-font-size: 13px !important;
+  --n-option-opacity-disabled: 0.45 !important;
+}
+
+.n-dropdown-menu .n-dropdown-option {
+  padding: 0 !important;
+}
+
+.n-dropdown-menu .n-dropdown-option-body {
+  height: auto !important;
+  min-height: 46px;
+  padding: 7px 8px !important;
+  line-height: normal !important;
+  border-radius: 12px !important;
+  align-items: center;
+}
+
+.n-dropdown-menu .n-dropdown-option-body::before {
+  left: 0 !important;
+  right: 0 !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  border-radius: 12px !important;
+}
+
+/* naive 的 prefix 槽固定占位，会把富行的图标底座往右推；直接收掉。
+   suffix 仅在有子菜单/图标时出现（保留给子菜单箭头）。 */
+.n-dropdown-menu .n-dropdown-option-body__prefix {
+  display: none !important;
+  width: 0 !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+}
+
+.n-dropdown-menu .n-dropdown-option-body__suffix {
+  display: flex !important;
+  width: auto !important;
+  min-width: 16px !important;
+  padding: 0 0 0 6px !important;
+  justify-content: flex-end;
+  color: var(--color-text-tertiary);
+  z-index: 1;
+}
+
+.n-dropdown-menu .n-dropdown-option-body__label {
+  flex: 1 1 auto !important;
+  width: 100%;
+  white-space: normal !important;
+  line-height: normal !important;
+  z-index: 1;
+}
+
+.n-dropdown-menu .n-dropdown-divider {
+  margin: 6px 8px !important;
+  background-color: var(--color-border) !important;
+}
+
+/* ===== 富菜单项（utils/dropdownMenu.ts 的 renderRichDropdownRow） ===== */
+.app-dd-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.app-dd-icon {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+  color: var(--color-brand-text);
+  font-size: 17px;
+  line-height: 1;
+}
+
+.app-dd-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.app-dd-title {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-dd-desc {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--color-text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-dd-check {
+  flex: 0 0 auto;
+  font-size: 14px;
+  color: var(--color-brand-text);
+}
+
+.app-dd-row--danger .app-dd-icon {
+  background: color-mix(in srgb, var(--color-danger) 14%, transparent);
+  color: var(--color-danger);
+}
+
+.app-dd-row--danger .app-dd-title {
+  color: var(--color-danger);
+}
+
+/* ===== n-select 表单下拉：统一圆角/底色/间距/阴影（保持单行选项） ===== */
+.n-base-select-menu {
+  padding: 8px !important;
+  border-radius: 16px !important;
+  border: 1px solid var(--color-border) !important;
+  background-color: var(--color-bg-card) !important;
+  box-shadow: var(--color-shadow-heavy) !important;
+  --n-color: var(--color-bg-card) !important;
+  --n-border-radius: 10px !important;
+  --n-option-height: 34px !important;
+  --n-option-padding: 0 10px !important;
+  --n-option-font-size: 13px !important;
+  --n-option-color-pending: var(--color-bg-hover) !important;
+  --n-option-color-active: color-mix(in srgb, var(--color-primary) 14%, transparent) !important;
+}
+
+.n-base-select-menu .n-base-select-option {
+  border-radius: 10px;
+  min-height: 34px;
+}
+
+.n-base-select-menu .n-base-select-option::before {
+  left: 0 !important;
+  right: 0 !important;
+  top: 2px !important;
+  bottom: 2px !important;
+  border-radius: 10px !important;
+}

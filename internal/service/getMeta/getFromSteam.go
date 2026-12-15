@@ -112,6 +112,44 @@ func (s *MetaApiService) FetchSteamWork(ctx context.Context, appID string) (map[
 	return s.ensure().FetchSteamApp(ctx, appID)
 }
 
+// FetchSteamEnglishName 只取 Steam 商店里的英文名（appdetails l=english）。
+//
+// 用途：本机 Steam 库的 common 文件夹名通常是英文名（如 "R.E.P.O." → "REPO"），
+// 当 appmanifest 缺失或安装目录与 manifest 对不上时，用它去匹配文件夹名。
+func (s *MetaService) FetchSteamEnglishName(ctx context.Context, rawAppID string) (string, error) {
+	appID := NormalizeSteamAppID(rawAppID)
+	if appID == "" {
+		return "", errors.New("Steam appid 无效")
+	}
+	body, err := s.steamGetJSON(ctx, fmt.Sprintf("%s?appids=%s&l=english&cc=US", steamAppDetailsAPIURL, appID))
+	if err != nil {
+		return "", err
+	}
+	var payload map[string]struct {
+		Success bool `json:"success"`
+		Data    struct {
+			Name string `json:"name"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return "", fmt.Errorf("解析 Steam appdetails 失败: %w", err)
+	}
+	entry, ok := payload[appID]
+	if !ok || !entry.Success {
+		return "", fmt.Errorf("Steam 没有返回 appid %s 的详情", appID)
+	}
+	name := strings.TrimSpace(entry.Data.Name)
+	if name == "" {
+		return "", fmt.Errorf("Steam appid %s 没有英文名称", appID)
+	}
+	return name, nil
+}
+
+// FetchSteamEnglishName 是 MetaApiService 的 Wails 包装。
+func (s *MetaApiService) FetchSteamEnglishName(ctx context.Context, appID string) (string, error) {
+	return s.ensure().FetchSteamEnglishName(ctx, appID)
+}
+
 // parseSteamAppDetails 解析 appdetails 的外层结构（{"<appid>": {"success":…, "data":…}}），
 // 再交给 buildSteamWork 归一化。拆开是为了能离线测（用真实返回的 JSON 片段当 fixture）。
 func parseSteamAppDetails(appID string, body []byte) (map[string]any, error) {

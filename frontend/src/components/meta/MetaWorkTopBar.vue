@@ -88,6 +88,26 @@
               quaternary
               circle
               size="small"
+              :disabled="!stored"
+              aria-label="打开游戏所在文件夹"
+              @click="emit('openFolder')"
+            >
+              <template #icon>
+                <span class="i-lucide-folder-open icon-sm" aria-hidden="true" />
+              </template>
+            </n-button>
+          </span>
+        </template>
+        打开游戏所在文件夹
+      </n-tooltip>
+
+      <n-tooltip trigger="hover">
+        <template #trigger>
+          <span class="work-topbar-icon">
+            <n-button
+              quaternary
+              circle
+              size="small"
               :loading="loading"
               :disabled="loading"
               aria-label="重新抓取元数据"
@@ -185,6 +205,7 @@ const emit = defineEmits<{
   changePath: []
   setLaunchMode: [mode: 'steam' | 'exe']
   refetch: []
+  openFolder: []
 }>()
 
 /** 入库时间：只显示日期，时间栏才放得下（截图里「最后运行日期 6月18日」也是这个粒度） */

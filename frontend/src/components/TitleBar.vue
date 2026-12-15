@@ -1,3 +1,12 @@
+<!-- frontend/src/components/TitleBar.vue
+     自定义无边框标题栏：左侧拖拽区 + 右侧最小化 / 最大化 / 关闭。
+
+     关闭按钮（2026-12-15 改版）：按 appStore.closeAction 行为：
+       - ask   → 窗口中央弹出**与窗口等宽的长条** + 全窗口模糊遮罩，询问「最小化到托盘 / 退出程序」，
+                 附「下次不再询问」勾选框与「确定」按钮；弹出后自动把系统鼠标指针移到「确定」上。
+       - hide  → 直接隐藏到系统托盘
+       - close → 直接退出程序
+     设置页的「点击关闭时」选项与这里的「下次不再询问」共用同一份 appStore.closeAction。 -->
 <template>
   <header
     class="titlebar"
@@ -25,80 +34,116 @@
         </template>
       </n-button>
 
-      <!-- 关闭按钮：行为取决于设置。
-           「每次询问」时点它不直接关窗，而是在下方浮出一个面板让用户选
-           「隐藏到托盘 / 退出程序」——两个不同意图的动作，用模态对话框打断体验不值得。
-           面板改用 naive 的 n-popover（trigger=manual），点外部关闭由它自己处理。 -->
-      <n-popover
-        :show="isPromptOpen"
-        trigger="manual"
-        placement="bottom-end"
-        :show-arrow="false"
-        :style="{ width: '224px' }"
-        @update:show="(value: boolean) => (isPromptOpen = value)"
-        @clickoutside="isPromptOpen = false"
+      <n-button
+        class="titlebar-close"
+        :class="{ 'is-open': confirmOpen }"
+        quaternary
+        circle
+        size="small"
+        title="关闭"
+        aria-label="关闭窗口"
+        :aria-expanded="confirmOpen"
+        @click="handleCloseClick"
       >
-        <template #trigger>
-          <n-button
-            class="titlebar-close"
-            :class="{ 'is-open': isPromptOpen }"
-            quaternary
-            circle
-            size="small"
-            title="关闭"
-            aria-label="关闭窗口"
-            :aria-expanded="isPromptOpen"
-            @click="handleCloseClick"
-          >
-            <template #icon>
-              <span class="i-lucide-x icon-sm" aria-hidden="true" />
-            </template>
-          </n-button>
+        <template #icon>
+          <span class="i-lucide-x icon-sm" aria-hidden="true" />
         </template>
-
-        <p class="m-0 px-1 pb-2 text-[11px] text-tertiary">
-          隐藏到托盘，还是退出程序？
-        </p>
-
-        <n-button block quaternary size="small" class="close-opt" @click="choose('hide')">
-          <template #icon>
-            <span class="i-lucide-eye-off icon-sm" aria-hidden="true" />
-          </template>
-          隐藏到托盘
-        </n-button>
-
-        <n-button block quaternary size="small" type="error" class="close-opt" @click="choose('close')">
-          <template #icon>
-            <span class="i-lucide-power icon-sm" aria-hidden="true" />
-          </template>
-          退出程序
-        </n-button>
-
-        <n-checkbox v-model:checked="remember" size="small" class="mt-2 px-1">
-          记住我的选择
-        </n-checkbox>
-      </n-popover>
+      </n-button>
     </div>
+
+    <!-- 退出确认：全窗口模糊遮罩 + 保留与窗口等宽的长条底框；
+         参考图排布：标题居中在上，两个椭圆选项在下，勾选框与确定继续居中 -->
+    <Teleport to="body">
+      <Transition name="exit-veil">
+        <div
+          v-if="confirmOpen"
+          class="exit-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="关闭窗口确认"
+        >
+          <div class="exit-bar">
+            <h2 class="exit-bar-title">要结束 SilverRoom 吗？</h2>
+
+            <div class="exit-bar-choices" role="radiogroup" aria-label="关闭方式">
+              <button
+                type="button"
+                class="exit-oval"
+                :class="{ 'is-on': choice === 'close' }"
+                role="radio"
+                :aria-checked="choice === 'close'"
+                @click="choice = 'close'"
+              >
+                <span class="i-lucide-power icon-sm" aria-hidden="true" />
+                <span>退出程序</span>
+              </button>
+              <button
+                type="button"
+                class="exit-oval"
+                :class="{ 'is-on': choice === 'hide' }"
+                role="radio"
+                :aria-checked="choice === 'hide'"
+                @click="choice = 'hide'"
+              >
+                <span class="i-lucide-minus icon-sm" aria-hidden="true" />
+                <span>最小化到托盘</span>
+              </button>
+            </div>
+
+            <n-checkbox v-model:checked="remember" size="small" class="exit-remember">
+              下次不再询问
+            </n-checkbox>
+
+            <div class="exit-actions">
+              <n-button
+                ref="confirmBtnRef"
+                type="primary"
+                size="small"
+                class="exit-confirm-btn"
+                @click="confirmExit"
+              >
+                确定
+              </n-button>
+              <n-button
+                size="small"
+                class="exit-cancel-btn"
+                @click="cancelExit"
+              >
+                取消
+              </n-button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </header>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from 'vue'
-import { NButton, NCheckbox, NPopover } from 'naive-ui'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { NButton, NCheckbox } from 'naive-ui'
 import {
   MinimizeWindow,
   HideWindow,
   ToggleMaximizeWindow,
   CloseWindow,
-  IsWindowMaximised
+  IsWindowMaximised,
+  MoveCursorToWindowPoint
 } from '../../bindings/SilverRoom/internal/service/windowservice'
 import { useAppStore, type CloseAction } from '../stores/App'
 
 const appStore = useAppStore()
 
 const isMaximised = ref(false)
-const isPromptOpen = ref(false)
+/** 退出确认条是否展开 */
+const confirmOpen = ref(false)
+/** 本次选择：默认「退出程序」（与参考图主操作顺序、鼠标默认停靠位置一致） */
+const choice = ref<Exclude<CloseAction, 'ask'>>('close')
+/** 「下次不再询问」：默认不勾，勾了才写入设置 */
 const remember = ref(false)
+/** 「确定」按钮：自动把系统鼠标指针平滑移过去并聚焦 */
+// naive 的组件实例把真实 DOM 挂在 $el 上；用 any 兼容组件实例/DOM 两种形态
+const confirmBtnRef = ref<any>(null)
 
 const minimize = async () => {
   try {
@@ -136,7 +181,7 @@ const hideToTray = async () => {
 
 /** 执行某个关闭动作 */
 const runAction = (action: Exclude<CloseAction, 'ask'>) => {
-  isPromptOpen.value = false
+  confirmOpen.value = false
   remember.value = false
   switch (action) {
     case 'hide': return void hideToTray()
@@ -145,9 +190,43 @@ const runAction = (action: Exclude<CloseAction, 'ask'>) => {
 }
 
 /**
+ * 把系统鼠标指针**平滑**移到「确定」按钮中心（用户 2026-12-15 最新口径：
+ * 默认选中「退出程序」，鼠标平滑移动到确定上）。
+ * 后端按窗口客户区物理尺寸映射坐标，并用 easeOutCubic 分步 SetCursorPos。
+ */
+async function moveCursorToConfirm() {
+  await nextTick()
+  requestAnimationFrame(() => {
+    const el = (confirmBtnRef.value?.$el ?? confirmBtnRef.value) as HTMLElement | null
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const x = rect.left + rect.width / 2
+    const y = rect.top + rect.height / 2
+    const viewportW = window.innerWidth
+    const viewportH = window.innerHeight
+    const scale = window.devicePixelRatio || 1
+    void MoveCursorToWindowPoint(x, y, viewportW, viewportH, scale).catch((err) => {
+      console.error('移动鼠标到确定按钮失败', err)
+    })
+  })
+}
+
+/** 打开退出确认条：默认「退出程序」，聚焦并平滑移动鼠标到「确定」 */
+function openExitConfirm() {
+  choice.value = 'close'
+  remember.value = false
+  confirmOpen.value = true
+  void nextTick(() => {
+    const el = (confirmBtnRef.value?.$el ?? confirmBtnRef.value) as HTMLElement | null
+    el?.focus()
+  })
+  void moveCursorToConfirm()
+}
+
+/**
  * 点击 X：
- *   设置为「总是…」→ 直接执行，不再询问；
- *   设置为「每次询问」→ 第一次点开面板让用户选，不直接关窗。
+ *   设置为「每次询问」→ 弹出确认条；
+ *   已记住选择（设置页或勾选框）→ 直接执行，不再询问。
  */
 const handleCloseClick = () => {
   const action = appStore.closeAction
@@ -155,19 +234,27 @@ const handleCloseClick = () => {
     runAction(action)
     return
   }
-  isPromptOpen.value = !isPromptOpen.value
+  openExitConfirm()
 }
 
-/** 在面板里做出选择 */
-const choose = (action: Exclude<CloseAction, 'ask'>) => {
-  // 勾了「记住我的选择」就写进设置，之后 X 直接执行该动作
+/** 点「确定」：勾了「下次不再询问」就记住本次选择，再执行 */
+const confirmExit = () => {
+  const action = choice.value
   if (remember.value) appStore.setCloseAction(action)
   runAction(action)
 }
 
-/** Esc 关闭面板（n-popover 只管点外部，键盘要自己接） */
+/** 点「取消」：关闭确认条，不执行任何动作、不改设置 */
+const cancelExit = () => {
+  confirmOpen.value = false
+  remember.value = false
+}
+
+/** Esc 关闭确认条 */
 const onKeydown = (e: KeyboardEvent) => {
-  if (e.key === 'Escape') isPromptOpen.value = false
+  if (e.key === 'Escape' && confirmOpen.value) {
+    cancelExit()
+  }
 }
 
 onMounted(async () => {
@@ -185,9 +272,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-/* 关闭按钮要的是「破坏性」语义：hover / 展开时填红 + 反色图标。
-   naive 的 quaternary 变体颜色全部由这几个 CSS 变量驱动，
-   在同一个元素上覆盖比改主题更精准（只影响标题栏这一颗）。 */
+/* 关闭按钮要的是「破坏性」语义：hover / 展开时填红 + 反色图标。 */
 .titlebar-close:hover,
 .titlebar-close.is-open {
   --n-color-hover: var(--color-danger);
@@ -198,13 +283,118 @@ onBeforeUnmount(() => {
   --n-color: var(--color-danger);
 }
 
-/* 面板里的两个选项：左对齐、占满宽度（n-button 默认居中） */
-.close-opt {
-  --n-content-margin: 0;
+/* ===== 退出确认遮罩 + 全宽长条（2026-12-15 按参考图重排） ===== */
+.exit-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 4000;
+  display: flex;
+  align-items: center;
+  background: color-mix(in srgb, #000 34%, transparent);
+  backdrop-filter: blur(10px) saturate(1.1);
+  -webkit-backdrop-filter: blur(10px) saturate(1.1);
 }
 
-.close-opt :deep(.n-button__content) {
-  justify-content: flex-start;
+.exit-bar {
   width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 22px 28px 20px;
+  background: color-mix(in srgb, var(--color-bg-card) 90%, transparent);
+  border-top: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+  box-shadow: var(--color-shadow-heavy);
+  color: var(--color-text-primary);
+}
+
+.exit-bar-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  color: var(--color-text-primary);
+  text-align: center;
+}
+
+.exit-bar-choices {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+/* 参考图的椭圆按钮：品牌色描边 + 品牌色文字，跟随明暗主题；选中项填品牌色 */
+.exit-oval {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 172px;
+  padding: 11px 32px;
+  border: 1.5px solid var(--color-primary);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+  color: var(--color-brand-text);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.exit-oval:hover {
+  background: color-mix(in srgb, var(--color-primary) 16%, transparent);
+}
+
+.exit-oval:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+
+.exit-oval.is-on {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-text-on-brand);
+}
+
+.exit-remember {
+  margin-top: 0;
+}
+
+.exit-confirm-btn {
+  flex-shrink: 0;
+  min-width: 96px;
+}
+
+.exit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.exit-cancel-btn {
+  flex-shrink: 0;
+  min-width: 96px;
+}
+
+/* 遮罩淡入 */
+.exit-veil-enter-active,
+.exit-veil-leave-active {
+  transition: opacity 0.16s ease;
+}
+
+.exit-veil-enter-from,
+.exit-veil-leave-to {
+  opacity: 0;
 }
 </style>

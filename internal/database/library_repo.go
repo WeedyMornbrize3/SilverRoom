@@ -30,6 +30,7 @@ import (
 const (
 	SourceDLsite = "dlsite"
 	SourceSteam  = "steam" // Steam 商店（appid 当编号），封面取本机 appcache\librarycache
+	SourceVNDB   = "vndb"  // VNDB（vndbid 当编号，如 v17），元数据来自 Kana API
 )
 
 // LaunchMode* 是「怎么启动这个游戏」的取值（library_works.launch_mode）：

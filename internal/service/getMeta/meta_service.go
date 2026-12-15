@@ -186,12 +186,24 @@ func (s *MetaApiService) SearchWorks(ctx context.Context, keyword string, page i
 // 格式策略（2026-11-16 用户要求）：**不引入图像编码库**，下载时优先探测同名 .webp
 // 档位（DLsite 通常有，体积更小）；服务器没有就回落到原图，原样保存。
 func (s *MetaApiService) DownloadCover(ctx context.Context, workID, coverURL string) (map[string]any, error) {
+	return s.DownloadCoverForSource(ctx, database.SourceDLsite, workID, coverURL)
+}
+
+// DownloadCoverForSource 与 DownloadCover 相同，但明确记录元数据来源（dlsite / steam / vndb），
+// 给非 DLsite 来源的远程封面用（VNDB 的封面同样是网络直链，但记录不能写成 dlsite）。
+func (s *MetaApiService) DownloadCoverForSource(ctx context.Context, source, workID, coverURL string) (map[string]any, error) {
 	coverURL = strings.TrimSpace(coverURL)
 	if coverURL == "" {
 		return nil, errors.New("coverUrl 为空：该作品没有解析到封面，或详情还没抓取")
 	}
-	id, ok := NormalizeDLsiteID(workID)
-	if !ok {
+	normalizedSource := normalizeCoverSource(source)
+	id := strings.TrimSpace(workID)
+	if normalizedSource == database.SourceDLsite {
+		if dlsiteID, ok := NormalizeDLsiteID(workID); ok {
+			id = dlsiteID
+		}
+	}
+	if id == "" {
 		id = "unknown"
 	}
 
@@ -204,7 +216,7 @@ func (s *MetaApiService) DownloadCover(ctx context.Context, workID, coverURL str
 		return nil, fmt.Errorf("创建目录 %s 失败: %w", coversDir, err)
 	}
 
-	name := fmt.Sprintf("%s_cover%s", id, ext)
+	name := fmt.Sprintf("%s_cover%s", safeCoverBase(id), ext)
 	relPath := filepath.Join(coversDir, name)
 
 	savedPath, err := writeFileUnique(relPath, data)
@@ -217,9 +229,9 @@ func (s *MetaApiService) DownloadCover(ctx context.Context, workID, coverURL str
 	// 把这次落地位置写进游戏库：以后要显示本地封面/找文件，直接查库，
 	// 不必再猜文件名（重名会加 -2 / -3，猜不出来）。
 	// 记录失败只打日志：图已经存好了，不该因为记账失败让用户重下一遍。
-	if ok && s.DB != nil {
+	if s.DB != nil {
 		record := &model.CoverFile{
-			Source:   database.SourceDLsite,
+			Source:   normalizedSource,
 			WorkID:   id,
 			Dir:      coversDir,
 			Path:     filepath.ToSlash(savedPath),
@@ -471,6 +483,7 @@ func toRawMap(v any) (map[string]any, error) {
 // 给 hero 图缓存用（封面下载内部用的是同一个 fetchImagePreferringWebP）：
 // 探测只发一次请求、失败静默回落，不会因为多探一次让整张图失败。
 // 返回的 ext 是图片真实内容的类型（.webp / .jpg / .png ...）。
+//
 //wails:ignore
 func (s *MetaApiService) FetchImagePreferringWebP(ctx context.Context, rawURL string) ([]byte, string, error) {
 	return s.fetchImagePreferringWebP(ctx, rawURL)

@@ -475,6 +475,7 @@ const sourceOptions = [
   { label: '全部来源', value: '' },
   { label: 'DLsite', value: 'dlsite' },
   { label: 'Steam', value: 'steam' },
+  { label: 'VNDB', value: 'vndb' },
 ]
 
 function handleSourceChange(value: string) {

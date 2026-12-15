@@ -111,6 +111,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { NButton } from 'naive-ui'
 import { RECENT_QUEUE_SIZE, useLibraryStore } from '../../stores/libraryStore'
+import { librarySourceLabel } from '../../services/libraryService'
 import type { LibrarySource, LibraryWork } from '../../services/libraryService'
 import { gameApi } from '../../services/gameService'
 import type { GameStatus } from '../../services/gameService'
@@ -230,7 +231,7 @@ const kickerText = computed(() => {
   const work = current.value
   if (!work) return ''
   const parts: string[] = []
-  parts.push(work.source === 'steam' ? 'Steam' : 'DLsite')
+  parts.push(librarySourceLabel(work.source))
   const last = formatLaunchTime(work.lastLaunchAt)
   if (last) parts.push(`上次启动 ${last}`)
   const seconds = Number(work.playTimeTotalSeconds ?? 0)

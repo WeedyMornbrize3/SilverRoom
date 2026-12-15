@@ -61,7 +61,150 @@ export interface WorkMeta {
   previewImages?: string[]
   /** Steam 源专有：完整 appdetails 原始数据（背景图 / 截图也在这里） */
   steam?: Record<string, unknown>
+  /** VNDB 源专有：VN 本体原始数据 + 发行列表 + 角色列表（详情页附加区块读取） */
+  vndb?: VndbVn
+  vndbReleases?: VndbRelease[]
+  vndbCharacters?: VndbCharacter[]
+  /** VNDB 原始平均分（未加权，0–100）；webRating 用的是贝叶斯 rating/20 */
+  averageRating?: number
   [key: string]: unknown
+}
+
+/** VNDB 图片对象（封面/截图/角色图共用一部分字段） */
+export interface VndbImage {
+  id?: string
+  url: string
+  thumbnail?: string
+  dims?: number[]
+  sexual?: number
+  violence?: number
+  votecount?: number
+}
+
+export interface VndbDeveloper {
+  id: string
+  name: string
+  original?: string
+  type?: string
+}
+
+export interface VndbTag {
+  id: string
+  name: string
+  rating: number
+  spoiler: number
+  category?: string
+}
+
+export interface VndbStaff {
+  id: string
+  aid?: number
+  name: string
+  original?: string
+  role: string
+  note?: string
+  lang?: string
+  gender?: string
+}
+
+export interface VndbRelation {
+  id: string
+  title: string
+  alttitle?: string
+  relation: string
+  relation_official?: boolean
+}
+
+export interface VndbExtlink {
+  url: string
+  label: string
+  name?: string
+  id?: unknown
+}
+
+export interface VndbVn {
+  id: string
+  title: string
+  alttitle?: string
+  aliases?: string[]
+  olang?: string
+  devstatus?: number
+  released?: string | null
+  languages?: string[]
+  platforms?: string[]
+  image?: VndbImage | null
+  length?: number | null
+  length_minutes?: number | null
+  length_votes?: number
+  description?: string | null
+  average?: number | null
+  rating?: number | null
+  votecount?: number
+  screenshots?: VndbImage[]
+  tags?: VndbTag[]
+  developers?: VndbDeveloper[]
+  relations?: VndbRelation[]
+  staff?: VndbStaff[]
+  extlinks?: VndbExtlink[]
+}
+
+export interface VndbReleaseLanguage {
+  lang: string
+  title?: string
+  latin?: string
+  mtl?: boolean
+  main?: boolean
+}
+
+export interface VndbRelease {
+  id: string
+  title: string
+  alttitle?: string
+  released?: string | null
+  languages?: VndbReleaseLanguage[]
+  platforms?: string[]
+  media?: Array<{ medium: string; qty: number }>
+  vns?: Array<{ id: string; rtype?: string }>
+  producers?: Array<{ id: string; name: string; developer?: boolean; publisher?: boolean }>
+  minage?: number | null
+  voiced?: number | null
+  engine?: string | null
+  resolution?: unknown
+  notes?: string | null
+  gtin?: string | null
+  catalog?: string | null
+  official?: boolean | null
+  has_ero?: boolean | null
+  extlinks?: VndbExtlink[]
+}
+
+export interface VndbCharacterTrait {
+  id: string
+  name: string
+  spoiler: number
+  lie?: boolean
+}
+
+export interface VndbCharacter {
+  id: string
+  name: string
+  original?: string
+  aliases?: string[]
+  description?: string | null
+  image?: VndbImage | null
+  blood_type?: string | null
+  height?: number | null
+  weight?: number | null
+  bust?: number | null
+  waist?: number | null
+  hips?: number | null
+  cup?: string | null
+  age?: number | null
+  birthday?: number[] | null
+  sex?: string[] | null
+  gender?: string[] | null
+  vns?: Array<{ id: string; role?: string; spoiler?: number }>
+  traits?: VndbCharacterTrait[]
 }
 
 export interface SearchCandidate {
@@ -117,6 +260,27 @@ export interface SteamSearchResponse {
   query: string
   total: number
   items: SteamSearchItem[]
+}
+
+/** VNDB 搜索候选（Kana /vn 搜索结果） */
+export interface VndbSearchItem {
+  id: string
+  name: string
+  alttitle?: string
+  cover?: string
+  released?: string
+  rating?: number
+  votecount?: number
+  developer?: string
+}
+
+export interface VndbSearchResponse {
+  query: string
+  page: number
+  pageCount: number
+  perPage: number
+  total: number
+  results: VndbSearchItem[]
 }
 
 /** 「文件夹名 → appid」的匹配结果（matched=false 表示没猜出来，不是错误） */
@@ -234,6 +398,19 @@ export const metaApi = {
       query: raw?.query ?? term,
       total: raw?.total ?? 0,
       items: (raw?.items ?? []) as SteamSearchItem[],
+    }
+  },
+
+  /** 按关键词/编号搜索 VNDB（每页 10 条，带分页信息）。 */
+  async searchVndb(keyword: string, page = 1): Promise<VndbSearchResponse> {
+    const raw = (await MetaApiService.SearchVndb(keyword, page)) as Partial<VndbSearchResponse> | null
+    return {
+      query: raw?.query ?? keyword,
+      page: raw?.page ?? page,
+      pageCount: Math.max(1, raw?.pageCount ?? 1),
+      perPage: raw?.perPage ?? 10,
+      total: raw?.total ?? 0,
+      results: (raw?.results ?? []) as VndbSearchItem[],
     }
   },
 

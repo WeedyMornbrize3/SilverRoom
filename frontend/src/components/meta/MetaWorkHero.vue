@@ -11,7 +11,12 @@
        Steam 源在本机 Steam 客户端缓存里有 hero 时优先用那张；DLsite 源用画廊第二张预览图。
      背景图加载失败时只保留渐变底，不影响文字与操作。 -->
 <template>
-  <section class="work-hero" :class="{ 'work-hero-plain': !showBackground }" :style="heroTintStyle">
+  <section
+    class="work-hero"
+    :class="{ 'work-hero-plain': !showBackground }"
+    :style="heroTintStyle"
+    @contextmenu="onHeroContextMenu"
+  >
     <img
       v-if="showBackground"
       :src="backgroundSrc"
@@ -136,7 +141,19 @@ const emit = defineEmits<{
   back: []
   /** 选了另一个游玩状态：写库在 store 里做，这里只转发 */
   setPlayStatus: [status: LibraryPlayStatus]
+  /** 已入库作品在 hero 区域右键：由父页面弹「更改 hero 图像」菜单 */
+  heroContextMenu: [x: number, y: number]
 }>()
+
+/**
+ * hero 区域右键（用户要求：work 界面 hero 右键下拉框只包含「更改 hero 图像」）。
+ * 只有已入库作品才拦默认菜单；未入库时保留系统默认行为。
+ */
+function onHeroContextMenu(event: MouseEvent) {
+  if (!props.stored) return
+  event.preventDefault()
+  emit('heroContextMenu', event.clientX, event.clientY)
+}
 
 /**
  * 返回按钮的配色：压在 hero 图片上，所以固定用「白色图标 + 半透明黑底」，

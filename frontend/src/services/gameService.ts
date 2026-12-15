@@ -24,10 +24,11 @@ import type {
   GameLaunchResult,
   GamePathState,
   GameStatus,
+  GameFolderResult,
 } from '../../bindings/SilverRoom/internal/service/game'
 import { LIBRARY_SOURCE_DLSITE } from './libraryService'
 
-export type { GameLaunchModeState, GameLaunchResult, GamePathState, GameStatus }
+export type { GameLaunchModeState, GameLaunchResult, GamePathState, GameStatus, GameFolderResult }
 
 /** 启动方式：空串 = 还没选过（后端按来源取默认值） */
 export type LibraryLaunchMode = '' | 'steam' | 'exe'
@@ -81,5 +82,15 @@ export const gameApi = {
   /** 系统「选择文件」对话框，只筛 .exe；用户取消返回空串（不是错误） */
   async pickExecutable(title = '选择游戏程序'): Promise<string> {
     return (await DialogService.PickExecutable(title)) ?? ''
+  },
+
+  /**
+   * 在资源管理器里打开游戏所在文件夹（有 exe 就选中它）。
+   * 返回 missing=true 表示没有可用的位置信息，调用方应引导用户选一次 exe。
+   */
+  async openGameFolder(workId: string, source = LIBRARY_SOURCE_DLSITE): Promise<GameFolderResult> {
+    const result = await GameService.OpenGameFolder(workId, source)
+    if (!result) throw new Error('打开游戏文件夹失败：后端未返回结果')
+    return result
   },
 }

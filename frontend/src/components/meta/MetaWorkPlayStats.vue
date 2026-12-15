@@ -18,7 +18,7 @@
      两边共用会把 /stats 页的筛选条件互相污染）。
 -->
 <template>
-  <div class="wp-stats flex flex-col gap-2 h-full min-h-0">
+  <div class="wp-stats flex flex-col h-full min-h-0">
     <!-- ① 总览：四个数字。与 /stats 相同的 NNumberAnimation 口径：
             时长类拆成「h」与「min」两个独立动画（用户 2026-12-02：「分别应用数字动画」），
             天数 / 次数是一个整数动画 + 后缀。 -->

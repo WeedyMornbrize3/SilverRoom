@@ -28,11 +28,20 @@ import (
 	"time"
 
 	"SilverRoom/internal/database"
+	"SilverRoom/internal/service/scan"
 )
+
+// SteamEnglishNameFetcher 用于「打开游戏文件夹」的兜底：
+// manifest 找不到时，用 Steam 商店英文名去匹配 common 下的文件夹。
+type SteamEnglishNameFetcher interface {
+	FetchSteamEnglishName(ctx context.Context, appID string) (string, error)
+}
 
 // GameService 是暴露给前端的游戏启动服务。
 type GameService struct {
 	DB *database.SQLiteService
+	// SteamNames 可选（main.go 注入 MetaApiService）；为 nil 时跳过按英文名匹配的兜底。
+	SteamNames SteamEnglishNameFetcher
 
 	// running 是「正在运行的游戏」缓存：key = 归一化后的 exe 绝对路径，value = 进程号。
 	//
@@ -46,6 +55,17 @@ type GameService struct {
 	// 与 running 共用一把锁；两者语义不同：running 是"进程在不在"，playSessions 是
 	// "这一段时间该记给谁、从什么时候开始算"。
 	playSessions map[string]*playSession
+}
+
+// GameFolderResult 是「打开游戏文件夹」的结果。
+// Missing=true 表示没有可用的位置信息（前端据此提示并引导用户选一次 exe）。
+type GameFolderResult struct {
+	WorkID  string `json:"workId"`
+	Folder  string `json:"folder"`
+	ExePath string `json:"exePath"`
+	Opened  bool   `json:"opened"`
+	Missing bool   `json:"missing"`
+	Message string `json:"message"`
 }
 
 // GamePathState 是「设置游戏位置」成功后返回的状态。
@@ -304,6 +324,104 @@ func (s *GameService) Launch(ctx context.Context, workID, source string) (GameLa
 	// 开始计时：PID 已知，watcher 5 秒一次确认进程是否还在，退出就结算
 	s.beginPlaySession(src, result.WorkID, time.Now(), path, pid)
 	return result, nil
+}
+
+// OpenGameFolder 在资源管理器里打开这个作品的游戏文件夹（有 exe 时选中 exe）。
+//
+// 位置来源：
+//   - Steam 源：先用 appid 读本机 appmanifest 得到 <库>\steamapps\common\<installdir>；
+//     manifest 找不到时用 Steam 商店接口的英文名去匹配 common 下的文件夹名；
+//   - 其它源：用库里记录的 game_path（exe）的所在目录。
+//
+// 找不到时返回 Missing=true + 说明（不报 error），前端据此提示并引导用户选一次 exe。
+func (s *GameService) OpenGameFolder(ctx context.Context, workID, source string) (GameFolderResult, error) {
+	result := GameFolderResult{WorkID: strings.ToUpper(strings.TrimSpace(workID))}
+	if result.WorkID == "" {
+		return result, errors.New("作品编号为空")
+	}
+	if s.DB == nil {
+		return result, errors.New("数据库未就绪")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+
+	src := sourceOrDefault(source)
+	gamePath, err := s.DB.GetGamePath(ctx, src, result.WorkID)
+	if err != nil {
+		return result, err
+	}
+
+	var folder, exe string
+	if src == database.SourceSteam {
+		exe = gamePath
+		folder = s.resolveSteamGameFolder(ctx, result.WorkID, gamePath)
+		if folder == "" && gamePath != "" {
+			if info, serr := os.Stat(filepath.Dir(gamePath)); serr == nil && info.IsDir() {
+				folder = filepath.Dir(gamePath)
+			}
+		}
+	} else {
+		if strings.TrimSpace(gamePath) == "" {
+			result.Missing = true
+			result.Message = "还没有记录这个游戏的启动位置"
+			return result, nil
+		}
+		folder = filepath.Dir(gamePath)
+		if gameFileExists(gamePath) {
+			exe = gamePath
+		}
+	}
+
+	if folder == "" {
+		result.Missing = true
+		result.Message = "没有找到游戏安装文件夹（可能未安装或已移动）"
+		return result, nil
+	}
+	if info, serr := os.Stat(folder); serr != nil || !info.IsDir() {
+		result.Missing = true
+		result.Message = fmt.Sprintf("游戏文件夹不存在：%s", folder)
+		return result, nil
+	}
+	if exe != "" && !gameFileExists(exe) {
+		// exe 被移走/删除时仍然打开目录，只是不选中任何文件
+		exe = ""
+	}
+	if exe == "" && src == database.SourceSteam {
+		// 没记录 exe 的 Steam 游戏：在安装目录里挑一个主程序，让资源管理器能选中它
+		if picked, perr := scan.PickGameExecutable(ctx, folder, ""); perr == nil && picked != "" {
+			exe = picked
+		}
+	}
+
+	result.Folder = folder
+	result.ExePath = exe
+	if err := openGameFolderInExplorer(folder, exe); err != nil {
+		return result, fmt.Errorf("打开文件夹失败: %w", err)
+	}
+	result.Opened = true
+	return result, nil
+}
+
+// resolveSteamGameFolder 按 appid 找 Steam 安装目录；manifest 不可用时用英文名匹配 common。
+func (s *GameService) resolveSteamGameFolder(ctx context.Context, workID, gamePath string) string {
+	if gamePath != "" && gameFileExists(gamePath) {
+		return filepath.Dir(gamePath)
+	}
+	appID := steamAppID(workID)
+	if appID == "" {
+		return ""
+	}
+	if folder, ok := scan.ResolveSteamAppFolder(appID); ok {
+		return folder
+	}
+	if s.SteamNames != nil {
+		if englishName, err := s.SteamNames.FetchSteamEnglishName(ctx, appID); err == nil {
+			if folder, ok := scan.FindSteamCommonFolderByName(englishName); ok {
+				return folder
+			}
+		}
+	}
+	return ""
 }
 
 // SetLaunchMode 切换一个作品的启动方式（Steam 源的作品才有"通过 Steam / 本地程序"两种）。

@@ -67,6 +67,7 @@
                     :play-status-saving="meta.playStatusSaving"
                     @set-play-status="meta.setPlayStatus"
                     @back="goLibrary"
+                    @hero-context-menu="openHeroMenu"
                   />
 
                   <!-- 动作栏：仿截图一（左动作 / 中状态 / 右图标） -->
@@ -92,6 +93,7 @@
                     @change-path="meta.changeGamePath"
                     @set-launch-mode="meta.setGameLaunchMode"
                     @refetch="refetch"
+                    @open-folder="handleOpenGameFolder"
                   />
                 </div>
 
@@ -291,6 +293,15 @@
                             （重新抓取元数据不会覆盖它）。
                           </p>
                         </section>
+
+                        <!-- VNDB 附加信息（发行 / 角色 / 制作人员 / 关联作品） -->
+                        <MetaVndbDetails
+                          v-if="meta.source === 'vndb' && meta.work.vndb"
+                          :vn="meta.work.vndb"
+                          :releases="meta.work.vndbReleases"
+                          :characters="meta.work.vndbCharacters"
+                          @open="openVndbRelation"
+                        />
                       </div>
                     </div>
                     </div>
@@ -347,6 +358,27 @@
                 hint="去「游戏库」点一张封面进来，或在那里用「添加游戏」添加新作品。"
               />
     </div>
+
+    <!-- hero 右键菜单：只包含「更改 hero 图像」 -->
+    <n-dropdown
+      :show="heroMenu.show"
+      :x="heroMenu.x"
+      :y="heroMenu.y"
+      trigger="manual"
+      placement="bottom-start"
+      :options="heroMenuOptions"
+      :render-label="renderRichDropdownRow"
+      @select="onHeroMenuSelect"
+      @clickoutside="closeHeroMenu"
+    />
+
+    <WorkImageConfirmModal
+      v-model:show="heroImageOpen"
+      :path="heroPickPath"
+      kind="hero"
+      :saving="heroImageSaving"
+      @confirm="applyHeroImageChange"
+    />
   </div>
 </template>
 
@@ -356,12 +388,17 @@ import { useRouter } from 'vue-router'
 import {
   NButton,
   NCard,
+  NDropdown,
   NSkeleton,
   NTabPane,
   NTabs,
   NTag,
 } from 'naive-ui'
 import { useMetaStore } from '../stores/metaStore'
+import { gameApi } from '../services/gameService'
+import { libraryApi, librarySourceLabel } from '../services/libraryService'
+import { toastError, toastSuccess, toastWarning } from '../utils/toast'
+import { richOption, renderRichDropdownRow } from '../utils/dropdownMenu'
 import { useLibraryStore } from '../stores/libraryStore'
 import { useAppStore } from '../stores/App'
 import { useThemeStore } from '../stores/Theme'
@@ -375,6 +412,8 @@ import MetaWorkEditorForm from '../components/meta/MetaWorkEditorForm.vue'
 import MetaWorkHero from '../components/meta/MetaWorkHero.vue'
 import MetaWorkPlayStats from '../components/meta/MetaWorkPlayStats.vue'
 import MetaWorkTopBar from '../components/meta/MetaWorkTopBar.vue'
+import MetaVndbDetails from '../components/meta/MetaVndbDetails.vue'
+import WorkImageConfirmModal from '../components/meta/WorkImageConfirmModal.vue'
 
 // 状态与请求全在 store 里；本页面只做排布。
 const router = useRouter()
@@ -410,7 +449,7 @@ const glassStyle = computed<Record<string, string>>(() => {
 })
 
 /** 来源名称：hero 的小字与「打开 xxx 作品页」按钮都用它 */
-const sourceLabel = computed(() => (meta.source === 'steam' ? 'Steam' : 'DLsite'))
+const sourceLabel = computed(() => librarySourceLabel(meta.source))
 
 /**
  * hero 左上角「返回」：回游戏库（用户 2026-11-28）。
@@ -419,6 +458,110 @@ const sourceLabel = computed(() => (meta.source === 'steam' ? 'Steam' : 'DLsite'
  */
 function goLibrary() {
   void router.push('/library')
+}
+
+// ===== hero 右键：只包含「更改 hero 图像」 =====
+const heroMenu = ref({ show: false, x: 0, y: 0 })
+const heroMenuOptions = [
+  richOption({
+    key: 'hero',
+    label: '更改 hero 图像',
+    description: '选择一张本地图片替换当前作品的背景大图',
+    menuIcon: 'i-lucide-image',
+  }),
+]
+
+function openHeroMenu(x: number, y: number) {
+  heroMenu.value = { show: true, x, y }
+}
+
+function closeHeroMenu() {
+  heroMenu.value.show = false
+}
+
+function onHeroMenuSelect(key: string | number) {
+  closeHeroMenu()
+  if (key === 'hero') void startHeroImageChange()
+}
+
+const heroImageOpen = ref(false)
+const heroPickPath = ref('')
+const heroImageSaving = ref(false)
+
+/** 选图 → 三选一确认（保存到 covers/ / 仅使用路径 / 取消） */
+async function startHeroImageChange() {
+  const current = meta.work
+  if (!current || !meta.stored || heroImageSaving.value) return
+  let picked = ''
+  try {
+    picked = await libraryApi.pickImageFile(`选择「${current.name}」的 hero 图像`)
+  } catch (err) {
+    toastError('打开图片选择框失败', {
+      description: err instanceof Error ? err.message : String(err),
+    })
+    return
+  }
+  if (!picked) return
+  heroPickPath.value = picked
+  heroImageOpen.value = true
+}
+
+async function applyHeroImageChange(copyInto: boolean) {
+  const path = heroPickPath.value.trim()
+  if (!path || heroImageSaving.value) return
+  heroImageSaving.value = true
+  try {
+    const ok = await meta.setWorkImage('hero', path, copyInto)
+    if (ok) heroImageOpen.value = false
+  } finally {
+    heroImageSaving.value = false
+  }
+}
+
+watch(
+  () => meta.work?.id,
+  () => {
+    closeHeroMenu()
+    heroImageOpen.value = false
+    heroPickPath.value = ''
+  },
+)
+
+// ===== 打开游戏文件夹 =====
+/**
+ * 打开这个作品在资源管理器里的文件夹：
+ *   找不到（没记位置 / manifest 找不到 / 文件夹不在）→ 提示原因并引导选一次 exe，
+ *   记录完成后重新打开。
+ */
+async function handleOpenGameFolder() {
+  const current = meta.work
+  if (!current || !meta.stored) return
+  try {
+    let result = await gameApi.openGameFolder(current.id, meta.source)
+    if (result.missing) {
+      toastWarning('未找到游戏文件夹', { description: result.message || undefined })
+      const picked = await gameApi.pickExecutable(`选择「${current.name}」的游戏程序`)
+      if (!picked) return
+      await gameApi.setPath(current.id, picked, meta.source)
+      void meta.refreshGameStatus()
+      result = await gameApi.openGameFolder(current.id, meta.source)
+    }
+    if (!result.opened) {
+      toastError('打开游戏文件夹失败', { description: result.message || undefined })
+      return
+    }
+    toastSuccess('已打开游戏文件夹', { description: result.folder })
+  } catch (err) {
+    toastError('打开游戏文件夹失败', {
+      description: err instanceof Error ? err.message : String(err),
+    })
+  }
+}
+
+/** 点击 VNDB 关联作品：加载对应 VNDB 条目并留在 /works 查看 */
+function openVndbRelation(id: string) {
+  if (!id) return
+  void meta.loadById(id, false, 'vndb')
 }
 
 /**
@@ -1329,6 +1472,7 @@ onUnmounted(() => {
    标签文字、下划线等 UI 本身不受影响；外观仍由 naiveTheme 的 Tabs 段提供。 */
 .work-tabs :deep(.n-tabs-nav) {
   padding: 2px 12px 0;
+  background: color-mix(in srgb, var(--color-bg-card) 75%, transparent);
 }
 
 .works-page--glass .work-tabs :deep(.n-tabs-nav) {

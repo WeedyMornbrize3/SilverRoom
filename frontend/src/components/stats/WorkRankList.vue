@@ -98,6 +98,7 @@ function rankClass(index: number): string {
 
 function sourceLabel(source: string): string {
   if (source === 'steam') return 'Steam'
+  if (source === 'vndb') return 'VNDB'
   if (source === 'dlsite') return 'DLsite'
   return source || '未知来源'
 }

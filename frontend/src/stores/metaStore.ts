@@ -11,7 +11,12 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { metaApi } from '../services/metaService'
 import type { DownloadResult, SearchCandidate, SteamStats, WorkMeta } from '../services/metaService'
-import { LIBRARY_SOURCE_DLSITE, LIBRARY_SOURCE_STEAM, libraryApi } from '../services/libraryService'
+import {
+  LIBRARY_SOURCE_DLSITE,
+  LIBRARY_SOURCE_STEAM,
+  LIBRARY_SOURCE_VNDB,
+  libraryApi,
+} from '../services/libraryService'
 import type {
   LibraryMeta,
   LibraryPlayStatus,
@@ -121,9 +126,18 @@ export const useMetaStore = defineStore('meta', () => {
 
   /** 搜索/入库结果的附加提示（某个来源失败但整体还有结果、或需要用户注意的说明） */
   const searchNotice = ref('')
+  /** 手动搜索选定的数据源（用户要求：选定数据源后只搜该源） */
+  const manualSearchSource = ref<LibrarySource>(LIBRARY_SOURCE_DLSITE)
   /** Steam 搜索候选（storesearch 最多 10 条，没有分页） */
   const steamCandidates = ref<SearchCandidate[]>([])
   const steamSearchTotal = ref(0)
+  /** VNDB 搜索候选（当前页）+ 分页信息 */
+  const vndbCandidates = ref<SearchCandidate[]>([])
+  const vndbCandidatePage = ref(1)
+  const vndbPageCount = ref(1)
+  const vndbTotal = ref(0)
+  /** VNDB 这次搜索是否已经回来（失败也算已结束，用来结束骨架屏） */
+  const vndbSettled = ref(false)
   /**
    * 多源搜索里**第一个带回数据的来源**（2026-11-28 用户要求：
    * 「不同数据源之间，哪个搜索先返回就优先使用哪个；只要有一条源返回数据就立刻显示
@@ -142,7 +156,7 @@ export const useMetaStore = defineStore('meta', () => {
    */
   const multiSearching = ref(false)
   /** 多源搜索里哪几路**失败了**（候选源按钮据此显示「失败」而不是「0」） */
-  const searchFailed = ref<Record<LibrarySource, boolean>>({ dlsite: false, steam: false })
+  const searchFailed = ref<Record<LibrarySource, boolean>>({ dlsite: false, steam: false, vndb: false })
   /** /works「Steam 动态」：评价汇总 + 在线人数 + 最近公告（只有 Steam 源才有） */
   const steamStats = ref<SteamStats | null>(null)
   const steamStatsLoading = ref(false)
@@ -258,6 +272,12 @@ export const useMetaStore = defineStore('meta', () => {
         ...previews,
       ])
       return url || current.coverUrl || ''
+    }
+
+    // VNDB：screenshots 第一张作为首选 hero（没有截图才回落封面）
+    if (source.value === LIBRARY_SOURCE_VNDB) {
+      if (previews.length > 0) return previews[0]
+      return current.coverUrl || ''
     }
 
     // DLsite：第二张预览图作背景（用户要求）；只有一张预览图时就用它
@@ -393,6 +413,11 @@ export const useMetaStore = defineStore('meta', () => {
     searchNotice.value = ''
     steamCandidates.value = []
     steamSearchTotal.value = 0
+    vndbCandidates.value = []
+    vndbCandidatePage.value = 1
+    vndbPageCount.value = 1
+    vndbTotal.value = 0
+    vndbSettled.value = false
     steamStats.value = null
     steamStatsLoading.value = false
     heroSrc.value = ''
@@ -487,6 +512,72 @@ export const useMetaStore = defineStore('meta', () => {
    * 关键词搜索时这个 Promise 在**两路都结束**后才 resolve（便于调用方判断是否命中了作品），
    * 但 store 里的候选是两路各自回来就各自写 —— 界面早就亮出来了，不会被"等齐"拖住。
    */
+  /** 切换手动搜索的数据源：切源清空上一源的结果（用户口径）。 */
+  function setManualSearchSource(src: LibrarySource) {
+    if (src !== LIBRARY_SOURCE_DLSITE && src !== LIBRARY_SOURCE_STEAM && src !== LIBRARY_SOURCE_VNDB) return
+    if (manualSearchSource.value === src) return
+    manualSearchSource.value = src
+    clearResult()
+  }
+
+  /** VNDB 搜索词是否明确是 vndbid（v17 / 纯数字 17）。 */
+  function looksLikeVndbId(value: string): boolean {
+    const text = value.trim()
+    return /^v\d+$/i.test(text) || /^\d+$/.test(text)
+  }
+
+  function normalizeVndbIdInput(value: string): string {
+    const text = value.trim().toLowerCase()
+    return text.startsWith('v') ? text : `v${text}`
+  }
+
+  /** 请求 VNDB 的某一页候选并写入 store（分页复用同一函数）。 */
+  async function loadVndbPage(q: string, page: number, token: number): Promise<boolean> {
+    const resp = await metaApi.searchVndb(q, page)
+    if (token !== searchToken) return false
+    vndbCandidates.value = (resp.results ?? []).map((item) => ({
+      id: item.id,
+      name: item.name,
+      cover: item.cover ?? '',
+    }))
+    vndbCandidatePage.value = Math.max(1, resp.page || page)
+    vndbPageCount.value = Math.max(1, resp.pageCount || 1)
+    vndbTotal.value = resp.total || vndbCandidates.value.length
+    vndbSettled.value = true
+    if (!vndbCandidates.value.length) {
+      fail('没有搜索到结果')
+    } else {
+      status.value = `VNDB 搜索：第 ${vndbCandidatePage.value} / ${vndbPageCount.value} 页，共 ${vndbTotal.value} 条`
+      note(status.value)
+    }
+    return true
+  }
+
+  /** 翻 VNDB 搜索结果的页（每页 10 条）。 */
+  async function setVndbCandidatePage(page: number) {
+    const next = Math.min(Math.max(1, Math.floor(page)), vndbPageCount.value)
+    if (next === vndbCandidatePage.value) return
+    const token = searchToken
+    pageLoading.value = true
+    try {
+      await loadVndbPage(keyword.value, next, token)
+    } catch (err) {
+      if (token === searchToken) fail(toMessage(err))
+    } finally {
+      if (token === searchToken) pageLoading.value = false
+    }
+  }
+
+  /**
+   * 手动搜索（游戏库「添加游戏 → 手动搜索」）：**只查当前选定的数据源**
+   * （DLsite / Steam / VNDB，默认 DLsite）。
+   *
+   *   - DLsite：支持 RJ/RE/VJ 编号精确抓取，其余按名字模糊搜索（每页 30 条，前端 10 条一页）；
+   *   - Steam：按游戏名搜索（storesearch，最多 10 条、无分页）；
+   *   - VNDB：vndbid（v17 / 纯数字 17）精确抓取，其余按标题/别名搜索（每页 10 条）。
+   *
+   * 返回值语义与 runSearch 一致：true = 这次真的发起了搜索（空关键词只提示、不搜索）。
+   */
   async function runMultiSearch(query?: string): Promise<boolean> {
     const q = (query ?? keyword.value).trim()
     if (!q) {
@@ -494,153 +585,92 @@ export const useMetaStore = defineStore('meta', () => {
       return false
     }
     keyword.value = q
-    source.value = LIBRARY_SOURCE_DLSITE
+    const chosen = manualSearchSource.value
+    source.value = chosen
     const token = ++searchToken
-    // 谁先带回数据谁被记下来（页面据此切「当前查看来源」）；每次搜索重置
-    searchFirstSource.value = ''
     clearResult()
     dlsiteSettled.value = false
     steamSettled.value = false
-    searchFailed.value = { dlsite: false, steam: false }
+    vndbSettled.value = false
+    searchFailed.value = { dlsite: false, steam: false, vndb: false }
     loading.value = true
     multiSearching.value = true
+    searchFirstSource.value = chosen
 
-    // 编号：DLsite 精确抓详情（Steam 没有这种编号，不用搜）。这条路只有一个请求，照旧等它。
-    if (looksLikeWorkId(q)) {
-      multiSearching.value = false
-      try {
-        const data = await libraryApi.fetch(q, '', false)
+    try {
+      if (chosen === LIBRARY_SOURCE_DLSITE) {
+        if (looksLikeWorkId(q)) {
+          multiSearching.value = false
+          const data = await libraryApi.fetch(q, '', false, LIBRARY_SOURCE_DLSITE)
+          if (token !== searchToken) return false
+          dlsiteSettled.value = true
+          applyWork(data)
+          status.value = cached.value
+            ? `按编号 ${data.id} 从本地库读取（缓存）`
+            : `按编号 ${data.id} 精确抓取成功（还没入库，点「入库」才收进游戏库）`
+          note(status.value)
+          return true
+        }
+        const resp = await metaApi.searchWorks(q, 1)
+        if (token !== searchToken) return false
+        raw.value = resp
+        status.value = resp.message ?? ''
+        sourcePages.value = { 1: resp.results ?? [] }
+        sourcePageCount.value = Math.max(1, resp.pageCount ?? 1)
+        searchTotal.value = resp.total ?? 0
+        candidatePage.value = 1
+        dlsiteSettled.value = true
+        void loadCandidateCovers(pagedCandidates.value)
+        if (resp.work) applyWork(resp.work)
+        if (!candidateTotal.value && !resp.work) fail('没有搜索到结果')
+        else if (status.value) note(status.value)
+        return true
+      }
+
+      if (chosen === LIBRARY_SOURCE_STEAM) {
+        const resp = await metaApi.searchSteam(q)
+        if (token !== searchToken) return false
+        steamCandidates.value = resp.items ?? []
+        steamSearchTotal.value = resp.total ?? 0
+        steamSettled.value = true
+        if (!steamCandidates.value.length) {
+          fail('没有搜索到结果')
+        } else {
+          status.value = `Steam 搜索：共 ${steamSearchTotal.value} 个候选`
+          note(status.value)
+        }
+        return true
+      }
+
+      // VNDB
+      if (looksLikeVndbId(q)) {
+        multiSearching.value = false
+        const data = await libraryApi.fetch('', normalizeVndbIdInput(q), false, LIBRARY_SOURCE_VNDB)
+        if (token !== searchToken) return false
+        vndbSettled.value = true
         applyWork(data)
         status.value = cached.value
           ? `按编号 ${data.id} 从本地库读取（缓存）`
           : `按编号 ${data.id} 精确抓取成功（还没入库，点「入库」才收进游戏库）`
         note(status.value)
         return true
-      } catch (err) {
+      }
+      return await loadVndbPage(q, 1, token)
+    } catch (err) {
+      if (token === searchToken) {
+        searchFailed.value = { ...searchFailed.value, [chosen]: true }
         fail(toMessage(err))
-        return false
-      } finally {
-        if (token === searchToken) loading.value = false
       }
-    }
-
-    // 关键词：两路并发，谁先回来谁先上屏（store 立刻更新），但整体等两路结束再返回
-    const notices: string[] = []
-    let pending = 2
-    const onSettled = () => {
-      pending -= 1
-      // 期间又搜了一次：这次的结果整个作废（别把旧关键词的候选塞进新列表）
-      if (token !== searchToken) return
-      if (pending > 0) {
-        // 还有源在飞：先把已经拿到的写进状态，不弹"失败"之类的总结
-        note(progressText())
-        return
-      }
-      loading.value = false
-      multiSearching.value = false
-      finishMultiSearch(notices)
-    }
-    await Promise.all([
-      searchDlsiteFirstPage(q, token, notices).finally(onSettled),
-      searchSteamFirstPage(q, token, notices).finally(onSettled),
-    ])
-    return true
-  }
-
-  /** DLsite 关键词搜索的第一页：一回来就写进 store（不等 Steam） */
-  async function searchDlsiteFirstPage(q: string, token: number, notices: string[]): Promise<void> {
-    try {
-      const resp = await metaApi.searchWorks(q, 1)
-      if (token !== searchToken) return
-      raw.value = resp
-      sourcePages.value = { 1: resp.results ?? [] }
-      sourcePageCount.value = Math.max(1, resp.pageCount ?? 1)
-      searchTotal.value = resp.total ?? 0
-      candidatePage.value = 1
-      dlsiteSettled.value = true
-      // 只给当前页（第一页）下预览图
-      void loadCandidateCovers(pagedCandidates.value)
-      // 模糊搜索命中单个作品时后端也会带上 work
-      if (resp.work) applyWork(resp.work)
-      markFirstSource(LIBRARY_SOURCE_DLSITE)
-    } catch (err) {
+      return false
+    } finally {
       if (token === searchToken) {
-        dlsiteSettled.value = true
-        searchFailed.value = { ...searchFailed.value, dlsite: true }
-        notices.push(`DLsite 搜索失败：${toMessage(err)}`)
+        loading.value = false
+        multiSearching.value = false
+        if (chosen === LIBRARY_SOURCE_DLSITE) dlsiteSettled.value = true
+        else if (chosen === LIBRARY_SOURCE_STEAM) steamSettled.value = true
+        else vndbSettled.value = true
       }
     }
-  }
-
-  /** Steam 商店搜索（storesearch，最多 10 条）：一回来就写进 store（不等 DLsite） */
-  async function searchSteamFirstPage(q: string, token: number, notices: string[]): Promise<void> {
-    try {
-      const resp = await metaApi.searchSteam(q)
-      if (token !== searchToken) return
-      steamCandidates.value = resp.items ?? []
-      steamSearchTotal.value = resp.total ?? 0
-      steamSettled.value = true
-      markFirstSource(LIBRARY_SOURCE_STEAM)
-    } catch (err) {
-      if (token === searchToken) {
-        steamSettled.value = true
-        searchFailed.value = { ...searchFailed.value, steam: true }
-        notices.push(`Steam 搜索失败：${toMessage(err)}`)
-      }
-    }
-  }
-
-  /**
-   * 记下「第一个真正带回候选的来源」（只记第一次；后到的源不覆盖，
-   * 免得用户已经看着某一边的列表时被切走）。没有候选的源不算「返回数据」。
-   */
-  function markFirstSource(src: LibrarySource) {
-    if (searchFirstSource.value) return
-    const hasData = src === LIBRARY_SOURCE_DLSITE ? candidateTotal.value > 0 : steamCandidates.value.length > 0
-    if (hasData) searchFirstSource.value = src
-  }
-
-  /** 进行中的进度文案：只写已经回来的那一路，另一路标明"还在搜" */
-  function progressText(): string {
-    const parts: string[] = []
-    if (!dlsiteSettled.value) parts.push('DLsite 搜索中…')
-    else if (searchFailed.value.dlsite) parts.push('DLsite 失败')
-    else parts.push(`DLsite ${candidateTotal.value} 条`)
-
-    if (!steamSettled.value) parts.push('Steam 搜索中…')
-    else if (searchFailed.value.steam) parts.push('Steam 失败')
-    else parts.push(`Steam ${steamCandidates.value.length} 个候选`)
-
-    return `同时搜索 DLsite 与 Steam：${parts.join(' · ')}`
-  }
-
-  /** 两路都回来了：收尾（全失败只弹一次错误；有成功时才弹"部分来源失败"的警告） */
-  function finishMultiSearch(notices: string[]) {
-    // 有失败源时状态里说「失败」，别把它当成"搜到 0 条"
-    const parts: string[] = []
-    if (searchFailed.value.dlsite) parts.push('DLsite 失败')
-    else if (dlsiteSettled.value) parts.push(`DLsite ${candidateTotal.value} 条`)
-    if (searchFailed.value.steam) parts.push('Steam 失败')
-    else if (steamSettled.value) parts.push(`Steam ${steamCandidates.value.length} 个候选`)
-
-    const dlsiteEmpty = !searchFailed.value.dlsite && candidateTotal.value === 0
-    const steamEmpty = !searchFailed.value.steam && !steamCandidates.value.length
-    if (dlsiteEmpty && steamEmpty) {
-      // 两路都成功但都没数据：这才是"没有搜索到结果"
-      fail('没有搜索到结果')
-      return
-    }
-    if (searchFailed.value.dlsite && searchFailed.value.steam) {
-      // 两路都失败：当成一次失败搜索
-      fail(notices.join('；') || '两个来源都搜索失败')
-      return
-    }
-    searchNotice.value = notices.join('；')
-    if (searchNotice.value) {
-      toastWarning('部分来源搜索失败', { description: searchNotice.value })
-    }
-    status.value = `同时搜索 DLsite 与 Steam：${parts.join(' · ')}；点「详情」核对后再入库`
-    note(status.value)
   }
 
   /**
@@ -1375,9 +1405,15 @@ export const useMetaStore = defineStore('meta', () => {
     tagError,
     metaSaving,
     searchNotice,
+    manualSearchSource,
     searchFirstSource,
     dlsiteSettled,
     steamSettled,
+    vndbSettled,
+    vndbCandidates,
+    vndbCandidatePage,
+    vndbPageCount,
+    vndbTotal,
     multiSearching,
     searchFailed,
     steamCandidates,
@@ -1409,6 +1445,8 @@ export const useMetaStore = defineStore('meta', () => {
     // Actions
     runSearch,
     runMultiSearch,
+    setManualSearchSource,
+    setVndbCandidatePage,
     loadSteamStats,
     loadById,
     searchBySample,

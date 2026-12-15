@@ -94,6 +94,7 @@ export interface LibraryFilterState {
 export const SOURCE_OPTIONS: ReadonlyArray<{ value: LibrarySource; label: string }> = [
   { value: 'dlsite', label: 'DLsite' },
   { value: 'steam', label: 'Steam' },
+  { value: 'vndb', label: 'VNDB' },
 ]
 
 /** 游戏状态选项：直接复用服务层那份（value 与后端一一对应，中文文案只在前端） */

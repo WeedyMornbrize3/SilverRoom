@@ -48,6 +48,15 @@
     @update:show="(value: boolean) => emit('update:show', value)"
   />
 
+  <!-- 更换封面图片：选图 → 三选一确认（保存到 covers/ / 仅使用路径 / 取消） -->
+  <WorkImageConfirmModal
+    v-model:show="coverChangeOpen"
+    :path="coverPickPath"
+    kind="cover"
+    :saving="coverImageSaving"
+    @confirm="applyCoverChange"
+  />
+
   <!-- 删除确认：轻量 n-modal（与「添加游戏」弹窗同一套 preset="card"）。
        写清楚会删掉什么（封面文件也一起删）—— 这是用户唯一可能后悔的地方。 -->
   <n-modal
@@ -77,6 +86,7 @@ import type { RenderLabel } from 'naive-ui/es/dropdown/src/interface'
 import {
   LIBRARY_PLAY_STATUSES,
   LIBRARY_PLAY_STATUS_DEFAULT,
+  LIBRARY_PLAY_STATUS_META,
   normalizePlayStatus,
   playStatusLabel,
 } from '../../services/libraryService'
@@ -86,6 +96,8 @@ import { gameApi } from '../../services/gameService'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { toMessage } from '../../utils/metaFormat'
 import { toastError, toastSuccess } from '../../utils/toast'
+import { richOption, renderRichDropdownRow } from '../../utils/dropdownMenu'
+import WorkImageConfirmModal from '../meta/WorkImageConfirmModal.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -112,6 +124,10 @@ const launching = ref(false)
 const savingStatus = ref(false)
 const removing = ref(false)
 const confirmRemoveOpen = ref(false)
+/** 更改封面图片：确认框开关 / 已选文件 / 正在写库 */
+const coverChangeOpen = ref(false)
+const coverPickPath = ref('')
+const coverImageSaving = ref(false)
 
 /**
  * 当前这张游戏是否正在运行（2026-12-13：菜单里的「开始游戏」改成真按钮后需要它）。
@@ -168,88 +184,70 @@ const launchBlockedHint = computed(() => {
 const options = computed<DropdownOption[]>(() => {
   const current = work.value ? normalizePlayStatus(work.value.playStatus) : LIBRARY_PLAY_STATUS_DEFAULT
   return [
+    // 「开始游戏」：保留品牌色实心按钮（2026-12-13 用户要求复用 /works 的开始游戏 btn）
     {
       key: 'launch',
       label: launching.value ? '启动中…' : '开始游戏',
       disabled: launching.value || !work.value,
-      /**
-       * 「开始游戏」这一项**复用 /works 动作栏那颗主按钮的长相**
-       * （2026-12-13 用户「开始游戏选项样式 可以复用work的开始游戏btn(但不包含右边的
-       * 下拉启动更改选项)」）。
-       *
-       * 具体复用的是什么：MetaDownloadButton 里那颗 `type="primary"` 的 n-button ——
-       * 同样的品牌实心底、`--color-text-on-brand` 文字、35.2px 高、6px 圆角、
-       * 左边 play / activity 图标，以及完全一样的文案三态
-       * （启动中 / 运行中 / 开始游戏）与禁用判据（运行中与 exe 失效都不让点）。
-       * **不含**右半那颗启动方式下拉段（那是 segmented 的第二段，菜单里没有它的位置）。
-       *
-       * 为什么不做成"从 MetaDownloadButton 里拆一个子组件来复用"：那个组件的模板是
-       * 「按钮 + 下拉段 + 更换位置 + 入库」一整套动作栏逻辑，拆出来的公共部分只有
-       * 一个 n-button 的 8 个 prop —— 为它单独造一个组件、再让两边都依赖它，
-       * 换来的耦合比抄这十来行更大。所以这里在 renderOption 里直接渲染同一颗
-       * n-button（见 renderOption），复用变量与 theme token，视觉完全一致。
-       */
     },
-    {
+    richOption({
       key: 'status',
       label: `游玩状态：${playStatusLabel(current)}`,
+      description: `当前：${playStatusLabel(current)} · 点击展开 5 个状态`,
+      menuIcon: 'i-lucide-bookmark',
       disabled: savingStatus.value || !work.value,
-      children: LIBRARY_PLAY_STATUSES.map((item) => ({
-        key: `status:${item.value}`,
-        label: item.value === current ? `✓ ${item.label}` : item.label,
-      })),
-    },
+      children: LIBRARY_PLAY_STATUSES.map((item) =>
+        richOption({
+          key: `status:${item.value}`,
+          label: item.label,
+          description: LIBRARY_PLAY_STATUS_META[item.value].description,
+          menuIcon: LIBRARY_PLAY_STATUS_META[item.value].icon,
+          selected: item.value === current,
+        }),
+      ),
+    }),
+    richOption({
+      key: 'cover',
+      label: '更改封面图片',
+      description: '选择一张本地图片替换游戏库封面',
+      menuIcon: 'i-lucide-image',
+      disabled: coverImageSaving.value || !work.value,
+    }),
     { type: 'divider', key: 'divider' },
-    {
+    richOption({
       key: 'remove',
       label: '从库中删除',
+      description: '移除作品及封面缓存（游玩记录保留）',
+      menuIcon: 'i-lucide-trash-2',
+      danger: true,
       disabled: removing.value || !work.value,
-    },
+    }),
   ]
 })
 
 /**
- * 自定义渲染：只把「开始游戏」那一项的**内容**换成真按钮，其余交给 naive 默认渲染。
- *
- * ⚠️ 为什么是 render-label 而不是 render-option（2026-12-14 修 bug，用户报
- * 「cover右键下拉菜单 启动游戏按钮检查 bug 无法启动」）：
- *   naive 的 DropdownOption 里，整条选项的 `<div data-dropdown-option>` 与它身上的
- *   `onClick / onMouseenter` 是**组件自己在 render 里拼好**的，`render-option` 拿到的
- *   就是那个 node，返回值会**整体替换**掉它（DropdownOption.mjs 末尾：
- *   `if (renderOption) return renderOption({ node, option })`）。之前返回一个只包着
- *   n-button 的 div，等于把承载点击逻辑的那个 div 扔了 —— 按钮长得对、也确实被点了，
- *   但 onClick 没人接，表现为「点了没反应、菜单不关、也不启动」。
- *   render-label 只替换 label 那一格的内容，外层 `<div data-dropdown-option>`、
- *   `.n-dropdown-option-body` 以及它的 onClick 全部原样保留 —— 点按钮 → 冒泡到
- *   option body → naive 走 doSelect(key) → onSelect('launch')。
- *
- * 于是两个样式需要配套（见文件末尾非 scoped 那段）：
- *   · label 容器是 `white-space: nowrap; flex: 1` 且行高被 optionHeight(32px) 卡着，
- *     35.2px 的按钮直接塞进去会被压/溢出 —— 包一层 .lib-ctx-launch-row 撑开高度，
- *     并把行高、nowrap 在容器里重置掉。
- *   · naive 默认还在 label 左边渲染 prefix 占位（--n-option-prefix-width，默认 32px），
- *     按钮左边会凹进去一块。给这一项把 prefix 宽度归零，按钮才真正撑满菜单宽度。
- * 键盘上下仍能选中这一项、回车仍能触发 —— tree 与 doSelect 都没被动过。
+ * 自定义渲染：只把「开始游戏」那一项换成真按钮 + 说明；其余项统一走富行渲染
+ * （图标底座 + 标题 + 说明 + 选中对勾）。
+ * 必须用 render-label 而不是 render-option：外层承载点击事件的节点由 naive 保留。
  */
 const renderLabel: RenderLabel = (option) => {
-  // 非 launch 项原样交回 naive 的 label（字符串 / VNode 都行）
-  if (option.key !== 'launch') return option.label as VNodeChild
+  if (option.key !== 'launch') return renderRichDropdownRow(option)
   const isLaunching = launching.value
   const isRunning = Boolean(running.value)
-  // 与 MetaDownloadButton 完全同一套三态（运行中要显示「运行中」并禁用）
   const text = isLaunching ? '启动中' : isRunning ? '运行中' : '开始游戏'
+  const desc = isLaunching
+    ? '正在启动游戏'
+    : isRunning
+      ? '游戏正在运行'
+      : '使用库内记录的位置启动游戏'
   return h('div', { class: 'lib-ctx-launch-row' }, [
     h(
       NButton,
       {
         type: 'primary',
         block: true,
-        // 与 /works 那颗**同档尺寸**：不写 size（naive 默认 medium = 35.2px 高、6px 圆角、
-        // 14px 字号）。先前写成 size="small" 会变成 28px/4px，与详情页那颗明显不是同一个观感
-        // ——用户要的是"复用 work 的开始游戏 btn"，尺寸也是长相的一部分。
         disabled: isLaunching || isRunning || !work.value,
         loading: isLaunching,
-        // 与 /works 那颗同一份 title 口径：告诉用户点下去会用哪个程序 / 为什么点不了
         title: isRunning ? '游戏正在运行' : '开始游戏',
       },
       {
@@ -258,6 +256,7 @@ const renderLabel: RenderLabel = (option) => {
         default: () => text,
       },
     ),
+    h('span', { class: 'lib-ctx-launch-desc' }, desc),
   ])
 }
 
@@ -274,7 +273,11 @@ const renderLabel: RenderLabel = (option) => {
 watch(
   () => props.show,
   (open) => {
-    if (open) confirmRemoveOpen.value = false
+    if (open) {
+      confirmRemoveOpen.value = false
+      coverChangeOpen.value = false
+      coverPickPath.value = ''
+    }
     setPageScrollLocked(open)
   },
 )
@@ -362,6 +365,53 @@ function onSelect(key: string) {
   }
   if (key === 'remove') {
     confirmRemoveOpen.value = true
+    return
+  }
+  if (key === 'cover') {
+    void startCoverChange()
+  }
+}
+
+/** 选一张本地图片作为封面；选完先弹三选一确认，不直接写库 */
+async function startCoverChange() {
+  const target = work.value
+  if (!target || coverImageSaving.value) return
+  let picked = ''
+  try {
+    picked = await libraryApi.pickImageFile(`选择「${target.name || target.workId}」的封面图片`)
+  } catch (err) {
+    toastError('打开图片选择框失败', { description: toMessage(err) })
+    return
+  }
+  if (!picked) return
+  coverPickPath.value = picked
+  coverChangeOpen.value = true
+}
+
+/** 确认框里的落法：true = 保存到 covers/，false = 只记路径 */
+async function applyCoverChange(copyInto: boolean) {
+  const target = work.value
+  const path = coverPickPath.value.trim()
+  if (!target || !path || coverImageSaving.value) return
+  coverImageSaving.value = true
+  try {
+    await libraryApi.setWorkImage({
+      workId: target.workId,
+      source: target.source as LibrarySource,
+      kind: 'cover',
+      absPath: path,
+      copyInto,
+    })
+    void library.refreshCover(target.workId, target.source as LibrarySource)
+    coverChangeOpen.value = false
+    toastSuccess('封面已更换', {
+      description: copyInto ? '已保存到 covers/' : '只记录了图片路径',
+    })
+    emit('changed')
+  } catch (err) {
+    toastError('更换封面失败', { description: toMessage(err) })
+  } finally {
+    coverImageSaving.value = false
   }
 }
 
@@ -445,69 +495,41 @@ async function doRemove() {
 }
 </script>
 
-<!-- n-dropdown 的浮层是 teleport 到 body 的，scoped 样式命中不了里面的选项，
-     所以这条必须写非 scoped（与 LibraryPage 里 .add-game-modal 同一处理）。 -->
+<!-- n-dropdown 的浮层 teleport 到 body，非 scoped 样式放这里 -->
 <style>
-/* 「开始游戏」那一行（2026-12-13 用户「开始游戏选项样式 可以复用work的开始游戏btn」）。
-   renderLabel 把这一项的**内容**换成了真按钮（n-button type=primary，与 /works 那颗
-   同一套 theme token：品牌实心底、--color-text-on-brand 文字、6px 圆角、
-   play/activity 图标）。
-
-   这里只负责把这一行**包住按钮的容器**摆好，不碰按钮自己的颜色 ——
-   颜色、hover、禁用透明度全部由 naive Button 主题给（见 styles/naiveTheme.ts 的
-   buttonLike），这样它与 /works 那颗是同一个来源，将来改主题两边一起变。
-   容器给 6px 内边距：让按钮不贴菜单两侧边缘，也不压住下面那条分割线。
-
-   ⚠️ 下面三条都是为了「按钮装进 naive 的 label 格子里还能保持原尺寸」（2026-12-14）：
-     · line-height: normal —— label 容器的行高是 optionHeight(32px)，按钮 35.2px 高，
-       不重置的话整行会被行高撑成 32px 而按钮溢出/被裁；
-     · white-space: normal —— label 容器是 nowrap，按钮里的文字本来不会换行，
-       留着 nowrap 只是让"启动中…"这种文案在极窄窗口下不至于从按钮里溢出去；
-     · padding 上下给足，让 35.2px 的按钮在 32px 行高里也有 4~6px 的呼吸空间。 */
+/* 「开始游戏」一项：品牌色实心按钮 + 一行说明（保留 2026-12-13 的按钮样式要求） */
 .lib-ctx-launch-row {
-  padding: 4px 8px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+  padding: 2px 0;
   line-height: normal;
   white-space: normal;
 }
 
-/* 按钮撑满这一行宽度（block 已经做了 100%，这里只是保证父容器不会收缩成内容宽） */
 .lib-ctx-launch-row .n-button {
   width: 100%;
 }
 
-/* 那两条「修正」只作用于「装着 launch 行的那条 option」，靠 :has() 精确限定，
-   不影响同一个菜单里别的选项（游玩状态 / 从库中删除 仍然保留正常缩进与行高）。
-   optionHeightMedium 是 32px，这里让它按内容自适应：按钮 35.2px + 上下 padding。
-   注意 body 自己还带着 --disabled / --pending / --active 这些修饰类（naive 把它们
-   加在 body 上，不在 option 上），所以下面改的是 body 自身。 */
-.n-dropdown-option > .n-dropdown-option-body:has(> .n-dropdown-option-body__label > .lib-ctx-launch-row) {
-  height: auto;
-  line-height: normal;
-  padding: 0;
-  /* naive 的禁用态会给整条 body 压 40% 透明；按钮自己有禁用样式，再压一层会变成
-     "灰上加灰"，与 /works 那颗禁用态对不上。这里把 body 的透明度还原，只让按钮自己表达。 */
-  opacity: 1;
+.lib-ctx-launch-desc {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--color-text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
+/* 这一项不铺整行 hover 底：里面就是品牌色实心按钮，整行底色会在按钮四周漏一圈方块；
+   禁用态由按钮自己表达，body 不再叠 opacity */
 .n-dropdown-option
-  > .n-dropdown-option-body:has(> .n-dropdown-option-body__label > .lib-ctx-launch-row)
-  > .n-dropdown-option-body__prefix,
-.n-dropdown-option
-  > .n-dropdown-option-body:has(> .n-dropdown-option-body__label > .lib-ctx-launch-row)
-  > .n-dropdown-option-body__suffix {
-  width: 0;
-  min-width: 0;
-  padding: 0;
+  > .n-dropdown-option-body:has(> .n-dropdown-option-body__label > .lib-ctx-launch-row) {
+  opacity: 1 !important;
 }
-
-/* 这一项不要把 naive 的 hover 底色铺出来：里面整块是品牌色实心按钮，
-   再垫一层 --n-option-color-hover 只会在按钮上下左右漏出一圈方块。
-   仍保留 pending（键盘选中）与 active 两态的底色 —— 那时按钮可能正被键盘"指着"，
-   需要这层提示。 */
 .n-dropdown-option
-  > .n-dropdown-option-body:has(> .n-dropdown-option-body__label > .lib-ctx-launch-row):not(
-    .n-dropdown-option-body--pending
-  ):not(.n-dropdown-option-body--active)::before {
-  background-color: transparent;
+  > .n-dropdown-option-body:has(> .n-dropdown-option-body__label > .lib-ctx-launch-row)::before {
+  background-color: transparent !important;
 }
 </style>
