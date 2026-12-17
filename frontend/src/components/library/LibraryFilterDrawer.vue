@@ -11,8 +11,7 @@
          （与「添加游戏」弹窗同一套 mask 观感）、内容区可滚；
        · 数据源 / 游戏状态：多选 chip 组，不选任何一项 = 该维度不限制；
        · 标签：chip 输入 + 库里标签下拉建议 + AND/OR 切换；
-       · 添加时间：快捷档（全部 / 近 7 天 / 近 30 天 / 近 90 天 / 今年 / 自定义）
-         + 自定义时出现 n-date-picker range；
+       · 添加时间：快捷档（全部（默认）/ 近一周 / 近一月 / 近一年，均为滚动周期）；
        · 排序：排序依据（6 项）+ 升序/降序切换按钮；
        · 生效：底部「应用」按钮点下去才生效（不是即时生效）；
        · 附加：底部「清除全部」一键回到默认。
@@ -50,21 +49,16 @@
         <div class="filter-section">
           <div class="flex items-center gap-2">
             <span class="filter-label">标签</span>
-            <!-- AND / OR 切换：用户要求「AND / OR 都做，抽屉里给一个切换开关」。
-                 用 n-radio-group 块状按钮而不是 n-switch：两个状态都是"正常选项"，
-                 没有哪个是"关掉"，开关语义会暗示其中一个是不活跃的。
-                 文字写「同时满足 / 任一满足」而不是 AND/OR —— 中文界面上
-                 AND/OR 对不写代码的人也未必一眼看懂。 -->
-            <n-radio-group
-              v-model:value="draft.tagMode"
-              size="small"
-              class="ml-auto"
-              name="tag-match-mode"
+            <!-- AND / OR 切换：2026-12-17 用户「同时满足或任意满足使用滑块 and or 来控制筛选逻辑」。
+                 用 SegmentedControl（dsh-ui-design 分段控件滑块），文案直接写 AND / OR。 -->
+            <SegmentedControl
+              class="tag-mode-seg ml-auto"
+              :model-value="draft.tagMode"
+              :options="TAG_MODE_OPTIONS"
               aria-label="标签匹配方式"
-            >
-              <n-radio-button value="and">同时满足</n-radio-button>
-              <n-radio-button value="or">任一满足</n-radio-button>
-            </n-radio-group>
+              size="medium"
+              @update:model-value="(value) => (draft.tagMode = value === 'or' ? 'or' : 'and')"
+            />
           </div>
 
           <TagFilterInput v-model="draft.tags" :options="tagOptions" label="标签筛选" />
@@ -78,34 +72,18 @@
         <!-- ④ 添加时间 -->
         <div class="filter-section">
           <span class="filter-label">添加时间</span>
-          <div class="flex flex-wrap gap-1.5">
-            <button
-              v-for="option in ADDED_TIME_OPTIONS"
-              :key="option.value"
-              type="button"
-              class="multi-chip"
-              :class="{ 'multi-chip--on': draft.addedPreset === option.value }"
-              :aria-pressed="draft.addedPreset === option.value"
-              @click="selectPreset(option.value)"
-            >
-              {{ option.label }}
-            </button>
-          </div>
-
-          <!-- 自定义区间：只在档位是「自定义」时出现（省下平时的高度）。
-               value-format 用 yyyy-MM-dd 与 composable 里的 toDayKey 对齐，
-               后端/库里的 created_at 也是按本地日期比较的。 -->
-          <n-date-picker
-            v-if="draft.addedPreset === 'custom'"
-            v-model:formatted-value="customRange"
-            type="daterange"
-            value-format="yyyy-MM-dd"
-            size="small"
-            clearable
-            class="w-full"
-            start-placeholder="起始日期"
-            end-placeholder="结束日期"
+          <!-- 时间档位：dsh-ui-design「分段控件」滑块（2026-12-17 用户「年月选择使用 skill 滑块样式，
+               library 筛选界面日期选择一样」）；2026-12-17 改为 全部(默认)/近一周/近一月/近一年。 -->
+          <SegmentedControl
+            class="added-time-seg"
+            :model-value="draft.addedPreset"
+            :options="addedTimeOptions"
+            aria-label="添加时间"
+            size="medium"
+            block
+            @update:model-value="(value) => selectPreset(value as AddedTimePreset)"
           />
+
         </div>
 
         <!-- ⑤ 排序 -->
@@ -173,7 +151,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { NButton, NDatePicker, NDrawer, NDrawerContent, NRadioButton, NRadioGroup } from 'naive-ui'
+import { NButton, NDrawer, NDrawerContent } from 'naive-ui'
 import type { LibraryWork } from '../../services/libraryService'
 import {
   ADDED_TIME_OPTIONS,
@@ -189,6 +167,7 @@ import type {
   TagOption,
 } from '../../composables/useLibraryFilter'
 import TagFilterInput from './TagFilterInput.vue'
+import SegmentedControl from '../ui/SegmentedControl.vue'
 import FilterChipMultiGroup from './FilterChipMultiGroup.vue'
 
 const props = defineProps<{
@@ -210,6 +189,15 @@ const emit = defineEmits<{
   apply: []
   reset: []
 }>()
+
+/** 标签匹配方式：AND（同时满足）/ OR（任一满足） */
+const TAG_MODE_OPTIONS = [
+  { value: 'and', label: 'AND' },
+  { value: 'or', label: 'OR' },
+]
+
+/** 时间档位选项（转成可变数组给 SegmentedControl 的 options prop） */
+const addedTimeOptions = ADDED_TIME_OPTIONS.map((option) => ({ value: option.value, label: option.label }))
 
 /** n-drawer 的 v-model:show 需要一个本地可写 ref；变化再抛给父级 */
 const showRef = ref(props.show)
@@ -253,43 +241,12 @@ const hasAnyDraftCondition = computed(() => activeFilterCount(props.draft) > 0)
 /** 已应用里有没有条件（决定"清除全部"是否可点） */
 const anyCondition = computed(() => activeFilterCount(props.applied) > 0)
 
-/**
- * 自定义区间的双向绑定：n-date-picker 的 formatted-value 是 [string, string] | null，
- * 而草稿里存的是两个独立字符串（addedFrom / addedTo）。
- * 这里做一层转换，让「清空日历」也能正确落回空串 —— 否则清空后草稿里还留着旧日期，
- * 看起来日历是空的、筛出来却还是旧范围。
- */
-const customRange = computed<[string, string] | null>({
-  get: (): [string, string] | null => {
-    if (props.draft.addedFrom && props.draft.addedTo) {
-      return [props.draft.addedFrom, props.draft.addedTo]
-    }
-    return null
-  },
-  set: (value: [string, string] | null) => {
-    if (Array.isArray(value) && value.length === 2 && value[0] && value[1]) {
-      props.draft.addedFrom = value[0]
-      props.draft.addedTo = value[1]
-    } else {
-      props.draft.addedFrom = ''
-      props.draft.addedTo = ''
-    }
-  },
-})
-
-/**
- * 选时间档位。
- *
- * 点「自定义」时**保留**已经填过的日期（用户可能只是想回去改一下），
- * 点其它档位时清掉自定义日期 —— 不然日期还留在草稿里，下次点回「自定义」
- * 会突然冒出一段上次的区间，看起来像自己填的。
- */
+/** 选时间档位：全部 / 近一周 / 近一月 / 近一年（都是滚动周期） */
 function selectPreset(preset: AddedTimePreset) {
   props.draft.addedPreset = preset
-  if (preset !== 'custom') {
-    props.draft.addedFrom = ''
-    props.draft.addedTo = ''
-  }
+  // 自定义日期已移除；清掉旧草稿里可能残留的起止日期，避免旧 localStorage 数据干扰
+  props.draft.addedFrom = ''
+  props.draft.addedTo = ''
 }
 
 function toggleOrder() {
@@ -349,6 +306,20 @@ function applyDraft() {
   border-color: var(--color-primary);
 }
 
+/* 时间档位滑块：6 个选项在 380px 抽屉里用紧凑内边距 + 小一号字，避免换行/溢出 */
+.added-time-seg :deep(.seg-opt) {
+  padding: 0 4px;
+  gap: 2px;
+  font-size: 12px;
+}
+
+/* AND / OR 滑块：抽屉里和标签标题同一行，紧凑一点 */
+.tag-mode-seg :deep(.seg-opt) {
+  padding: 0 12px;
+  font-size: 12px;
+  min-width: 44px;
+}
+
 /* chip 样式与 FilterChipMultiGroup 内部的一致（那是 scoped 的，这里要用一份）
    —— 抽屉里的"时间档位"与"排序依据"都复用这套外观，保证同一抽屉内视觉统一。 */
 .multi-chip {
@@ -370,6 +341,12 @@ function applyDraft() {
   border-color: var(--color-border-dark);
 }
 .multi-chip--on {
+  color: var(--color-brand-text);
+  background: var(--color-primary-light);
+  border-color: var(--color-primary);
+  font-weight: 500;
+}
+.multi-chip--on:hover {
   color: var(--color-brand-text);
   background: var(--color-primary-light);
   border-color: var(--color-primary);

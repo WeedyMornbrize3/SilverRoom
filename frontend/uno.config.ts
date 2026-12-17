@@ -143,8 +143,9 @@ export default defineConfig({
     'icon-xl': 'w-8 h-8 text-[32px] leading-none',
 
     // ---------- 卡片（留给没有换成 n-card 的容器，如 TODO 列表滚动区）----------
-    // Flat：用 1px 边框 + 直角区分层级，不用投影（2026-11-25 用户要求全站卡片方形）。
-    'card': 'bg-card rounded-none border-theme p-5',
+    // Flat：用 1px 边框 + 圆角 10px 区分层级，不用投影（2026-12-17 起大部分卡片改圆角 10px，
+    // 与 naiveTheme 的 Card.borderRadius 一致；work 页卡片与 library 卡片容器单独保持方角）。
+    'card': 'bg-card rounded-[10px] border-theme p-5',
 
     // ---------- 顶部栏 ----------
     'titlebar': 'fixed top-0 left-0 right-0 h-[30px] flex items-center justify-between px-3 bg-base text-secondary z-[1100] select-none border-b-theme-light',

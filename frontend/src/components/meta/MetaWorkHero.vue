@@ -65,9 +65,16 @@
 
     <div class="work-hero-body">
       <div class="flex-1 min-w-0 flex flex-col gap-2.5">
-        <p v-if="kickerParts.length" class="work-hero-kicker">
+        <!-- 来源单独成一段（2026-12-17 用户第 8 条）：在 steam/dlsite/vndb 文字前放
+             本地打包的 SourceIcon；其余 meta 信息（社团/发售日/形式/评分）顺序不变。
+             source 缺省时退化为纯文字，兼容只传 sourceLabel 的老调用。 -->
+        <p v-if="sourceLabel || kickerParts.length" class="work-hero-kicker">
+          <span v-if="sourceLabel" class="work-hero-source">
+            <SourceIcon v-if="source" :source="source" :size="13" />
+            <span>{{ sourceLabel }}</span>
+          </span>
           <template v-for="(part, index) in kickerParts" :key="part">
-            <span v-if="index > 0" class="work-hero-dot" aria-hidden="true">·</span>
+            <span v-if="sourceLabel || index > 0" class="work-hero-dot" aria-hidden="true">·</span>
             <span>{{ part }}</span>
           </template>
         </p>
@@ -103,6 +110,7 @@ import { NButton } from 'naive-ui'
 import type { WorkMeta } from '../../services/metaService'
 import MetaWorkStatus from './MetaWorkStatus.vue'
 import type { LibraryPlayStatus } from '../../services/libraryService'
+import SourceIcon from '../ui/SourceIcon.vue'
 
 /** hero 里最多显示几个标签（其余折成「+N」，避免把标题挤爆） */
 const HERO_TAG_LIMIT = 10
@@ -118,6 +126,8 @@ const props = withDefaults(
     tags?: string[]
     /** 来源名称（DLsite / Steam），显示在标题上方 */
     sourceLabel?: string
+    /** 来源标识（dlsite / steam / vndb），用于在来源文字前渲染图标 */
+    source?: string
     /** 作品是否已在游戏库里（决定右上角那颗状态胶囊显不显示） */
     stored?: boolean
     /** 游玩状态（想玩 / 在玩 / 玩过 / 搁置 / 弃坑） */
@@ -130,6 +140,7 @@ const props = withDefaults(
     coverSrc: '',
     tags: () => [],
     sourceLabel: '',
+    source: '',
     stored: false,
     playStatus: 'wishlist',
     playStatusSaving: false,
@@ -260,7 +271,7 @@ watch(
  */
 const kickerParts = computed(() => {
   const parts: string[] = []
-  if (props.sourceLabel) parts.push(props.sourceLabel)
+  // 来源已在模板里单独渲染（带图标），这里不再拼进字符串数组
   if (props.work.maker) parts.push(props.work.maker)
   if (props.work.releaseDate) parts.push(props.work.releaseDate)
   if (props.work.workType) parts.push(props.work.workType)
@@ -412,6 +423,13 @@ const kickerParts = computed(() => {
 
 .work-hero-dot {
   opacity: 0.6;
+}
+
+/* 来源图标 + 来源名：同一行，间距 5px（图标颜色走 currentColor，自动跟 hero 小字一致） */
+.work-hero-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .work-hero-title {

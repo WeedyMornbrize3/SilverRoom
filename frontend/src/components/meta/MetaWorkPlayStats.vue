@@ -172,6 +172,7 @@
                   {{ play.daysSpan }}
                 </span>
                 <n-select
+                  to="body"
                   :value="dayView"
                   :options="dayViewOptions"
                   size="small"

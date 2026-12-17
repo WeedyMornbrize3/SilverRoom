@@ -26,6 +26,9 @@ func (s *TodoService) rowToTodo(row map[string]interface{}) model.Todo {
 		Completed: row["completed"].(int64) == 1,
 	}
 
+	if sortOrder, ok := row["sort_order"].(int64); ok {
+		todo.SortOrder = sortOrder
+	}
 	if desc, ok := row["description"].(string); ok {
 		todo.Description = desc
 	}
@@ -46,7 +49,10 @@ func (s *TodoService) Create(ctx context.Context, dto model.CreateTodoDTO) (*mod
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
-	query := `INSERT INTO todos (title, description, priority) VALUES (?, ?, ?)`
+	// sort_order = COALESCE(MIN(sort_order), 0) - 1：新条目排在最上面，
+	// 与前端 todos.unshift(todo) 的展示保持一致。
+	query := `INSERT INTO todos (title, description, priority, sort_order)
+		SELECT ?, ?, ?, COALESCE(MIN(sort_order), 0) - 1 FROM todos`
 	if err := s.DB.Execute(ctx, query, dto.Title, dto.Description, dto.Priority); err != nil {
 		if errors.Is(err, context.Canceled) {
 			return nil, fmt.Errorf("创建被取消: %w", err)
@@ -70,7 +76,7 @@ func (s *TodoService) GetByID(ctx context.Context, id int64) (*model.Todo, error
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
-	query := `SELECT id, title, description, priority, completed, created_at, updated_at FROM todos WHERE id = ?`
+	query := `SELECT id, title, description, priority, completed, sort_order, created_at, updated_at FROM todos WHERE id = ?`
 	row, err := s.DB.QueryRow(ctx, query, id)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -91,7 +97,7 @@ func (s *TodoService) GetAll(ctx context.Context) ([]model.Todo, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
-	query := `SELECT id, title, description, priority, completed, created_at, updated_at FROM todos ORDER BY completed ASC, priority DESC, created_at DESC`
+	query := `SELECT id, title, description, priority, completed, sort_order, created_at, updated_at FROM todos ORDER BY sort_order ASC, id DESC`
 	rows, err := s.DB.Query(ctx, query)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -120,7 +126,7 @@ func (s *TodoService) GetByStatus(ctx context.Context, completed bool) ([]model.
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
-	query := `SELECT id, title, description, priority, completed, created_at, updated_at FROM todos WHERE completed = ? ORDER BY completed ASC, priority DESC, created_at DESC`
+	query := `SELECT id, title, description, priority, completed, sort_order, created_at, updated_at FROM todos WHERE completed = ? ORDER BY sort_order ASC, id DESC`
 	rows, err := s.DB.Query(ctx, query, completedInt)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -289,6 +295,35 @@ func (s *TodoService) DeleteAll(ctx context.Context) error {
 		return fmt.Errorf("删除 TODO 失败: %w", err)
 	}
 	return nil
+}
+
+// Reorder 按给定 id 顺序重写自定义排序（0,1,2...）。
+//
+// 前端整卡拖拽落位 / 键盘 Alt+↑↓ 调整后调用：先乐观更新本地列表，再以这里为准落盘。
+// ids 必须是**完整的全局顺序**（筛选状态下的局部顺序由前端映射回全局后传入）。
+// 空数组直接返回；不存在的 id 不会报错（UPDATE 影响 0 行）。
+func (s *TodoService) Reorder(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	return s.DB.Transaction(ctx, func(txCtx context.Context) error {
+		for i, id := range ids {
+			if err := s.DB.Execute(txCtx, `UPDATE todos SET sort_order = ? WHERE id = ?`, i, id); err != nil {
+				if errors.Is(err, context.Canceled) {
+					return fmt.Errorf("调整排序被取消: %w", err)
+				}
+				if errors.Is(err, context.DeadlineExceeded) {
+					return fmt.Errorf("调整排序超时: %w", err)
+				}
+				return fmt.Errorf("调整 TODO 排序失败: %w", err)
+			}
+		}
+		return nil
+	})
 }
 
 // ===== 统计 =====

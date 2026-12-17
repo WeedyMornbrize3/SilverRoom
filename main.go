@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 	"github.com/wailsapp/wails/v3/pkg/services/sqlite"
 )
 
@@ -122,10 +123,24 @@ func main() {
 			TitleBar:                application.MacTitleBarHiddenInset,
 		},
 		BackgroundColour: application.NewRGB(255, 255, 255),
-		URL:              "/",
+		// 文件拖放（2026-12-17 用户第 4 条）：拖入 exe 文件 → 由游戏库页按 exe 名多源搜索添加。
+		// 只有带 data-file-drop-target 属性的元素（游戏库页根节点）接受拖放，其它页面不响应。
+		EnableFileDrop: true,
+		URL:            "/",
 	})
 
 	windowService.Window = win
+
+	// 把系统文件拖放事件转发给前端（2026-12-17 用户第 4 条）：
+	// 前端 LibraryPage 监听 "files-dropped"，筛出 .exe 后走「选择主源 → 多源搜索 → 入库」。
+	win.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
+		files := event.Context().DroppedFiles()
+		details := event.Context().DropTargetDetails()
+		application.Get().Event.Emit("files-dropped", map[string]any{
+			"files":   files,
+			"details": details,
+		})
+	})
 
 	// 系统托盘：窗口「隐藏到后台」之后唯一的唤回入口，必须在这里创建。
 	// 菜单里额外给一个明确的「退出程序」，否则隐藏后只能靠任务管理器结束。

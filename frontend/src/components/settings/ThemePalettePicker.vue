@@ -66,14 +66,19 @@
         </n-color-picker>
 
         <n-popselect
+          v-model:show="presetOpen"
           :value="presetValue"
           :options="presetOptions"
           trigger="click"
           placement="bottom-start"
           @update:value="themeStore.setThemeId"
         >
-          <button type="button" class="palette-hub" title="选择配色" aria-label="选择配色">
-            <span class="i-lucide-chevron-down icon-xs" aria-hidden="true" />
+          <button type="button" class="palette-hub" title="选择配色" aria-label="选择配色" :aria-expanded="presetOpen">
+            <span
+              class="i-lucide-chevron-down icon-xs palette-hub-arrow"
+              :class="{ 'palette-hub-arrow--open': presetOpen }"
+              aria-hidden="true"
+            />
           </button>
         </n-popselect>
       </template>
@@ -87,7 +92,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { NButton, NColorPicker, NPopselect } from 'naive-ui'
 import { useThemeStore } from '../../stores/Theme'
 import type { PaletteKey } from '../../stores/Theme'
@@ -95,6 +100,9 @@ import { CUSTOM_THEME_ID, CUSTOM_THEME_NAME, THEME_PRESETS } from '../../styles/
 import { hexToRgbString, paletteToQuadrant } from '../../utils/color'
 
 const themeStore = useThemeStore()
+
+/** 中心 hub 的配色下拉是否展开（控制箭头旋转） */
+const presetOpen = ref(false)
 
 const isCustom = computed(() => themeStore.isCustom)
 
@@ -226,5 +234,14 @@ const presetOptions = computed(() => [
 .palette-hub:hover {
   color: var(--color-brand-text);
   box-shadow: 0 0 0 1px var(--color-brand-text);
+}
+
+/* 下拉箭头：展开时旋转 180°（2026-12-17 用户「所有下拉框的箭头添加旋转css」） */
+.palette-hub-arrow {
+  transition: transform var(--motion-base) var(--ease-enter);
+}
+
+.palette-hub-arrow--open {
+  transform: rotate(180deg);
 }
 </style>

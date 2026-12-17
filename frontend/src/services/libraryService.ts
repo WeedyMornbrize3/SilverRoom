@@ -12,6 +12,7 @@
 import { LibraryService } from '../../bindings/SilverRoom/internal/service'
 import type { LibraryWork, TagSet } from '../../bindings/SilverRoom/internal/model/models.js'
 import type { WorkMeta } from './metaService'
+import { sourceLabelOf } from './sources'
 
 export type { LibraryWork, TagSet }
 
@@ -22,17 +23,9 @@ export const LIBRARY_SOURCE_DLSITE: LibrarySource = 'dlsite'
 export const LIBRARY_SOURCE_STEAM: LibrarySource = 'steam'
 export const LIBRARY_SOURCE_VNDB: LibrarySource = 'vndb'
 
-/** 来源显示名（界面统一用它，避免各组件各写一套三元判断） */
+/** 来源显示名（界面统一用它，避免各组件各写一套三元判断；元数据在 services/sources.ts） */
 export function librarySourceLabel(source: string): string {
-  switch (String(source).toLowerCase()) {
-    case 'steam':
-      return 'Steam'
-    case 'vndb':
-      return 'VNDB'
-    case 'dlsite':
-    default:
-      return 'DLsite'
-  }
+  return sourceLabelOf(source)
 }
 
 /**
@@ -151,6 +144,11 @@ export interface StoreInOptions {
   gameFolder?: string
   /** 文件夹名，用来在多个 exe 里挑与它匹配最多的主程序 */
   gameFolderName?: string
+  /**
+   * 其他来源的匹配结果（2026-12-17 第 3 条）：入库时用它们补齐主记录缺失字段。
+   * 主源优先、只补空值；由扫描流程把同一文件夹匹配到的其他来源行传进来。
+   */
+  supplements?: { source: LibrarySource; workId: string }[]
 }
 
 /**
@@ -244,6 +242,7 @@ export const libraryApi = {
       gamePath: options.gamePath ?? '',
       gameFolder: options.gameFolder ?? '',
       gameFolderName: options.gameFolderName ?? '',
+      supplements: options.supplements ?? [],
     })
     return ensure<LibraryMeta>(result as LibraryMeta | null, '入库失败：后端未返回作品数据')
   },

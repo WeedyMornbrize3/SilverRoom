@@ -30,7 +30,12 @@
           <span class="rank-name text-primary" :title="item.name">{{ item.name }}</span>
           <!-- 副信息：来源 + 次数 + 最后一次。次数为 0 说明这段只有日桶老数据，不显示 -->
           <span class="rank-meta text-tertiary">
-            {{ sourceLabel(item.source) }}
+            <!-- 来源图标（本地打包，CSS mask + currentColor 跟随文字主题）+ 来源名；
+                 未知来源仍由 sourceLabelOf 兜底显示「未知来源」。无 source 的脏数据不画图标。 -->
+            <span class="rank-source">
+              <SourceIcon v-if="item.source" :source="item.source" :size="12" />
+              <span>{{ sourceLabelOf(item.source) }}</span>
+            </span>
             <template v-if="item.sessions > 0"> · 启动 {{ item.sessions }} 次</template>
             <template v-if="item.lastPlayedAt"> · 最后 {{ lastPlayedText(item.lastPlayedAt) }}</template>
           </span>
@@ -58,7 +63,9 @@ import { computed } from 'vue'
 import { NSkeleton } from 'naive-ui'
 import { formatDuration } from '../../utils/statsChart'
 import { chartSeriesColors } from '../../utils/chartColors'
+import { sourceLabelOf } from '../../services/sources'
 import { useThemeStore } from '../../stores/Theme'
+import SourceIcon from '../ui/SourceIcon.vue'
 import type { PlayWorkRank } from '../../services/statsService'
 
 const props = withDefaults(
@@ -94,13 +101,6 @@ function rankClass(index: number): string {
   if (index === 1) return 'rank-badge--silver'
   if (index === 2) return 'rank-badge--bronze'
   return ''
-}
-
-function sourceLabel(source: string): string {
-  if (source === 'steam') return 'Steam'
-  if (source === 'vndb') return 'VNDB'
-  if (source === 'dlsite') return 'DLsite'
-  return source || '未知来源'
 }
 
 /**
@@ -171,6 +171,15 @@ function lastPlayedText(raw: string): string {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 来源图标 + 来源名同一行居中；vertical-align: top 让 14.3px 的行盒与父级行高对齐，
+   避免 inline-flex 的基线落在图标底部导致后面的「· 启动 N 次」高低错位 */
+.rank-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: top;
 }
 
 .rank-value {

@@ -8,6 +8,33 @@
 // 注意：frontend/bindings/ 是 wails3 generate bindings 生成的（已被 .gitignore 忽略），
 // 新克隆仓库后必须先跑一次生成命令，否则下面的 import 会解析失败。
 import { MetaApiService } from '../../bindings/SilverRoom/internal/service/getMeta'
+import type { LibrarySource } from './libraryService'
+
+/** 统一多源匹配的单个候选（后端 SourceSearchItem） */
+export interface SourceMatchItem {
+  id: string
+  name: string
+  cover?: string
+}
+
+/** 统一多源搜索响应（后端 SourceSearchResult；所有来源同一种形状） */
+export interface SourceSearchResponse {
+  source: string
+  query: string
+  page: number
+  pageCount: number
+  perPage: number
+  total: number
+  results: SourceMatchItem[]
+}
+
+/** 手动搜索输入解析（后端 SourceInputInfo）：是不是该来源的编号、归一化后的编号 */
+export interface SourceInputInfo {
+  source: string
+  input: string
+  isId: boolean
+  id?: string
+}
 
 /** 后端返回的作品数据（DLsiteWork 的 json 形态）。字段与后端 json tag 一一对应。 */
 export interface WorkMeta {
@@ -389,6 +416,48 @@ export const metaApi = {
   async clearCache(): Promise<ClearCacheResult> {
     const raw = (await MetaApiService.ClearCache()) as Partial<ClearCacheResult> | null
     return { files: raw?.files ?? 0, bytes: raw?.bytes ?? 0, rest: raw?.rest ?? 0 }
+  },
+
+  /**
+   * 统一的多源搜索（手动搜索用，2026-12-17 第 3 条）：
+   * 按来源注册表搜索候选，返回统一结构（分页信息各来源各自给出）。
+   */
+  async searchSource(source: LibrarySource, keyword: string, page = 1): Promise<SourceSearchResponse> {
+    const raw = (await MetaApiService.SearchSource(source, keyword, page)) as Partial<SourceSearchResponse> | null
+    return {
+      source: raw?.source ?? source,
+      query: raw?.query ?? keyword,
+      page: Math.max(1, raw?.page ?? page),
+      pageCount: Math.max(1, raw?.pageCount ?? 1),
+      perPage: raw?.perPage ?? 0,
+      total: raw?.total ?? 0,
+      results: (raw?.results ?? []) as SourceMatchItem[],
+    }
+  },
+
+  /**
+   * 解析手动搜索输入：由后端该来源的 adapter 判断是不是编号（如 DLsite 的 RJ…、
+   * Steam 的纯数字 appid、VNDB 的 v17 / 纯数字）。是编号则返回归一化后的 id。
+   */
+  async resolveSourceInput(source: LibrarySource, input: string): Promise<SourceInputInfo> {
+    const raw = (await MetaApiService.ResolveSourceInput(source, input)) as Partial<SourceInputInfo> | null
+    return {
+      source: raw?.source ?? source,
+      input: raw?.input ?? input,
+      isId: Boolean(raw?.isId),
+      id: raw?.id ?? '',
+    }
+  },
+
+  /**
+   * 统一的多源匹配（扫描添加用，2026-12-17 第 3 条）：
+   * 后端按注册表里的来源 adapter 做「名字 → 最像的一个候选」；匹配不到返回 null。
+   * 新增数据源只要后端注册 adapter，这里不用改。
+   */
+  async matchSource(source: LibrarySource, keyword: string): Promise<SourceMatchItem | null> {
+    const raw = (await MetaApiService.MatchSource(source, keyword)) as Partial<SourceMatchItem> | null
+    if (!raw || !raw.id) return null
+    return { id: String(raw.id), name: raw.name ?? '', cover: raw.cover ?? '' }
   },
 
   /** 按名字搜索 Steam 商店（候选最多 10 条，无分页）。 */

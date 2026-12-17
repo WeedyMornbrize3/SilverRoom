@@ -11,6 +11,7 @@ import { useSidebarStore } from './stores/Sidebar'
 import { useAppStore } from './stores/App'
 import { syncNaiveTheme } from './styles/naive'
 import { vScrollFade } from './utils/scrollFade'
+import { installButtonRipple } from './utils/ripple'
 // ECharts 按需注册（柱状/折线/提示框/网格）。必须在使用 <VChart> 之前跑一遍，
 // 放在入口最稳：分析页是懒加载路由，但图表组件自己也会 import 这个模块（幂等）。
 import './utils/echartsSetup'
@@ -22,6 +23,8 @@ app.use(router)
 app.use(pinia)
 // 滚动容器边缘渐隐（参考 shadcn 的 scroll-fade；用法见 utils/scrollFade.ts）
 app.directive('scroll-fade', vScrollFade)
+// 全站 n-button 点击波纹（2026-12-17 用户第 4 条；naive 自带扩散光标已在 global.css 移除）
+installButtonRipple()
 
 const themeStore = useThemeStore()
 themeStore.restoreState()

@@ -5,11 +5,18 @@
           删除改用 n-popconfirm 气泡确认（原来是自己实现的「连点两下 + 移开撤销」）。
        3. 根元素是 <div> 而不是 <label>：控件之间是同级 flex item，点删除不会触发选择/复制。
        4. 点击卡片空白/文字区 = 复制「标题 + 描述」（emit copy，父组件弹 toast）；
-          指针保持默认（不加 cursor-pointer），行内控件都 .stop 冒泡，避免误复制。 -->
+          行内控件都 .stop 冒泡，避免误复制。
+       5. 整卡可拖拽排序（父组件 TodoList 通过事件委托实现）：data-todo-id 标识卡片，
+          tabindex=0 可聚焦（Alt+↑/↓ 键盘排序），aria-grabbed 标记拖拽态；
+          拖拽中的 .dragging 样式定义在下面（left/top/宽高由父组件内联设置）。 -->
 <template>
   <div
-    class="group todo-row flex items-start gap-3 px-3 py-2.5 rounded-none bg-card border-theme"
+    class="group todo-row flex items-start gap-3 px-3 py-2.5 rounded-[10px] bg-card border-theme"
     :class="selected ? 'border-brand bg-brand-light' : 'hover:border-brand'"
+    :data-todo-id="todo.id"
+    tabindex="0"
+    aria-grabbed="false"
+    aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
     @click="handleCopy"
   >
     <!-- 选择框：只表示「已选中」，用来做批量删除 -->
@@ -166,9 +173,39 @@ function formatDate(dateStr: string): string {
    --un-gradient-* 共 8 个属性、200ms + (0.4,0,0.2,1)，与 design token（160ms +
    --ease-enter）不是一套。这里改成只过渡真正会变的两项：描边色与底色。 */
 .todo-row {
+  /* 整卡拖拽排序：默认 grab，拖拽中（.dragging）变 grabbing；
+     touch-action:none 防止触摸手势被滚动抢走（鼠标滚轮滚动不受影响）。 */
+  cursor: grab;
+  touch-action: none;
   transition:
     border-color var(--motion-fast) var(--ease-enter),
-    background-color var(--motion-fast) var(--ease-enter);
+    background-color var(--motion-fast) var(--ease-enter),
+    transform var(--motion-base) var(--ease-enter),
+    box-shadow var(--motion-base) var(--ease-enter);
+}
+
+/* 拖拽中：left/top/width/height 由 TodoList 内联设为指针位置与卡片原尺寸；
+   放大 1.04 + 强阴影 + 品牌色描边 + grabbing 光标；pointer-events:none 避免挡住指针事件。 */
+.todo-row.dragging {
+  position: fixed;
+  z-index: 500;
+  margin: 0;
+  cursor: grabbing;
+  user-select: none;
+  transform: scale(1.04);
+  box-shadow: var(--color-shadow-heavy);
+  border-color: color-mix(in srgb, var(--color-primary) 55%, transparent);
+  background-color: var(--color-bg-secondary);
+  transition: none;
+  pointer-events: none;
+}
+
+/* 拖拽源卡片：拖拽期间原地隐藏并脱离文档流（同高占位接替它的位置），
+   视觉上由 TodoList 挂到 body 的 fixed 克隆体跟随指针。 */
+.todo-row.dragging-source {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* 描述块：默认只有左侧一条竖线，hover 时只有这条竖线换成品牌色。

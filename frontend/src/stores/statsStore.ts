@@ -38,7 +38,7 @@ const DEFAULT_RANGE_DAYS = 30
  * （周一那天两者完全重合），反推会显示错误的选中态。模式是用户**点出来的**，
  * 所以由用户动作直接记下来，日历改动时清掉。
  */
-export type RangeMode = 'week' | 'month' | 'year' | 'custom'
+export type RangeMode = 'week' | 'month' | 'year' | 'all' | 'custom'
 
 /** 名次榜一屏能看全的条数 */
 export const RANK_LIMIT = 10
@@ -254,6 +254,17 @@ export const useStatsStore = defineStore('stats', () => {
   }
 
   /**
+   * 全部：区间两端都空（后端按不限处理）。
+   * 2026-12-17 修复：以前点「全部」走 clearRangeMode() 把 rangeMode 置成 'custom'，
+   * SegmentedControl 收到 null → 指示块宽度 0 → 选「全部」时滑块不显示。
+   * 现在单独记成 'all'，滑块能正常停在「全部」上。
+   */
+  async function useAll(): Promise<void> {
+    rangeMode.value = 'all'
+    await setRange('', '')
+  }
+
+  /**
    * 用户在日历里自己挑了区间 / 点了「全部」/ 点了近 N 天：
    * 这些都不属于三档自然周期，把 rangeMode 清空，让块状选择器全部退出选中态。
    */
@@ -301,6 +312,7 @@ export const useStatsStore = defineStore('stats', () => {
     useThisWeek,
     useThisMonth,
     useThisYear,
+    useAll,
     clearRangeMode,
     resetRange,
   }

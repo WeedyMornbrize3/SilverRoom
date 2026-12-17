@@ -14,6 +14,7 @@
 <template>
   <div
     v-scroll-fade
+    data-file-drop-target
     class="lib-page scroll-fade w-full mx-auto h-full min-h-0 overflow-y-auto scrollbar-theme select-text"
   >
     <div class="lib-body flex flex-col gap-4 pb-2 pr-2">
@@ -150,6 +151,7 @@
         </n-badge>
 
         <n-dropdown
+          v-model:show="addMenuOpen"
           trigger="click"
           placement="bottom-end"
           :options="addGameMenuOptions"
@@ -161,7 +163,12 @@
               <span class="i-lucide-plus icon-sm" aria-hidden="true" />
             </template>
             <span class="lib-add-game-label">添加游戏</span>
-            <span class="i-lucide-chevron-down icon-xs ml-1" aria-hidden="true" />
+            <!-- 箭头随菜单开合上下旋转（2026-12-17 用户第 1 条） -->
+            <span
+              class="i-lucide-chevron-down icon-xs ml-1 lib-add-game-arrow"
+              :class="{ 'lib-add-game-arrow--open': addMenuOpen }"
+              aria-hidden="true"
+            />
           </n-button>
         </n-dropdown>
       </div>
@@ -380,7 +387,7 @@
       preset="card"
       title="添加游戏"
       :mask-closable="false"
-      :style="{ width: 'min(560px, 92vw)' }"
+      :style="{ width: 'min(680px, 92vw)' }"
       :mask-style="{ backdropFilter: 'blur(8px)' }"
       class="add-game-modal"
       :content-style="{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto', overflow: 'hidden' }"
@@ -389,37 +396,31 @@
         class="flex min-h-0 flex-1 flex-col gap-4"
         :class="addMode === 'manual' ? 'overflow-hidden' : 'overflow-y-auto scrollbar-theme pr-1'"
       >
-        <!-- 两种添加方式：默认「扫描添加」，「手动搜索」保留原来的搜索流程 -->
-        <n-radio-group
-          class="shrink-0"
-          :value="addMode"
-          size="small"
-          name="add-game-mode"
-          aria-label="添加方式"
-          @update:value="(value: string | number | boolean) => (addMode = value as AddMode)"
-        >
-          <n-radio-button value="scan">扫描添加</n-radio-button>
-          <n-radio-button value="manual">手动搜索</n-radio-button>
-        </n-radio-group>
+        <!-- 添加方式由「添加游戏」下拉菜单锁定（2026-12-17 用户第 3 条）：
+             点手动搜索就只能手动搜索，点从 Steam/本地文件夹导入就只能扫描，弹窗内不再提供切换。 -->
 
         <!-- 扫描添加：扫出来的名字点一下就进搜索（名字同时会写进手动搜索的输入框） -->
         <ScanPanel v-if="addMode === 'scan'" class="min-h-0" @detail="openScanResult" />
 
-        <!-- 手动搜索：只搜当前选定的数据源（DLsite / Steam / VNDB） -->
+        <!-- 手动搜索（2026-12-17 用户第 5 条重排，贴近 library 工具条）：
+             数据源互斥且以后会新增来源 → 下拉框（带来源图标，选项来自 LIBRARY_SOURCES）；
+             搜索框 = 大号胶囊；候选列表 = 大尺寸行 + 圆角卡片 + 分页固定底部。 -->
         <template v-else>
-          <div class="flex items-center gap-2 shrink-0">
-            <n-radio-group
-              class="shrink-0"
+          <div class="flex items-center gap-2.5 shrink-0">
+            <!-- to="body"：naive 在 modal 里默认把下拉浮层挂到 modal 卡片内，
+                 卡片 overflow:hidden 会把菜单裁成只剩第一项（2026-12-17 实测只看到 DLsite） -->
+            <n-select
+              class="manual-source-select shrink-0"
+              to="body"
               :value="meta.manualSearchSource"
-              size="small"
-              name="manual-search-source"
+              :options="manualSourceOptions"
+              size="large"
+              :consistent-menu-width="false"
+              :render-label="renderSourceOption"
+              :disabled="meta.loading"
               aria-label="数据源"
-              @update:value="(value: string | number | boolean) => meta.setManualSearchSource(value as LibrarySource)"
-            >
-              <n-radio-button value="dlsite">DLsite</n-radio-button>
-              <n-radio-button value="steam">Steam</n-radio-button>
-              <n-radio-button value="vndb">VNDB</n-radio-button>
-            </n-radio-group>
+              @update:value="(value: string) => meta.setManualSearchSource(value as LibrarySource)"
+            />
             <MetaSearchBar
               class="flex-1 min-w-0"
               v-model="meta.keyword"
@@ -427,30 +428,19 @@
               @submit="submitSearch"
             />
           </div>
-          <p class="m-0 shrink-0 text-xs text-tertiary">{{ searchHint }}</p>
+          <p class="m-0 shrink-0 text-sm text-tertiary leading-relaxed">{{ searchHint }}</p>
         </template>
 
         <!-- 搜索/分页/游戏库的一次性反馈全部走 toast（2026-11-25 用户要求） -->
 
         <!-- 候选：只显示当前选中数据源的结果（分页固定在卡片底部） -->
         <template v-if="addMode === 'manual' && manualResultVisible">
-          <div class="flex min-h-[140px] flex-1 flex-col overflow-hidden rounded-none border-theme bg-card">
+          <div class="flex min-h-[180px] flex-1 flex-col overflow-hidden rounded-[10px] border-theme bg-card">
             <div v-scroll-fade class="scroll-fade min-h-0 flex-1 overflow-y-auto scrollbar-theme">
               <MetaCandidateList
-                v-if="meta.manualSearchSource === 'dlsite'"
-                :candidates="meta.pagedCandidates"
+                :candidates="meta.searchCandidates"
                 :covers="meta.candidateCovers"
                 @select="chooseCandidate"
-              />
-              <MetaCandidateList
-                v-else-if="meta.manualSearchSource === 'steam'"
-                :candidates="meta.steamCandidates"
-                @select="chooseSteamCandidate"
-              />
-              <MetaCandidateList
-                v-else
-                :candidates="meta.vndbCandidates"
-                @select="chooseVndbCandidate"
               />
               <!-- 选中的源还在路上、且一条候选都没有：铺骨架屏而不是「没有结果」 -->
               <div
@@ -473,11 +463,8 @@
                  翻页改成顶部那条很细的「处理中」进度条（原来是常驻 loading toast，
                  2026-11-25 用户收紧 toast 口径后放回页面内，不再弹浮层）。 -->
             <div
-              v-if="
-                (meta.manualSearchSource === 'dlsite' && meta.candidateTotal > 0) ||
-                (meta.manualSearchSource === 'vndb' && meta.vndbCandidates.length > 0)
-              "
-              class="shrink-0 border-t-theme-light px-2 py-2"
+              v-if="meta.searchCandidates.length && meta.searchPageCount > 1"
+              class="shrink-0 border-t-theme-light px-3 py-3"
             >
               <n-progress
                 v-if="meta.pageLoading || meta.multiSearching"
@@ -489,16 +476,9 @@
                 :height="2"
               />
               <MetaPager
-                v-if="meta.manualSearchSource === 'dlsite'"
-                :page="meta.candidatePage"
-                :page-count="meta.candidatePageCount"
-                @change="meta.setCandidatePage"
-              />
-              <MetaPager
-                v-else
-                :page="meta.vndbCandidatePage"
-                :page-count="meta.vndbPageCount"
-                @change="meta.setVndbCandidatePage"
+                :page="meta.searchPage"
+                :page-count="meta.searchPageCount"
+                @change="meta.setSearchPage"
               />
             </div>
           </div>
@@ -541,7 +521,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { Events } from '@wailsio/runtime'
 import { useRouter } from 'vue-router'
 import {
   NBadge,
@@ -554,6 +535,7 @@ import {
   NProgress,
   NRadioButton,
   NRadioGroup,
+  NSelect,
   NSkeleton,
   NTooltip,
 } from 'naive-ui'
@@ -572,9 +554,23 @@ import LibraryContextMenu from '../components/library/LibraryContextMenu.vue'
 import LibraryFilterDrawer from '../components/library/LibraryFilterDrawer.vue'
 import LibraryHeroCarousel from '../components/library/LibraryHeroCarousel.vue'
 import ScanPanel from '../components/library/ScanPanel.vue'
+import SourceIcon from '../components/ui/SourceIcon.vue'
+import { LIBRARY_SOURCES, sourceMeta } from '../services/sources'
 
-/** 「添加游戏」弹窗的两种方式：扫描添加（默认）/ 手动搜索（原搜索流程） */
+/** 「添加游戏」弹窗的两种方式：扫描添加（默认）/ 手动搜索（原搜索流程）；由下拉菜单锁定 */
 type AddMode = 'scan' | 'manual'
+
+/** 手动搜索数据源下拉选项：来自统一来源元数据表（未来加来源自动出现） */
+const manualSourceOptions = LIBRARY_SOURCES.map((item) => ({ value: item.value, label: item.label }))
+
+/** 数据源下拉的选中态/下拉项渲染：图标 + 名称（图标是本地打包的 SVG/PNG） */
+function renderSourceOption(option: any) {
+  const source = String(option?.value ?? '')
+  return h('span', { class: 'manual-source-option' }, [
+    h(SourceIcon, { source, size: 15 }),
+    h('span', option?.label ?? ''),
+  ])
+}
 
 const library = useLibraryStore()
 const meta = useMetaStore()
@@ -608,7 +604,10 @@ const addGameButtonStyle: Record<string, string> = {
   fontWeight: '500',
 }
 
-/** 「添加游戏」下拉菜单：只保留现有数据源（Steam / DLsite / VNDB），不新增导入来源 */
+/** 下拉菜单开合状态：控制「添加游戏」箭头上下旋转（2026-12-17 用户第 1 条） */
+const addMenuOpen = ref(false)
+
+/** 「添加游戏」下拉菜单（2026-12-17 用户第 2 条：从本地文件夹导入 与 从 Steam 导入 互换位置） */
 const addGameMenuOptions = [
   richOption({
     key: 'manual',
@@ -617,16 +616,16 @@ const addGameMenuOptions = [
     menuIcon: 'i-lucide-search',
   }),
   richOption({
-    key: 'steam',
-    label: '从 Steam 导入',
-    description: '扫描本机已安装的 Steam 库游戏',
-    menuIcon: 'i-lucide-gamepad-2',
-  }),
-  richOption({
     key: 'folder',
     label: '从本地文件夹导入',
     description: '选择 DLsite 游戏目录批量扫描添加',
     menuIcon: 'i-lucide-folder-open',
+  }),
+  richOption({
+    key: 'steam',
+    label: '从 Steam 导入',
+    description: '扫描本机已安装的 Steam 库游戏',
+    menuIcon: 'i-lucide-gamepad-2',
   }),
 ]
 
@@ -746,15 +745,19 @@ function clearAllConditions() {
  * 改为分页条上方一条 2px 的「处理中」进度条（见模板），加载期间不打断视线。
  */
 
-/** 当前选中数据源的输入提示 */
+/** 当前选中数据源的输入提示（未知来源用元数据表里的说明兜底，未来加源不用改这里） */
 const searchHint = computed(() => {
   switch (meta.manualSearchSource) {
     case 'steam':
       return 'Steam：按游戏名搜索（最多 10 个候选，无分页）；点「详情」核对后再入库。'
     case 'vndb':
       return 'VNDB：按标题 / 别名搜索（每页 10 条），也可输入 v17 或纯数字 17 精确抓取；点「详情」核对后再入库。'
-    default:
+    case 'dlsite':
       return 'DLsite：支持作品名模糊搜索与 RJ / RE / VJ 编号精确抓取；点「详情」核对后再入库。'
+    default: {
+      const item = sourceMeta(meta.manualSearchSource)
+      return `${item.label}：${item.description}；点「详情」核对后再入库。`
+    }
   }
 })
 
@@ -768,39 +771,19 @@ const searchOpen = ref(false)
 /** 弹窗当前方式：默认手动搜索；扫描菜单项会直接以 scan 模式打开 */
 const addMode = ref<AddMode>('manual')
 
-/** 当前选中数据源的候选是否已经进入可见阶段（还在搜或已结束） */
-const manualResultVisible = computed(() => {
-  if (meta.manualSearchSource === 'dlsite') return meta.multiSearching || meta.dlsiteSettled
-  if (meta.manualSearchSource === 'steam') return meta.multiSearching || meta.steamSettled
-  return meta.multiSearching || meta.vndbSettled
-})
+/** 当前来源的候选是否已经进入可见阶段（还在搜或已结束） */
+const manualResultVisible = computed(() => meta.multiSearching || meta.searchSettled)
 
-/** 当前选中数据源是否还在返回中（候选区据此铺骨架而不是「没结果」） */
-const activePending = computed(() => {
-  if (!meta.multiSearching) return false
-  if (meta.manualSearchSource === 'dlsite') return !meta.dlsiteSettled
-  if (meta.manualSearchSource === 'steam') return !meta.steamSettled
-  return !meta.vndbSettled
-})
+/** 当前来源是否还在返回中（候选区据此铺骨架而不是「没结果」） */
+const activePending = computed(() => meta.multiSearching && !meta.searchSettled)
 
-/** 当前选中数据源已有的候选（判断"是否真的没结果"用） */
-const activeCandidates = computed<unknown[]>(() => {
-  if (meta.manualSearchSource === 'dlsite') return meta.pagedCandidates
-  if (meta.manualSearchSource === 'steam') return meta.steamCandidates
-  return meta.vndbCandidates
-})
-
-/** 选中的源是否已经结束（成功或失败都算） */
-const selectedSettled = computed(() => {
-  if (meta.manualSearchSource === 'dlsite') return meta.dlsiteSettled
-  if (meta.manualSearchSource === 'steam') return meta.steamSettled
-  return meta.vndbSettled
-})
+/** 当前来源已有的候选（判断"是否真的没结果"用） */
+const activeCandidates = computed<unknown[]>(() => meta.searchCandidates)
 
 /** 已结束、确实一条都没有、且没有失败（失败已弹过 toast，不重复） */
 const showNoResult = computed(
   () =>
-    selectedSettled.value &&
+    meta.searchSettled &&
     !meta.multiSearching &&
     !meta.searchFailed[meta.manualSearchSource] &&
     activeCandidates.value.length === 0,
@@ -1126,21 +1109,9 @@ async function openScanResult(workId: string, source: LibrarySource = 'dlsite') 
   if (meta.work) finishSearch()
 }
 
-/** 点候选「详情」：精确抓取 → 进作品库（候选永远来自 DLsite 手动搜索） */
+/** 点候选「详情」：按当前选中的来源精确抓取 → 进作品库（新增来源无需改这里） */
 async function chooseCandidate(id: string) {
-  await meta.loadById(id, false, 'dlsite')
-  if (meta.work) finishSearch()
-}
-
-/** 点 Steam 候选「详情」：按 appid 取商店详情（source='steam'）→ 进作品库 */
-async function chooseSteamCandidate(id: string) {
-  await meta.loadById(id, false, 'steam')
-  if (meta.work) finishSearch()
-}
-
-/** 点 VNDB 候选「详情」：按 vndbid 取 Kana 详情（source='vndb'）→ 进作品库 */
-async function chooseVndbCandidate(id: string) {
-  await meta.loadById(id, false, 'vndb')
+  await meta.loadById(id, false, meta.manualSearchSource)
   if (meta.work) finishSearch()
 }
 
@@ -1163,9 +1134,33 @@ async function openWork(item: LibraryWork) {
   if (meta.work) await router.push('/works')
 }
 
+/**
+ * 拖入 exe 文件（2026-12-17 用户第 4 条）：
+ * 只接受 .exe；文件名去扩展名并把 `_` `.` 换成空格作搜索词（scanStore.loadDroppedExes）。
+ * 流程复用扫描多源：打开添加游戏弹窗（扫描模式）→ 选主数据源/查询源 → 多源匹配 → 入库时记录 exe 路径。
+ */
+function handleFilesDropped(event: { data?: { files?: string[] } }) {
+  const files = Array.isArray(event?.data?.files) ? event.data.files : []
+  const exes = files.filter((file) => /\.exe$/i.test(file))
+  if (!exes.length) {
+    toastError('只支持拖入 .exe 文件')
+    return
+  }
+  if (exes.length !== files.length) {
+    toastError(`已忽略 ${files.length - exes.length} 个非 exe 文件`)
+  }
+  scan.setSource('folder')
+  scan.loadDroppedExes(exes)
+  openAddGame('scan')
+}
+
+let offFilesDropped: (() => void) | null = null
+
 onMounted(() => {
   // 每次进页面都重新读一次：别的页面刚抓完的作品要能立刻看到
   void library.load(true)
+  // 文件拖放事件（main.go 里 EnableFileDrop + OnWindowEvent 转发）
+  offFilesDropped = Events.On('files-dropped', handleFilesDropped)
   // 长条位置依赖"内容区右边缘到窗口右边还剩多少"，窗口尺寸与内容宽度一变就要重算：
   // 窗口缩放走 resize，侧栏折叠/展开改的是内容区宽度（窗口尺寸不变），所以还要一个
   // ResizeObserver 盯住网格那一行 —— 两条一起挂，才不会出现"侧栏一收长条就被遮"。
@@ -1181,6 +1176,8 @@ onUnmounted(() => {
   window.removeEventListener('resize', measureBatchPanel)
   batchPanelObserver?.disconnect()
   batchPanelObserver = null
+  offFilesDropped?.()
+  offFilesDropped = null
 })
 </script>
 
@@ -1622,6 +1619,48 @@ onUnmounted(() => {
 
 <!-- n-modal 会 teleport 到 body：这条规则必须非 scoped，否则不一定命中卡片根元素 -->
 <style>
+/* 添加游戏箭头：随菜单开合上下旋转（2026-12-17 用户第 1 条） */
+.lib-add-game-arrow {
+  transition: transform var(--motion-base) var(--ease-enter);
+}
+.lib-add-game-arrow--open {
+  transform: rotate(180deg);
+}
+
+/* 拖入 exe 时 Wails runtime 给 data-file-drop-target 元素加 .file-drop-target-active */
+.lib-page.file-drop-target-active::after {
+  content: '松开以搜索 exe';
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 14px 30px;
+  border-radius: 999px;
+  border: 1px dashed var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 16%, var(--color-bg-card));
+  color: var(--color-brand-text);
+  font-size: 15px;
+  font-weight: 600;
+  pointer-events: none;
+  z-index: 50;
+}
+
+/* 手动搜索数据源下拉：固定 150px 宽 + 胶囊形触发框（与右侧搜索框同款，2026-12-17 用户第 5 条） */
+.manual-source-select {
+  width: 150px;
+}
+.manual-source-select .n-base-selection,
+.manual-source-select .n-base-selection-label,
+.manual-source-select .n-base-selection__border,
+.manual-source-select .n-base-selection__state-border {
+  border-radius: 999px !important;
+}
+.manual-source-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
 .add-game-modal {
   display: flex;
   flex-direction: column;

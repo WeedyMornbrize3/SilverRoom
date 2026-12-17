@@ -13,7 +13,7 @@
   <nav class="flex flex-wrap items-center justify-center gap-x-3 gap-y-2" aria-label="分页">
     <div class="flex items-center gap-1">
       <!-- shadcn PaginationPrevious：ghost + gap-1 -->
-      <n-button quaternary size="small" :disabled="page <= 1" aria-label="上一页" @click="go(page - 1)">
+      <n-button quaternary size="medium" :disabled="page <= 1" aria-label="上一页" @click="go(page - 1)">
         <template #icon>
           <span class="i-lucide-chevron-left icon-sm" aria-hidden="true" />
         </template>
@@ -35,7 +35,7 @@
         <!-- shadcn PaginationItem：当前页 outline，其余 ghost，size="icon"（这里 28px 见方） -->
         <n-button
           v-else
-          size="small"
+          size="medium"
           :quaternary="item !== page"
           :bordered="item === page"
           :style="item === page ? activeLinkStyle : pagerBtnSize"
@@ -48,24 +48,24 @@
       </template>
 
       <!-- shadcn PaginationNext：文字在左、箭头在右 -->
-      <n-button quaternary size="small" :disabled="page >= totalPages" aria-label="下一页" @click="go(page + 1)">
+      <n-button quaternary size="medium" :disabled="page >= totalPages" aria-label="下一页" @click="go(page + 1)">
         下一页
         <span class="i-lucide-chevron-right icon-sm" aria-hidden="true" />
       </n-button>
     </div>
 
     <!-- 跳页（用户 2026-11-24 要求恢复）：输入页码后回车或点「跳转」 -->
-    <form class="flex items-center gap-1.5 text-xs text-tertiary" @submit.prevent="jump">
+    <form class="flex items-center gap-1.5 text-sm text-tertiary" @submit.prevent="jump">
       <label :for="jumpId">跳至</label>
       <n-input
         v-model:value="draft"
-        size="small"
+        size="medium"
         placeholder="页码"
         :input-props="{ id: jumpId, 'aria-label': '跳转到指定页码' }"
-        :style="{ width: '52px' }"
+        :style="{ width: '64px' }"
       />
       <span>页</span>
-      <n-button quaternary size="small" attr-type="submit">跳转</n-button>
+      <n-button quaternary size="medium" attr-type="submit">跳转</n-button>
     </form>
   </nav>
 </template>
@@ -88,7 +88,7 @@ const totalPages = computed(() => Math.max(1, Math.floor(props.pageCount) || 1))
 const currentPage = computed(() => Math.min(Math.max(1, props.page), totalPages.value))
 
 /** 页码按钮/省略号统一 28px 见方（与 n-button small 同高，整行对齐） */
-const pagerBtnSize = { width: '28px', height: '28px', padding: 0 } as CSSProperties
+const pagerBtnSize = { width: '34px', height: '34px', padding: 0 } as CSSProperties
 
 /**
  * 当前页的 shadcn outline 外观：卡片底 + 1px 描边。

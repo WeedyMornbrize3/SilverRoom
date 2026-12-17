@@ -7,13 +7,15 @@ import (
 
 // Todo 数据模型
 type Todo struct {
-	ID          int64     `json:"id"`
-	Title       string    `json:"title"`
-	Description string    `json:"description,omitempty"`
-	Priority    int       `json:"priority"` // 0 1 2
-	Completed   bool      `json:"completed"`
-	CreatedAt   time.Time `json:"createdAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	ID          int64  `json:"id"`
+	Title       string `json:"title"`
+	Description string `json:"description,omitempty"`
+	Priority    int    `json:"priority"` // 0 1 2
+	Completed   bool   `json:"completed"`
+	// SortOrder 自定义排序值：越小越靠前（0,1,2...；新建为 MIN-1，出现在最上面）
+	SortOrder int64     `json:"sortOrder"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // CreateTodoDTO 创建请求

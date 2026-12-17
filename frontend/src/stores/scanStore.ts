@@ -20,6 +20,7 @@ import type { ScannedGame } from '../services/scanService'
 import { metaApi } from '../services/metaService'
 import { libraryApi } from '../services/libraryService'
 import type { LibrarySource } from '../services/libraryService'
+import { LIBRARY_SOURCE_VALUES } from '../services/sources'
 import { useLibraryStore } from './libraryStore'
 import { toMessage } from '../utils/metaFormat'
 import { toastError } from '../utils/toast'
@@ -74,12 +75,25 @@ export const useScanStore = defineStore('scan', () => {
   const source = ref<ScanSource>('steam')
   const mode = ref<FolderScanMode>('exe')
   const folderPath = ref('')
+  /**
+   * 主数据源（2026-12-17 用户第 3 / 6 条）：
+   * 扫描前弹窗里让用户选「主要用哪个数据源给 work 界面提供信息」，其余来源只用来补缺。
+   * 列表来自 services/sources.ts 的统一注册表 —— 以后加数据源自动出现在弹窗里。
+   */
+  const mainSource = ref<LibrarySource>('dlsite')
+  /** 本次扫描查询的数据源（默认全部；多选胶囊，非互斥选项） */
+  const querySources = ref<LibrarySource[]>([...LIBRARY_SOURCE_VALUES])
   const scanning = ref(false)
   const picking = ref(false)
   const error = ref('')
   const status = ref('')
   const entries = ref<ScannedGame[]>([])
   const done = ref(false)
+  /**
+   * 本次条目来自「拖入 exe 文件」（2026-12-17 用户第 4 条）：
+   * 条目已由 loadDroppedExes 建好，scan() 不再读磁盘 / Steam，直接进入多源搜索。
+   */
+  const dropped = ref(false)
 
   /** 批量搜索：是否还在跑、已完成几个（按**扫描条目**算） */
   const searching = ref(false)
@@ -109,9 +123,16 @@ export const useScanStore = defineStore('scan', () => {
     }
     return hit.size
   })
-  /** 还能入库的行（有匹配且未入库） */
+  /** 还能入库的行（有匹配且未入库，所有来源） */
   const storableCount = computed(
     () => matches.value.filter((m) => m.state === 'matched' && m.workId && !m.stored).length,
+  )
+  /** 主数据源还能入库的行数（「全部入库」只入主源行；其他来源只补缺，不单独入库） */
+  const mainStorableCount = computed(
+    () =>
+      matches.value.filter(
+        (m) => m.state === 'matched' && m.workId && !m.stored && m.source === mainSource.value,
+      ).length,
   )
   /** 已勾选且还能入库的行数 */
   const selectedCount = computed(
@@ -184,45 +205,61 @@ export const useScanStore = defineStore('scan', () => {
   }
 
   /**
-   * 拿扫描名去 Steam 商店猜 appid（2026-11-22 接入，2026-11-23 起对 exe 条目也生效）。
-   *
-   * 为什么要猜：Steam 源原本只能靠 appmanifest 识别（= 必须装过），而文件夹里的
-   * 游戏经常是"拷过来的/重装没登记"。猜不到返回空串 —— 调用方只是少一行 Steam 结果，
-   * 不会影响 DLsite 那一行（网络失败也静默，不让整行报错）。
+   * 为一个扫描条目在**某一个来源**上造一行匹配结果（2026-12-17 起完全通用）：
+   *   ① 确定编号：
+   *      - Steam 库条目：appid 已知，直接用；
+   *      - 其余：调后端统一的 matchSource(source, 名字) —— 各来源 adapter 各自实现
+   *        「名字 → 最像的一个候选」（Steam 用评分算法、DLsite/VNDB 取搜索第一条）；
+   *        新增数据源只要后端注册 adapter，这里不用改；
+   *   ② 详情：libraryApi.fetch（缓存优先）拿名称/封面/信息，同时做 Steam 非游戏条目判定。
+   * 匹配不到返回 state='empty' 的行；出错返回 state='error'（可点重试）。
    */
-  async function matchSteamAppId(name: string): Promise<string> {
+  async function matchRow(
+    entry: ScannedGame,
+    source: LibrarySource,
+    index: number,
+    token: number,
+  ): Promise<ScanMatch> {
+    const row = emptyMatch(entry, index, source)
     try {
-      const found = await metaApi.matchSteamApp(name)
-      return found.matched && found.appId ? found.appId : ''
-    } catch {
-      return ''
-    }
-  }
+      let workId = ''
+      let workName = ''
+      let cover = ''
+      if (source === 'steam' && entry.source === 'steam' && entry.appId) {
+        workId = entry.appId
+      } else {
+        const matched = await metaApi.matchSource(source, entry.name)
+        if (token !== searchToken) return row
+        if (!matched || !matched.id) {
+          row.state = 'empty'
+          return row
+        }
+        workId = matched.id
+        workName = matched.name || ''
+        cover = matched.cover || ''
+      }
+      row.workId = workId
+      row.workName = workName || entry.name
+      row.cover = cover
 
-  /** 造一行 Steam 结果：appid 已知，直接取商店详情（缓存优先） */
-  async function steamRow(entry: ScannedGame, appId: string, index: number, token: number): Promise<ScanMatch> {
-    const row = emptyMatch(entry, index, 'steam')
-    if (!appId) {
-      row.state = 'empty'
-      row.message = '该 Steam 条目没有 appid，已跳过'
-      return row
-    }
-    try {
-      const work = await libraryApi.fetch('', appId, false, 'steam')
+      // 取详情（缓存优先）：库里已有的完整记录不会联网
+      const work = await libraryApi.fetch('', workId, false, source)
       if (token !== searchToken) return row
-      row.workId = appId
-      row.workName = work.name || entry.name
-      row.cover = work.coverUrl ?? ''
+      row.workId = work.id ? String(work.id).toUpperCase() : workId
+      row.workName = work.name || row.workName
+      row.cover = work.coverUrl || row.cover
       row.info = describeWork(work)
-      // 非游戏条目（Steamworks 共享组件、工具、DLC…）：标成"跳过"，不给入库按钮
-      const steamType = String(work.steamType ?? '')
-      if (steamType && steamType !== 'game') {
-        row.state = 'empty'
-        row.message = `Steam 条目类型是 ${steamType}，不是游戏，已跳过`
-        return row
+      // Steam 非游戏条目（Steamworks 共享组件、工具、DLC…）：标成"跳过"，不给入库按钮
+      if (source === 'steam') {
+        const steamType = String(work.steamType ?? '')
+        if (steamType && steamType !== 'game') {
+          row.state = 'empty'
+          row.message = `Steam 条目类型是 ${steamType}，不是游戏，已跳过`
+          return row
+        }
       }
       row.state = 'matched'
-      const existing = libraryEntryComplete(appId, 'steam')
+      const existing = libraryEntryComplete(row.workId, source)
       row.stored = Boolean(existing?.rich)
       if (existing?.rich) row.info = describeWork(existing.entry)
     } catch (err) {
@@ -233,39 +270,11 @@ export const useScanStore = defineStore('scan', () => {
     return row
   }
 
-  /** 造一行 DLsite 结果：取模糊搜索的第一个候选（名字里带 RJ 时后端会直接带回详情） */
-  async function dlsiteRow(entry: ScannedGame, index: number, token: number): Promise<ScanMatch> {
-    const row = emptyMatch(entry, index, 'dlsite')
-    try {
-      const resp = await metaApi.searchWorks(entry.name, 1)
-      if (token !== searchToken) return row
-      if (resp.work) {
-        // 名字里带 RJ：SearchWorks 已经带回完整详情，直接用
-        row.workId = resp.work.id
-        row.workName = resp.work.name
-        row.cover = resp.work.coverUrl ?? ''
-        row.info = describeWork(resp.work)
-      } else {
-        const first = resp.results?.[0]
-        if (!first) {
-          row.state = 'empty'
-          return row
-        }
-        row.workId = first.id
-        row.workName = first.name
-        row.cover = first.cover ?? ''
-      }
-      row.state = 'matched'
-      // 库里已经有的直接标"已入库"，并把库里的作品信息带出来（社团/形式/发售日）；
-      // 库里是空壳（没有这些字段）就不算，留给入库时重抓
-      const existing = libraryEntryComplete(row.workId, 'dlsite')
-      row.stored = Boolean(existing?.rich)
-      if (existing?.rich) row.info = describeWork(existing.entry)
-    } catch (err) {
-      if (token !== searchToken) return row
-      row.state = 'error'
-      row.message = toMessage(err)
-    }
+  /** 主源在某个来源上没匹配到时，留一行空的占位说明（方便用户看到「主源没找到」） */
+  function emptyRow(entry: ScannedGame, index: number, source: LibrarySource, message: string): ScanMatch {
+    const row = emptyMatch(entry, index, source)
+    row.state = 'empty'
+    row.message = message
     return row
   }
 
@@ -286,22 +295,24 @@ export const useScanStore = defineStore('scan', () => {
       searchingRow.message = ''
     }
 
+    // 按注册顺序查（services/sources.ts 的 LIBRARY_SOURCE_VALUES），行顺序稳定；
+    // 默认查全部来源（用户第 3 条「默认多数据源」），弹窗里可多选裁剪。
+    const wanted = querySources.value.length ? querySources.value : [...LIBRARY_SOURCE_VALUES]
+    const ordered = LIBRARY_SOURCE_VALUES.filter((src) => wanted.includes(src))
+
     const rows: ScanMatch[] = []
-    if (entry.source === 'steam') {
-      // Steam 库条目：身份已经确定，只取商店详情，不再按名字去 DLsite 搜
-      rows.push(await steamRow(entry, entry.appId ?? '', index, token))
+    for (const src of ordered) {
       if (token !== searchToken) return
-    } else {
-      const appId = await matchSteamAppId(entry.name)
+      const row = await matchRow(entry, src, index, token)
       if (token !== searchToken) return
-      if (appId) {
-        rows.push(await steamRow(entry, appId, index, token))
-        if (token !== searchToken) return
-      }
-      const dl = await dlsiteRow(entry, index, token)
-      if (token !== searchToken) return
-      // 空结果的行也留着：用户能看到「DLsite 没搜到」，而不是整个文件夹消失
-      if (dl.state !== 'empty' || !rows.length) rows.push(dl)
+      // 空结果的行也留着：主源没找到 / 其他来源一个都没出时用户能看到原因
+      if (row.state !== 'empty' || src === mainSource.value || !rows.length) rows.push(row)
+    }
+    if (!rows.length) rows.push(emptyRow(entry, index, mainSource.value, '没有查询到任何来源的结果'))
+
+    // 默认勾选主源的匹配行（「入库所选」默认只入主源；用户可再勾其他来源行）
+    for (const row of rows) {
+      if (row.state === 'matched' && row.source === mainSource.value && !row.stored) row.selected = true
     }
 
     entryResults.value = entryResults.value.map((group, i) => (i === index ? rows : group))
@@ -339,7 +350,7 @@ export const useScanStore = defineStore('scan', () => {
     searched.value = 0
     // 先给每个条目放一行占位（搜索中），搜完再替换成 1~2 行真实结果
     entryResults.value = entries.value.map((entry, index) => [
-      emptyMatch(entry, index, entry.source === 'steam' ? 'steam' : 'dlsite'),
+      emptyMatch(entry, index, entry.source === 'steam' ? 'steam' : mainSource.value),
     ])
 
     const queue = entries.value.map((_, index) => index)
@@ -403,6 +414,7 @@ export const useScanStore = defineStore('scan', () => {
     if (token !== searchToken) return
     for (const row of entryResults.value[match.entryIndex] ?? []) {
       if (row.state === 'matched' && row.workId && !row.info) await loadDetail(row, token)
+      if (row.state === 'matched' && row.source === mainSource.value && !row.stored) row.selected = true
     }
   }
 
@@ -452,12 +464,23 @@ export const useScanStore = defineStore('scan', () => {
           //     （排除 UnityCrashHandler64、优先 Game.exe、再选与文件夹名匹配最多的 exe）。
           // Steam 条目同样是"有安装目录"的形式，只是元数据来源换成 source='steam'。
           const folder = match.entry.folderPath ?? ''
+          // 同一文件夹匹配到的**其他来源**：入库时交给后端补齐主记录缺失字段
+          // （主源优先、只补空值；2026-12-17 用户第 3 条）
+          const supplements = (entryResults.value[match.entryIndex] ?? [])
+            .filter(
+              (row) =>
+                row.state === 'matched' &&
+                row.workId &&
+                !(row.source === match.source && row.workId === match.workId),
+            )
+            .map((row) => ({ source: row.source, workId: row.workId }))
           const saved = await libraryApi.storeIn(
             match.workId,
             {
               gamePath: match.entry.origin === 'exe' ? (match.entry.path ?? '') : '',
               gameFolder: match.entry.origin === 'folder' ? folder : '',
               gameFolderName: match.entry.origin === 'folder' ? folderBaseName(folder) || match.entry.name : '',
+              supplements,
             },
             match.source,
           )
@@ -485,8 +508,9 @@ export const useScanStore = defineStore('scan', () => {
     return { stored, failed }
   }
 
+  /** 「全部入库」= 主数据源的匹配行（其他来源只补缺，不单独入库） */
   function storeAll(): Promise<ScanStoreResult> {
-    return storeMany(matches.value)
+    return storeMany(matches.value.filter((m) => m.source === mainSource.value))
   }
 
   function storeSelected(): Promise<ScanStoreResult> {
@@ -504,6 +528,7 @@ export const useScanStore = defineStore('scan', () => {
     detailTotal.value = 0
     entryResults.value = []
     entries.value = []
+    dropped.value = false
     error.value = ''
     status.value = ''
     done.value = false
@@ -514,7 +539,8 @@ export const useScanStore = defineStore('scan', () => {
   }
 
   function setSource(next: ScanSource) {
-    if (source.value === next) return
+    // 即使来源没变也要清掉上一次的结果：从下拉菜单重新选「从本地文件夹导入」时，
+    // 要清掉可能残留的拖入 exe 状态（dropped）和旧扫描行。
     source.value = next
     resetResults()
   }
@@ -523,6 +549,48 @@ export const useScanStore = defineStore('scan', () => {
     if (mode.value === next) return
     mode.value = next
     resetResults()
+  }
+
+  /** 扫描前弹窗里选的主数据源（不重置已有结果：弹窗确认后马上重新扫描） */
+  function setMainSource(next: LibrarySource) {
+    if (LIBRARY_SOURCE_VALUES.includes(next)) mainSource.value = next
+  }
+
+  /** 扫描前弹窗里多选的查询数据源（默认全部；至少保留一个） */
+  function setQuerySources(next: LibrarySource[]) {
+    const valid = LIBRARY_SOURCE_VALUES.filter((src) => next.includes(src))
+    if (!valid.length) return
+    querySources.value = valid
+  }
+
+  /**
+   * 载入拖入的 exe 文件（2026-12-17 用户第 4 条）：
+   * 每个 exe 一个条目（origin='exe'，入库时记录该 exe 路径）；搜索词 = 文件名去扩展名，
+   * 并把 `_` 和 `.` 替换成空格（用户选定「多文件 + 清洗文件名」）。
+   */
+  function loadDroppedExes(paths: string[]) {
+    resetResults()
+    const list: ScannedGame[] = []
+    for (const raw of paths) {
+      const path = String(raw ?? '').trim()
+      if (!path) continue
+      const parts = path.split(/[\\/]+/).filter(Boolean)
+      const file = parts.pop() ?? ''
+      const folder = parts.join('\\')
+      const base = file.replace(/\.[^.]+$/, '')
+      const name = base.replace(/[_.]+/g, ' ').trim() || base
+      if (!name) continue
+      list.push({
+        name,
+        detail: folder ? `${folder} · ${file}` : file,
+        origin: 'exe',
+        path,
+        folderPath: folder,
+      })
+    }
+    entries.value = list
+    dropped.value = true
+    done.value = true
   }
 
   async function pickFolder() {
@@ -545,6 +613,26 @@ export const useScanStore = defineStore('scan', () => {
 
   async function scan() {
     if (scanning.value) return
+    // 拖入的 exe：条目已就绪，直接进入多源搜索（不读磁盘 / 不读 Steam）
+    if (dropped.value) {
+      if (!entries.value.length) return
+      searchToken += 1
+      searching.value = false
+      detailing.value = false
+      searched.value = 0
+      detailed.value = 0
+      detailTotal.value = 0
+      entryResults.value = []
+      error.value = ''
+      status.value = ''
+      storingAll.value = false
+      storeProgress.value = 0
+      storeTotal.value = 0
+      storeError.value = ''
+      done.value = true
+      void searchAll()
+      return
+    }
     resetResults()
     scanning.value = true
     try {
@@ -616,12 +704,15 @@ export const useScanStore = defineStore('scan', () => {
     source,
     mode,
     folderPath,
+    mainSource,
+    querySources,
     scanning,
     picking,
     error,
     status,
     entries,
     done,
+    dropped,
     searching,
     searched,
     matches,
@@ -636,11 +727,15 @@ export const useScanStore = defineStore('scan', () => {
     count,
     matchedCount,
     storableCount,
+    mainStorableCount,
     selectedCount,
     allSelected,
     // Actions
     setSource,
     setMode,
+    setMainSource,
+    setQuerySources,
+    loadDroppedExes,
     pickFolder,
     scan,
     searchAll,

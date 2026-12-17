@@ -254,6 +254,7 @@ defineExpose({ focusInput })
   padding: 4px 6px;
   border: 1px solid var(--color-border);
   background: var(--color-bg-primary);
+  border-radius: 12px;
   cursor: text;
   transition: border-color var(--motion-fast) var(--ease-enter);
 }
@@ -271,6 +272,7 @@ defineExpose({ focusInput })
   font-size: 12px;
   line-height: 18px;
   color: var(--color-brand-text);
+  border-radius: 12px;
   background: var(--color-primary-light);
   border: 1px solid color-mix(in srgb, var(--color-primary) 40%, transparent);
 }

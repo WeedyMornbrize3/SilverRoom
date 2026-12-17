@@ -18,7 +18,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 
-type Size = 'sm' | 'md'
+type Size = 'sm' | 'md' | 'row'
 
 const props = withDefaults(defineProps<{ src?: string; alt?: string; size?: Size }>(), {
   src: '',
@@ -38,10 +38,13 @@ watch(
 const SIZE_CLASS: Record<Size, string> = {
   sm: 'w-11 h-11 rounded-none',
   md: 'w-[140px] h-[105px] rounded-none',
+  // 2026-12-17：扫描 / 手动搜索结果行用的大尺寸缩略图（56px）
+  row: 'w-14 h-14 rounded-none',
 }
 
 const FALLBACK_ICON: Record<Size, string> = {
   sm: 'i-lucide-image icon-sm',
   md: 'i-lucide-image-off icon-lg',
+  row: 'i-lucide-image icon-md',
 }
 </script>

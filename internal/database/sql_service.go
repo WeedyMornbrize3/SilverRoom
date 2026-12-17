@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -59,6 +60,7 @@ func initAllTables(ctx context.Context, s *SQLiteService) error {
 			description TEXT,
 			priority INTEGER DEFAULT 1,
 			completed INTEGER DEFAULT 0,  -- 0=false, 1=true
+			sort_order INTEGER DEFAULT 0, -- 自定义排序：越小越靠前
 			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 			updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 		)`,
@@ -75,7 +77,70 @@ func initAllTables(ctx context.Context, s *SQLiteService) error {
 			return err
 		}
 	}
-	return nil
+	// 老库的 todos 表没有 sort_order 列：补列并按旧展示顺序回填（幂等）
+	return ensureTodoSortOrderColumn(ctx, s)
+}
+
+// ensureTodoSortOrderColumn 确保 todos 表有 sort_order 列（幂等迁移）。
+//
+// 为什么用 PRAGMA 先查再加列，而不是直接 ALTER 然后吃掉错误：见 library_repo.go 的
+// ensureLibraryWorkColumns。并发场景下另一个调用可能刚加完列，此时 ALTER 报
+// duplicate column —— 按已存在处理即可。
+//
+// 老库刚补列时所有行的 sort_order 都是默认值 0；如果直接按 sort_order 排序会变成
+// 按 id 颠倒的随机顺序。所以当表里「没有任何非 0 的 sort_order」时，按升级前的
+// 展示顺序（completed ASC, priority DESC, created_at DESC）回填 0,1,2...，
+// 保证升级前后列表顺序不变。一旦用户拖过顺序（或新建过 TODO，sort_order 为负数），
+// 就存在非 0 值，此后不再回填，避免把用户自定义顺序冲掉。
+func ensureTodoSortOrderColumn(ctx context.Context, s *SQLiteService) error {
+	if s == nil || s.DB == nil {
+		return fmt.Errorf("数据库未就绪")
+	}
+
+	rows, err := s.Query(ctx, `PRAGMA table_info(todos)`)
+	if err != nil {
+		return fmt.Errorf("读取 todos 表结构失败: %w", err)
+	}
+	hasSortOrder := false
+	for _, row := range rows {
+		if textOf(row["name"]) == "sort_order" {
+			hasSortOrder = true
+			break
+		}
+	}
+	if !hasSortOrder {
+		if err := s.Execute(ctx, `ALTER TABLE todos ADD COLUMN sort_order INTEGER DEFAULT 0`); err != nil {
+			// 竞争窗口：另一个调用已经加上了这一列
+			if !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+				return fmt.Errorf("为 todos 表添加 sort_order 列失败: %w", err)
+			}
+		}
+	}
+
+	// 统计：空表无需回填；已存在任意非 0 的 sort_order 说明已有自定义顺序（或新数据），
+	// 不再按旧规则回填。
+	stat, err := s.QueryRow(ctx,
+		`SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN COALESCE(sort_order, 0) <> 0 THEN 1 ELSE 0 END), 0) AS non_zero FROM todos`)
+	if err != nil {
+		return fmt.Errorf("检查 todos.sort_order 状态失败: %w", err)
+	}
+	if intOf(stat["total"]) == 0 || intOf(stat["non_zero"]) > 0 {
+		return nil
+	}
+
+	// 老库回填：按升级前的展示顺序取 id，再在事务里写 0,1,2...
+	ordered, err := s.Query(ctx, `SELECT id FROM todos ORDER BY completed ASC, priority DESC, created_at DESC`)
+	if err != nil {
+		return fmt.Errorf("读取 todos 旧顺序失败: %w", err)
+	}
+	return s.Transaction(ctx, func(txCtx context.Context) error {
+		for i, row := range ordered {
+			if err := s.Execute(txCtx, `UPDATE todos SET sort_order = ? WHERE id = ?`, i, intOf(row["id"])); err != nil {
+				return fmt.Errorf("回填 todos.sort_order 失败: %w", err)
+			}
+		}
+		return nil
+	})
 }
 
 // ===== 通用执行方法 =====

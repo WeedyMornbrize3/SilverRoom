@@ -37,7 +37,16 @@
         :title="option.label"
         @click="toggle(option.value)"
       >
-        {{ option.label }}
+        <!-- 用户第 8 条：选项带来源时在 label 前渲染数据源图标（CSS mask + currentColor，
+             选中/未选中都自动跟随 chip 文字颜色）。游戏状态等无 source/icon 的选项保持纯文字。 -->
+        <SourceIcon v-if="option.source" :source="option.source" :size="13" />
+        <span
+          v-else-if="option.icon"
+          class="multi-chip-icon"
+          :style="{ '--multi-chip-icon': `url(${JSON.stringify(option.icon)})` }"
+          aria-hidden="true"
+        />
+        <span>{{ option.label }}</span>
       </button>
     </div>
   </div>
@@ -45,10 +54,11 @@
 
 <script setup lang="ts" generic="T extends string">
 import { useId } from 'vue'
+import SourceIcon from '../ui/SourceIcon.vue'
 
 const props = defineProps<{
   label: string
-  options: ReadonlyArray<{ value: T; label: string }>
+  options: ReadonlyArray<{ value: T; label: string; icon?: string; source?: string }>
   modelValue: T[]
 }>()
 
@@ -97,7 +107,7 @@ function toggle(value: T) {
   margin-left: auto;
   padding: 0;
   font-size: 11px;
-  color: var(--color-text-tertiary);
+
   background: none;
   border: none;
   cursor: pointer;
@@ -109,6 +119,10 @@ function toggle(value: T) {
 
 /* chip 本体：描边胶囊，选中变品牌色描边 + 浅底（与全站 n-tag 选中态同一套语言） */
 .multi-chip {
+  /* 图标 + 文字同一行居中；无图标时与原先的纯文字观感一致 */
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 3px 10px;
   font-size: 12px;
   line-height: 18px;
@@ -131,5 +145,23 @@ function toggle(value: T) {
   background: var(--color-primary-light);
   border-color: var(--color-primary);
   font-weight: 500;
+}
+
+.multi-chip--on:hover {
+  color: var(--color-brand-text);
+  background: var(--color-primary-light);
+  border-color: var(--color-primary);
+  font-weight: 500;
+}
+
+/* 直接给资源 URL 的选项（icon?: string）：与 SourceIcon 同一套 CSS mask 口径 */
+.multi-chip-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
+  background-color: currentColor;
+  -webkit-mask: var(--multi-chip-icon) center / contain no-repeat;
+  mask: var(--multi-chip-icon) center / contain no-repeat;
 }
 </style>

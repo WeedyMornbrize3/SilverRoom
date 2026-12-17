@@ -62,6 +62,7 @@
                     :cover-src="coverSrc"
                     :tags="meta.tagList"
                     :source-label="sourceLabel"
+                    :source="meta.source"
                     :stored="meta.stored"
                     :play-status="meta.playStatus"
                     :play-status-saving="meta.playStatusSaving"
@@ -187,7 +188,13 @@
                           <template #icon>
                             <span class="i-lucide-external-link icon-xs" aria-hidden="true" />
                           </template>
-                          打开{{ sourceLabel }}作品页
+                          <!-- 用户第 8 条：来源名紧挨来源图标（图标放在「打开」与来源名之间，
+                               外链图标仍在按钮最左，两者不冲突） -->
+                          <span class="work-info-open-label">
+                            <span>打开</span>
+                            <SourceIcon :source="meta.source" :size="14" />
+                            <span>{{ sourceLabel }}作品页</span>
+                          </span>
                         </n-button>
                       </aside>
 
@@ -396,7 +403,8 @@ import {
 } from 'naive-ui'
 import { useMetaStore } from '../stores/metaStore'
 import { gameApi } from '../services/gameService'
-import { libraryApi, librarySourceLabel } from '../services/libraryService'
+import { libraryApi } from '../services/libraryService'
+import { sourceLabelOf } from '../services/sources'
 import { toastError, toastSuccess, toastWarning } from '../utils/toast'
 import { richOption, renderRichDropdownRow } from '../utils/dropdownMenu'
 import { useLibraryStore } from '../stores/libraryStore'
@@ -414,6 +422,7 @@ import MetaWorkPlayStats from '../components/meta/MetaWorkPlayStats.vue'
 import MetaWorkTopBar from '../components/meta/MetaWorkTopBar.vue'
 import MetaVndbDetails from '../components/meta/MetaVndbDetails.vue'
 import WorkImageConfirmModal from '../components/meta/WorkImageConfirmModal.vue'
+import SourceIcon from '../components/ui/SourceIcon.vue'
 
 // 状态与请求全在 store 里；本页面只做排布。
 const router = useRouter()
@@ -449,7 +458,7 @@ const glassStyle = computed<Record<string, string>>(() => {
 })
 
 /** 来源名称：hero 的小字与「打开 xxx 作品页」按钮都用它 */
-const sourceLabel = computed(() => librarySourceLabel(meta.source))
+const sourceLabel = computed(() => sourceLabelOf(meta.source))
 
 /**
  * hero 左上角「返回」：回游戏库（用户 2026-11-28）。
@@ -907,6 +916,14 @@ onUnmounted(() => {
   isolation: isolate;
 }
 
+/* 用户第 7 条：大部分卡片改 10px 圆角，但 work 界面卡片保持方角。
+   全局 Card.borderRadius 在 naiveTheme 里已改为 10px，这里只在 works 页内部覆盖回 0；
+   :deep 穿透到 MetaSection / MetaWorkPlayStats / 编辑表单等子组件里的 n-card，
+   不影响其它页面。 */
+.works-page :deep(.n-card) {
+  border-radius: 0 !important;
+}
+
 .work-page-ambient {
   position: absolute;
   /* 只在 hero 下方、和 hero 图同宽同高（2026-11-25 用户要求）：
@@ -1057,6 +1074,8 @@ onUnmounted(() => {
   min-width: 0;
   padding: 14px 16px;
   border: 1px solid var(--color-border-light);
+  /* 2026-12-17 用户第 7 条：work 界面卡片保持方角（自绘卡片容器显式声明） */
+  border-radius: 0;
   background: var(--color-bg-card);
 }
 
@@ -1310,6 +1329,13 @@ onUnmounted(() => {
 
 .work-info-open-btn {
   width: 100%;
+}
+
+/* 「打开 xxx 作品页」：来源图标紧挨来源名，与前后文字同一行居中对齐 */
+.work-info-open-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 /* 短评正文：保留换行、允许长文自己滚（与简介同一套排版口径，字号略小、更"笔记"一点） */

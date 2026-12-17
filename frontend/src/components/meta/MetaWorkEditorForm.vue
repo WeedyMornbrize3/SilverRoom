@@ -95,6 +95,7 @@
           <span class="work-field-label">发售日</span>
           <n-date-picker
             v-model:formatted-value="draft.releaseDate"
+            to="body"
             type="date"
             value-format="yyyy-MM-dd"
             size="small"
@@ -109,6 +110,7 @@
           <span class="work-field-label">价格有效期至</span>
           <n-date-picker
             v-model:formatted-value="draft.priceUntil"
+            to="body"
             type="date"
             value-format="yyyy-MM-dd"
             size="small"

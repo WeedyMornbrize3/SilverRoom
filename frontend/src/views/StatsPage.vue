@@ -5,7 +5,7 @@
        ① 顶部工具条  —— 区间选择 + 来源过滤 + 刷新（与其它 router 页同一套标题卡片）
        ② 总览数字    —— 总时长 / 游玩次数 / 活跃天数 / 玩过的作品 / 最长一次
        ③ 单日运行时长 —— 柱状图 / 热力图（后端已按区间补成连续日历）
-       ④ 两张饼图并排 —— 时长占比（各作品） | 标签分布，与 ③ 同高
+       ④ 两张饼图并排 —— 时长占比（各作品） | 标签分布（2026-12-17 起饼图 / 词云可切换），与 ③ 同高
        ⑤ 下半区 split —— 左「时间运行分析」（时段 + 周几）| 右「最长游戏时长排名」
 
      2026-12-13 用户重新排布：「时长占比和标签分布 使用与单日运行时长一样大的新卡片
@@ -39,14 +39,16 @@
      三段逻辑都写在下面 EMPTY_PLAY_TEXT / splitHoursMinutes 那一段注释里。
 -->
 <template>
-  <div class="w-full max-w-6xl mx-auto h-full min-h-0 flex flex-col select-text">
-    <!-- 滚动容器：整页上下滚，用 naive 内置 n-scrollbar（用户 2026-11-28「检查滚动条
-         和界面布局 内置滚动条」）—— 滚动条观感与 naive 控件统一，不手写 webkit 滚动条。 -->
-    <n-scrollbar class="stats-scroll flex-1 min-h-0">
-      <!-- min-h-full：内容不足一屏时也撑满，split 区的 flex-1 才能吃到剩余高度 -->
-      <div class="stats-scroll-body flex flex-col gap-4 pr-2 pb-2 min-h-full">
+  <!-- 2026-12-17 用户「stats 相关 css 统一 library 界面」：整页滚动容器照搬 library 的
+       `v-scroll-fade + scroll-fade + overflow-y-auto + scrollbar-theme`（不再用 n-scrollbar），
+       页面宽度上限也统一成 1280px。 -->
+  <div
+    v-scroll-fade
+    class="stats-page scroll-fade w-full mx-auto h-full min-h-0 overflow-y-auto scrollbar-theme select-text"
+  >
+    <div class="stats-body flex flex-col gap-4 pb-2 pr-2">
         <!-- ① 工具条：标题 + 区间（块状三档 + 全部 + 自定义日历）+ 来源过滤 + 刷新 -->
-        <MetaSection icon="i-lucide-chart-column" title="游玩统计">
+        <MetaSection icon="i-lucide-chart-column" title="游玩统计" class="stats-toolbar-card">
         <template #actions>
           <!-- 区间选择（2026-12-10 用户要求「游玩选择日期统计改为 naive ui 选择器」，
                问清后定为：「第一个选项当前周 第二个当前月 第三个当前年 块状选择参考 todo
@@ -58,49 +60,62 @@
                  再右边一个 n-date-picker，供"我要看某个任意区间"。
                三档自然周期的选中态由 store 的 rangeMode 决定（不是从日期反推：
                周一那天「本周」与「近 7 天」日期完全重合，反推会显示错的选中态）。 -->
-          <n-radio-group
-            :value="stats.rangeMode === 'custom' ? null : stats.rangeMode"
-            size="small"
-            name="stats-range-mode"
+          <SegmentedControl
+            :model-value="stats.rangeMode === 'custom' ? null : stats.rangeMode"
+            :options="RANGE_MODE_OPTIONS"
             aria-label="统计区间"
             :disabled="stats.loading"
-            @update:value="onRangeModeChange"
-          >
-            <n-radio-button value="week">本周</n-radio-button>
-            <n-radio-button value="month">本月</n-radio-button>
-            <n-radio-button value="year">今年</n-radio-button>
-            <n-radio-button value="all">全部</n-radio-button>
-          </n-radio-group>
+            @update:model-value="onRangeModeChange"
+          />
 
           <!-- 自定义区间：n-date-picker 的 range 模式（与 /works 编辑页同一套日历控件）。
                选完之后三档块会自动退出选中态（rangeMode → custom）。 -->
           <n-date-picker
             v-model:formatted-value="rangeValue"
+            to="body"
             type="daterange"
             value-format="yyyy-MM-dd"
-            size="small"
+            size="large"
             clearable
-            class="w-[220px]"
+            class="stats-range-picker w-[250px]"
             :disabled="stats.loading"
             @update:formatted-value="handleRangeChange"
           />
 
-          <!-- 来源过滤：全部 / DLsite / Steam -->
+          <!-- 来源过滤：全部来源 / DLsite / Steam / VNDB（顺序取自 services/sources.ts 的 LIBRARY_SOURCES）。
+               2026-12-17：选项前带本地打包的数据源图标 —— render-label 同时作用于「选中显示」与
+               「下拉选项」，所以两处都会是 [图标 + 名称]；「全部来源」用 i-lucide-layers 占位保持对齐。 -->
           <n-select
+            to="body"
             :value="stats.source"
             :options="sourceOptions"
-            size="small"
-            class="w-[104px]"
+            :render-label="renderSourceLabel"
+            size="large"
+            class="source-select stats-source-select w-[140px]"
             :disabled="stats.loading"
             @update:value="handleSourceChange"
           />
 
-          <n-button text size="tiny" :disabled="stats.loading" @click="stats.load()">
-            <template #icon>
-              <span class="i-lucide-refresh-cw icon-xs" aria-hidden="true" />
+          <!-- 刷新：library 工具条同款浅底圆角按钮（2026-12-17 用户「控件统一大尺寸胶囊」） -->
+          <n-tooltip trigger="hover">
+            <template #trigger>
+              <n-button
+                :style="statsToolButtonStyle"
+                :loading="stats.loading"
+                :disabled="stats.loading"
+                aria-label="刷新统计"
+                @click="stats.load()"
+              >
+                <template #icon>
+                  <span class="i-lucide-refresh-cw icon-sm" aria-hidden="true" />
+                </template>
+                <!-- 文字固定「刷新」：加载中只把图标换成转圈。以前切到「统计中…」会让按钮变宽、
+                     整个工具条跟着抖一下（2026-12-17 用户报切换抖动，定位到就是这里）。 -->
+                刷新
+              </n-button>
             </template>
-            {{ stats.loading ? '统计中…' : '刷新' }}
-          </n-button>
+            {{ stats.loading ? '统计中…' : '刷新统计' }}
+          </n-tooltip>
         </template>
 
         <!-- 总览数字：五格，窄窗口自动折行（n-grid 的 responsive）
@@ -193,6 +208,7 @@
           <!-- 柱状图 / 热力图切换（用户 2026-11-28「通过selector(在单日运行时长界面卡片内)
                可切换柱状图还是热力图 Heatmap naive ui」） -->
           <n-select
+            to="body"
             :value="dayView"
             :options="dayViewOptions"
             size="small"
@@ -245,10 +261,30 @@
               <MetaSection icon="i-lucide-tags" title="标签分布" class="stats-pie-card">
                 <template #actions>
                   <span v-if="tagSummary" class="text-xs text-tertiary whitespace-nowrap">{{ tagSummary }}</span>
+                  <!-- 饼图 / 词云切换（2026-12-17 用户要求「保留现有标签分布饼图，新增词云视图，两者可切换」）：
+                       两个互斥选项走项目统一的 SegmentedControl（滑块分段）；卡片头空间有限，用 medium。 -->
+                  <SegmentedControl
+                    :model-value="tagView"
+                    :options="tagViewOptions"
+                    aria-label="标签分布视图"
+                    size="medium"
+                    @update:model-value="setTagView"
+                  />
                 </template>
                 <p v-if="stats.tagsError" class="m-0 text-xs text-tertiary">{{ stats.tagsError }}</p>
                 <div v-else-if="stats.tagCounts.some((t) => t.works > 0)" class="stats-pie-chart">
-                  <TagSharePieChart :tags="stats.tagCounts" :loading="stats.loading && !stats.loaded" />
+                  <!-- 两种视图共用同一个 240px 盒子（.stats-pie-chart），切换时卡片高度不变、
+                       与右侧「时长占比」保持等高。 -->
+                  <TagSharePieChart
+                    v-if="tagView === 'pie'"
+                    :tags="stats.tagCounts"
+                    :loading="stats.loading && !stats.loaded"
+                  />
+                  <TagWordCloud
+                    v-else
+                    :tags="stats.tagCounts"
+                    :loading="stats.loading && !stats.loaded"
+                  />
                 </div>
                 <!-- 空态要说清"为什么没有"：标签分布同时认抓取来的标签与用户手动整理过的标签
                      （2026-12-13 用户「去除这条限制」之后），所以这里什么都没画只可能是因为
@@ -374,23 +410,27 @@
         </template>
       </n-split>
       </div>
-      </div>
-    </n-scrollbar>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
-import { NButton, NDatePicker, NGi, NGrid, NNumberAnimation, NRadioButton, NRadioGroup, NScrollbar, NSelect, NSkeleton, NSplit } from 'naive-ui'
+import { computed, h, nextTick, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import { NButton, NDatePicker, NGi, NGrid, NNumberAnimation, NScrollbar, NSelect, NSkeleton, NSplit, NTooltip } from 'naive-ui'
+import type { SelectRenderLabel } from 'naive-ui'
 import MetaSection from '../components/meta/MetaSection.vue'
 import DayDurationChart from '../components/stats/DayDurationChart.vue'
 import DayHeatmapChart from '../components/stats/DayHeatmapChart.vue'
 import HourDistributionChart from '../components/stats/HourDistributionChart.vue'
 import StatsSplitBar from '../components/stats/StatsSplitBar.vue'
 import TagSharePieChart from '../components/stats/TagSharePieChart.vue'
+import TagWordCloud from '../components/stats/TagWordCloud.vue'
 import WeekdayDurationChart from '../components/stats/WeekdayDurationChart.vue'
 import WorkRankList from '../components/stats/WorkRankList.vue'
 import WorkSharePieChart from '../components/stats/WorkSharePieChart.vue'
+import SegmentedControl from '../components/ui/SegmentedControl.vue'
+import SourceIcon from '../components/ui/SourceIcon.vue'
+import { LIBRARY_SOURCES } from '../services/sources'
 import { RANK_LIMIT, useStatsStore } from '../stores/statsStore'
 import type { StatsSource } from '../services/statsService'
 import { formatDuration } from '../utils/statsChart'
@@ -406,8 +446,51 @@ const dayViewOptions = [
   { label: '热力图', value: 'heatmap' },
 ]
 
+/** 区间档位：分段滑块（dsh-ui-design 分段控件，2026-12-17 用户「年月选择使用 skill 滑块样式」） */
+const RANGE_MODE_OPTIONS = [
+  { value: 'week', label: '本周' },
+  { value: 'month', label: '本月' },
+  { value: 'year', label: '今年' },
+  { value: 'all', label: '全部' },
+]
+
+/** 刷新按钮：library 工具条同款浅底圆角按钮（40px 高、10px 圆角、浅色底 + 细描边） */
+const statsToolButtonStyle: Record<string, string> = {
+  height: '40px',
+  padding: '0 14px',
+  borderRadius: '10px',
+  fontSize: '13px',
+  fontWeight: '500',
+  '--n-color': 'color-mix(in srgb, var(--color-bg-card) 88%, transparent)',
+  '--n-color-hover': 'var(--color-bg-hover)',
+  '--n-color-pressed': 'var(--color-bg-tertiary)',
+  '--n-color-focus': 'var(--color-bg-hover)',
+  '--n-text-color': 'var(--color-text-secondary)',
+  '--n-text-color-hover': 'var(--color-text-primary)',
+  '--n-text-color-pressed': 'var(--color-text-primary)',
+  '--n-text-color-focus': 'var(--color-text-primary)',
+  '--n-border': '1px solid color-mix(in srgb, var(--color-border) 55%, transparent)',
+  '--n-border-hover': '1px solid var(--color-border)',
+  '--n-border-pressed': '1px solid var(--color-border)',
+  '--n-border-focus': '1px solid var(--color-border)',
+}
+
 function setDayView(value: string | number) {
   dayView.value = value === 'heatmap' ? 'heatmap' : 'bar'
+}
+
+// ===== 标签分布：饼图 / 词云切换（2026-12-17 用户要求保留饼图 + 新增词云） =====
+
+type TagView = 'pie' | 'cloud'
+const tagView = ref<TagView>('pie')
+const tagViewOptions = [
+  { value: 'pie', label: '饼图', icon: 'i-lucide-pie-chart' },
+  { value: 'cloud', label: '词云', icon: 'i-lucide-cloud' },
+]
+
+/** SegmentedControl 的 update:modelValue 是宽类型（string | number | boolean），这里收敛回两档 */
+function setTagView(value: string | number | boolean | null) {
+  tagView.value = value === 'cloud' ? 'cloud' : 'pie'
 }
 
 // ===== 区间选择 =====
@@ -455,10 +538,7 @@ async function onRangeModeChange(value: string | number | boolean | null) {
   if (value === 'week') return void stats.useThisWeek()
   if (value === 'month') return void stats.useThisMonth()
   if (value === 'year') return void stats.useThisYear()
-  if (value === 'all') {
-    stats.clearRangeMode()
-    return void stats.setRange('', '')
-  }
+  if (value === 'all') return void stats.useAll()
 }
 
 /** Date → YYYY-MM-DD（本地时区；toISOString 是 UTC，会差一天，绝对不能用） */
@@ -471,12 +551,30 @@ function toLocalDay(date: Date): string {
 
 // ===== 来源过滤 =====
 
+// 来源名称与顺序统一从 services/sources.ts 的 LIBRARY_SOURCES 取（以后加来源只改那一处）
 const sourceOptions = [
   { label: '全部来源', value: '' },
-  { label: 'DLsite', value: 'dlsite' },
-  { label: 'Steam', value: 'steam' },
-  { label: 'VNDB', value: 'vndb' },
+  ...LIBRARY_SOURCES.map((item) => ({ label: item.label, value: item.value })),
 ]
+
+/**
+ * 来源下拉的 label 渲染（2026-12-17）：n-select 的 render-label 同时用于
+ * 「选中态显示」与「下拉选项」，所以两处都会带上数据源图标。
+ * 图标用本地打包的 SourceIcon（CSS mask + currentColor 跟随文字颜色与明暗主题）；
+ * 「全部来源」没有来源，用 i-lucide-layers 占位，保持各选项文字左对齐。
+ * ⚠️ 这里的 VNode 由 n-select 渲染，拿到的是全局作用域，所以样式用 UnoCSS 工具类而不是 scoped CSS。
+ */
+const renderSourceLabel: SelectRenderLabel = (option) => {
+  const raw = option as { value?: string | number; label?: unknown }
+  const value = raw.value == null ? '' : String(raw.value)
+  const label = typeof raw.label === 'string' ? raw.label : value
+  return h('span', { class: 'inline-flex items-center gap-1.5 min-w-0' }, [
+    value
+      ? h(SourceIcon, { source: value, size: 14 })
+      : h('span', { class: 'i-lucide-layers icon-xs shrink-0', 'aria-hidden': 'true' }),
+    h('span', { class: 'truncate min-w-0' }, label),
+  ])
+}
 
 function handleSourceChange(value: string) {
   void stats.setSource(value as StatsSource)
@@ -882,7 +980,7 @@ onActivated(() => {
 
    ⚠️ 圆角卡片里如果有贴边的子元素（分割线、滚动条）会露直角，所以一并把
    naive 给的 overflow 打开：n-card 内部是 border-box，圆角裁切需要 overflow: hidden。 */
-.stats-scroll-body :deep(.n-card) {
+.stats-body :deep(.n-card) {
   border-radius: 10px;
   overflow: hidden;
 }
@@ -890,8 +988,18 @@ onActivated(() => {
 /* 同一条圆角也要给 n-scrollbar 的滚动内容让出角落：卡片里的滚动区是直角的，
    贴到卡片右下角时会顶掉圆角那一块（视觉上一个黑角）。这里不做额外裁切，
    只是把滚动区右边留 1px，避免滚动条压在圆角弧线上。 */
-.stats-scroll-body :deep(.n-card .n-scrollbar-rail--vertical) {
+.stats-body :deep(.n-card .n-scrollbar-rail--vertical) {
   right: 1px;
+}
+
+/* ===== 来源筛选下拉：选中态里图标与名称垂直居中（2026-12-17）=====
+   n-select 的 render-label 在两处渲染：下拉选项（naive 本身是 flex 居中，没问题）与
+   选中态显示（.n-base-selection-input__content 是普通文本容器，行高 1.5）。
+   把含图标（14px）的 inline-flex 放进文本容器会按图标底边对齐基线、略偏上；
+   这里把选中文本容器改成 flex 居中，图标 + 文字与右侧下拉箭头同一水平线。 */
+.source-select :deep(.n-base-selection-input__content) {
+  display: flex;
+  align-items: center;
 }
 
 /* ===== 两张饼图那一行（2026-12-13）=====
@@ -905,7 +1013,7 @@ onActivated(() => {
      写死一个具体高度反而会在换主题/换字体时错位。
    ⚠️ 窗口很窄时（< 720px 内容宽）饼图还能看、图例放不下，所以按容器宽度切到单列 ——
       用容器查询不用 @media（侧栏折叠也会改内容宽度，而 @media 看不见那种变化，见项目规则）。 */
-.stats-scroll-body {
+.stats-body {
   container-type: inline-size;
   container-name: stats-body;
 }
@@ -1038,11 +1146,28 @@ onActivated(() => {
   line-height: 1.3;
 }
 
-/* 滚动容器：高度 = 可用区（router-view 是 overflow-hidden，滚动权在这一层）。
-   ⚠️ 不能只写 flex-1：n-split 的 pane 是 overflow:hidden 的普通块，
-   里面再要滚动就必须有明确高度（与 /works 的 .works-split-scroll 同一教训）。 */
-.stats-scroll {
-  height: 100%;
+/* 页面宽度：与 library 页统一为 1280px（2026-12-17 用户「stats 相关 css 统一 library 界面」） */
+.stats-page {
+  max-width: 1280px;
+}
+
+/* 工具条卡片：卡片头允许换行（控件统一成大尺寸后，窄窗口一行放不下时动作区折到下一行） */
+.stats-toolbar-card :deep(.n-card-header) {
+  flex-wrap: wrap;
+  row-gap: 10px;
+  height: auto;
+  min-height: 50px;
+}
+
+/* 日期区间 / 来源下拉：与 library 工具条同款胶囊形（999px 圆角、40px 高） */
+.stats-range-picker :deep(.n-input),
+.stats-range-picker :deep(.n-input__border),
+.stats-range-picker :deep(.n-input__state-border),
+.stats-source-select :deep(.n-base-selection),
+.stats-source-select :deep(.n-base-selection-label),
+.stats-source-select :deep(.n-base-selection__border),
+.stats-source-select :deep(.n-base-selection__state-border) {
+  border-radius: 999px !important;
 }
 
 /* 卡片间隔：用户 2026-12-03「游戏统计页面各个卡片间没有间隔」——

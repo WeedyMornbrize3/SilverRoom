@@ -54,7 +54,11 @@
 
         <!-- 左下角：作品名 + 一行元信息 + 开始游戏（用户：「左下角开始游戏」） -->
         <div class="lib-hero-body">
-          <p class="lib-hero-kicker">{{ kickerText }}</p>
+          <p class="lib-hero-kicker">
+            <SourceIcon :source="current.source" :size="13" />
+            <span>{{ librarySourceLabel(current.source) }}</span>
+            <template v-if="kickerRest"> · {{ kickerRest }}</template>
+          </p>
           <h2 class="lib-hero-title" :title="current.name">{{ current.name }}</h2>
           <n-button
             type="primary"
@@ -119,6 +123,7 @@ import { formatDuration } from '../../utils/statsChart'
 import { toMessage } from '../../utils/metaFormat'
 import { toastError, toastSuccess } from '../../utils/toast'
 import { useGameStatusPolling } from '../../composables/useGameStatusPolling'
+import SourceIcon from '../ui/SourceIcon.vue'
 
 const library = useLibraryStore()
 
@@ -226,12 +231,14 @@ const currentImage = computed(() => {
   return library.heroFor(work) || library.coverFor(work)
 })
 
-/** 左下角那行小字：来源 · 上次启动 · 已玩多久 */
-const kickerText = computed(() => {
+/**
+ * 左下角那行小字：来源图标 + 来源名 · 上次启动 · 已玩多久。
+ * 来源名与图标在模板里单独渲染（图标需要紧跟来源名），这里只拼后面的部分。
+ */
+const kickerRest = computed(() => {
   const work = current.value
   if (!work) return ''
   const parts: string[] = []
-  parts.push(librarySourceLabel(work.source))
   const last = formatLaunchTime(work.lastLaunchAt)
   if (last) parts.push(`上次启动 ${last}`)
   const seconds = Number(work.playTimeTotalSeconds ?? 0)
@@ -485,6 +492,9 @@ onMounted(async () => {
   letter-spacing: 0.3px;
   color: color-mix(in srgb, var(--color-text-on-image) 78%, transparent);
   text-shadow: 0 1px 2px color-mix(in srgb, #000 60%, transparent);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .lib-hero-title {

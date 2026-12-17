@@ -43,4 +43,13 @@ export const todoApi = {
         if (ids.length === 0) return
         await TodoService.DeleteByIDs(ids)
     },
+
+    /**
+     * 按 ids 顺序重写自定义排序（后端写入 sort_order = 0,1,2...）。
+     * ids 是完整的全局顺序（筛选状态下的局部顺序由 TodoList 映射回全局后传入）。
+     */
+    async reorder(ids: number[]): Promise<void> {
+        if (ids.length === 0) return
+        await TodoService.Reorder(ids)
+    },
 }

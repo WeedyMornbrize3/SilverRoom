@@ -113,6 +113,9 @@
     <div
       v-scroll-fade
       class="scroll-fade card p-2 flex-1 min-h-[120px] overflow-y-auto scrollbar-theme flex flex-col gap-2"
+      @pointerdown="onListPointerDown"
+      @keydown="onListKeydown"
+      @click.capture="onListClickCapture"
     >
       <!-- 加载状态 -->
       <div v-if="todoStore.loading" class="flex-1 flex-col-center py-8 gap-2">
@@ -165,11 +168,14 @@
         />
       </TransitionGroup>
     </div>
+
+    <!-- 拖拽 / 键盘排序的读屏播报（视觉隐藏，不占布局） -->
+    <div ref="liveRef" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NAlert, NButton, NEmpty, NPopconfirm, NSpin } from 'naive-ui'
 import { useTodoStore } from '../../stores/todoStore'
 import { useAutoHeightStore } from '../../stores/autoHeightStore'
@@ -326,6 +332,409 @@ async function handleCopy(text: string) {
   }
 }
 
+// ===== 整卡拖拽自定义排序 =====
+// 参考设计知识库「拖拽排序卡片」：
+//   · 按住卡片移动超过 4px 才进入拖拽；未超过阈值不拦截，单击仍触发「点击卡片复制」；
+//   · 拖拽中：原位置插入同高占位，卡片 position:fixed 跟随指针（缩放 1.04 + 强阴影 + 品牌描边），
+//     其它卡片按占位位置实时让位（WAAPI FLIP，getBoundingClientRect 读位置，pointermove 用 rAF 节流）；
+//   · 松手落位后读取 DOM 顺序得到新的可见 id 顺序，映射回全局顺序交给 store.reorderTodos 持久化；
+//   · 筛选状态下只重排可见项：可见项占据的位置按新顺序重新填充，不可见项位置不动；
+//   · 卡片可聚焦（tabindex=0），Alt+↑/↓ 移动当前卡；拖拽 / 键盘移动都通过 aria-live 播报。
+//
+// 形态取舍：拖拽期间用真实 DOM 占位（不是响应式状态），不触发 Vue 重渲染，位置计算稳定；
+// 落位时把卡片插回占位处并移除占位，此时 DOM 已是新顺序，随后的 store 乐观更新只做数据同步。
+
+const DRAG_THRESHOLD = 4 // 移动超过 4px 才进入拖拽，否则视为点击
+
+interface PendingDrag {
+  card: HTMLElement
+  pointerId: number
+  startX: number
+  startY: number
+  offsetX: number
+  offsetY: number
+}
+
+interface DragSession {
+  card: HTMLElement
+  /** fixed 跟随指针的克隆体（挂在 body 下，避免被列表滚动容器的 overflow/mask 裁切） */
+  clone: HTMLElement
+  list: HTMLElement
+  placeholder: HTMLElement
+  pointerId: number
+  offsetX: number
+  offsetY: number
+  rafId: number
+  lastEvent: PointerEvent | null
+  startVisibleIds: number[]
+  title: string
+  /** 当前播报到的位置（占位下标），避免同位置重复播报 */
+  activeIndex: number
+}
+
+let pendingDrag: PendingDrag | null = null
+let dragSession: DragSession | null = null
+let justDragged = false
+let justDraggedTimer = 0
+const liveRef = ref<HTMLElement | null>(null)
+const flipAnims = new WeakMap<HTMLElement, Animation>()
+
+// 起点在可交互控件上时不启动拖拽（交给控件自己的点击/勾选/弹层逻辑）
+const INTERACTIVE_SELECTOR =
+  'button, input, textarea, select, a, .n-checkbox, .n-popconfirm, .n-popover, [contenteditable="true"], [role="button"]'
+
+function cardIdOf(el: HTMLElement): number | null {
+  const raw = el.dataset.todoId
+  if (!raw) return null
+  const id = Number(raw)
+  return Number.isFinite(id) ? id : null
+}
+
+function announce(message: string) {
+  if (liveRef.value) liveRef.value.textContent = message
+}
+
+/** 拖拽结束后抑制紧随其后的那次 click（否则会误触发卡片的点击复制） */
+function suppressNextClick() {
+  justDragged = true
+  window.clearTimeout(justDraggedTimer)
+  // 兜底：某些指针序列（如松手在窗口外）不会派发 click，避免标志残留吞掉下一次真实点击
+  justDraggedTimer = window.setTimeout(() => {
+    justDragged = false
+  }, 120)
+}
+
+function onListClickCapture(e: MouseEvent) {
+  if (!justDragged) return
+  justDragged = false
+  window.clearTimeout(justDraggedTimer)
+  e.stopPropagation()
+  e.preventDefault()
+}
+
+/** 把「筛选后可见项的新顺序」映射回全局 todos 的完整 id 顺序。 */
+function mapVisibleOrder(newVisibleIds: number[]): number[] {
+  const allIds = todoStore.todos.map(todo => todo.id)
+  const visibleIds = new Set(todoStore.filteredTodos.map(todo => todo.id))
+  if (visibleIds.size === allIds.length) return newVisibleIds // 无筛选：就是全局顺序
+  // 筛选状态：把可见项占据的位置按新顺序重新填充，不可见项位置不动
+  let cursor = 0
+  return allIds.map(id => (visibleIds.has(id) ? newVisibleIds[cursor++] : id))
+}
+
+function removePendingListeners() {
+  window.removeEventListener('pointermove', onPendingMove)
+  window.removeEventListener('pointerup', onPendingUp)
+  window.removeEventListener('pointercancel', onPendingUp)
+}
+
+function clearPendingDrag() {
+  pendingDrag = null
+  removePendingListeners()
+}
+
+function onListPointerDown(e: PointerEvent) {
+  if (e.button !== 0) return // 只响应主键（触摸也算主键）
+  if (dragSession || pendingDrag) return
+  const target = e.target as HTMLElement | null
+  if (!target) return
+  const card = target.closest<HTMLElement>('[data-todo-id]')
+  if (!card) return
+  if (target.closest(INTERACTIVE_SELECTOR)) return // 控件区不启动拖拽
+  if (!card.parentElement) return
+
+  const rect = card.getBoundingClientRect()
+  pendingDrag = {
+    card,
+    pointerId: e.pointerId,
+    startX: e.clientX,
+    startY: e.clientY,
+    offsetX: e.clientX - rect.left, // 抓取偏移：指针相对卡片左上角的位置
+    offsetY: e.clientY - rect.top,
+  }
+  // 这里不 preventDefault：移动未超过阈值时浏览器照常派发 click（卡片复制）
+  window.addEventListener('pointermove', onPendingMove, { passive: false })
+  window.addEventListener('pointerup', onPendingUp)
+  window.addEventListener('pointercancel', onPendingUp)
+}
+
+function onPendingMove(e: PointerEvent) {
+  const pending = pendingDrag
+  if (!pending || e.pointerId !== pending.pointerId) return
+  const dx = e.clientX - pending.startX
+  const dy = e.clientY - pending.startY
+  if (Math.hypot(dx, dy) <= DRAG_THRESHOLD) return // 未超过 4px：仍按点击处理
+  clearPendingDrag()
+  startDrag(pending, e)
+}
+
+function onPendingUp(e: PointerEvent) {
+  const pending = pendingDrag
+  if (!pending || e.pointerId !== pending.pointerId) return
+  // 未超过阈值就松手：当作普通点击，什么都不拦截
+  clearPendingDrag()
+}
+
+function startDrag(pending: PendingDrag, e: PointerEvent) {
+  const { card } = pending
+  const list = card.parentElement
+  if (!list) return
+  const rect = card.getBoundingClientRect()
+  if (e.cancelable) e.preventDefault() // 阻止原生拖拽/选中
+
+  // fixed 跟随指针用「克隆体」挂在 body 下：列表滚动容器同时有 overflow-y-auto 与
+  // mask-image（scroll-fade 边缘渐隐），容器内部 position:fixed 的后代会被裁到容器边界内
+  // （见 LibraryPage.vue 里批量胶囊 Teleport 到 body 的同类问题），挂到 body 才不被裁。
+  // 克隆体保留 data-v scope 属性，所以 TodoItem 的 .todo-row.dragging 样式照常命中。
+  const clone = card.cloneNode(true) as HTMLElement
+  clone.classList.add('dragging')
+  clone.removeAttribute('data-todo-id')
+  clone.removeAttribute('tabindex')
+  clone.removeAttribute('aria-grabbed')
+  clone.removeAttribute('aria-keyshortcuts')
+  clone.setAttribute('aria-hidden', 'true')
+  clone.setAttribute('inert', '')
+  clone.style.left = `${rect.left}px`
+  clone.style.top = `${rect.top}px`
+  clone.style.width = `${rect.width}px`
+  clone.style.height = `${rect.height}px`
+  document.body.appendChild(clone)
+
+  // 原卡片隐藏（仍留在 DOM 原位，落位时再插回占位处），原位置插入同高占位
+  const placeholder = document.createElement('div')
+  placeholder.className = 'todo-drag-placeholder'
+  placeholder.style.height = `${rect.height}px`
+  placeholder.setAttribute('aria-hidden', 'true')
+  list.insertBefore(placeholder, card)
+
+  card.classList.add('dragging-source')
+  card.setAttribute('aria-grabbed', 'true')
+
+  const visible = todoStore.filteredTodos
+  const id = cardIdOf(card)
+  const title = visible.find(todo => todo.id === id)?.title ?? ''
+  dragSession = {
+    card,
+    clone,
+    list,
+    placeholder,
+    pointerId: pending.pointerId,
+    offsetX: pending.offsetX,
+    offsetY: pending.offsetY,
+    rafId: 0,
+    lastEvent: null,
+    startVisibleIds: visible.map(todo => todo.id),
+    title,
+    activeIndex: visible.findIndex(todo => todo.id === id),
+  }
+
+  window.addEventListener('pointermove', onDragMove, { passive: false })
+  window.addEventListener('pointerup', endDrag)
+  window.addEventListener('pointercancel', endDrag)
+  window.addEventListener('blur', onWindowBlur)
+
+  announce(`开始拖动「${title}」，当前第 ${dragSession.activeIndex + 1} 位，共 ${visible.length} 位`)
+  updateDragPosition(e)
+}
+
+/** 计算并应用拖拽位置：fixed 跟随指针 + 中线判定占位插入位置 + 其它卡片 FLIP 让位 */
+function updateDragPosition(e: PointerEvent) {
+  const session = dragSession
+  if (!session) return
+  const { card, clone, list, placeholder } = session
+
+  // 拖拽克隆体 fixed 跟随指针：left/top = 指针 - 抓取偏移
+  clone.style.left = `${e.clientX - session.offsetX}px`
+  clone.style.top = `${e.clientY - session.offsetY}px`
+
+  // 遍历其它卡片（排除被拖卡片与占位），找第一个「指针 y < 卡片中线」的卡片作为插入锚点
+  const others: HTMLElement[] = []
+  for (const el of Array.from(list.children)) {
+    if (!(el instanceof HTMLElement) || el === card || el === placeholder) continue
+    if (!el.hasAttribute('data-todo-id')) continue
+    others.push(el)
+  }
+  let after: HTMLElement | null = null
+  for (const el of others) {
+    const r = el.getBoundingClientRect()
+    if (e.clientY < r.top + r.height / 2) {
+      after = el
+      break
+    }
+  }
+  if (placeholder.nextElementSibling === after) return // 占位已经在这个位置
+
+  // FLIP：先记录其它卡片当前位置，挪动占位后按位移反向补齐再播放动画
+  const before = others.map(el => ({ el, top: el.getBoundingClientRect().top }))
+  if (after) list.insertBefore(placeholder, after)
+  else list.appendChild(placeholder)
+  for (const { el, top } of before) {
+    const delta = top - el.getBoundingClientRect().top
+    if (!delta) continue
+    const prev = flipAnims.get(el)
+    if (prev) prev.cancel()
+    const anim = el.animate(
+      [{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0px)' }],
+      { duration: 220, easing: 'cubic-bezier(.2,.8,.25,1)' },
+    )
+    flipAnims.set(el, anim)
+  }
+
+  // 播报占位当前位置（被拖卡片固定在原位、不参与计数）
+  let index = 0
+  for (const el of Array.from(list.children)) {
+    if (el === placeholder) break
+    if (el instanceof HTMLElement && el !== card && el.hasAttribute('data-todo-id')) index++
+  }
+  if (index !== session.activeIndex) {
+    session.activeIndex = index
+    announce(`「${session.title}」已移动到第 ${index + 1} 位，共 ${session.startVisibleIds.length} 位`)
+  }
+}
+
+function onDragMove(e: PointerEvent) {
+  const session = dragSession
+  if (!session || e.pointerId !== session.pointerId) return
+  if (e.cancelable) e.preventDefault()
+  session.lastEvent = e
+  if (session.rafId) return // rAF 节流：一帧只处理一次
+  session.rafId = requestAnimationFrame(() => {
+    const current = dragSession
+    if (!current) return
+    current.rafId = 0
+    const ev = current.lastEvent
+    current.lastEvent = null
+    if (ev) updateDragPosition(ev)
+  })
+}
+
+function onWindowBlur() {
+  if (dragSession) endDrag()
+  else clearPendingDrag()
+}
+
+function endDrag(e?: PointerEvent) {
+  // 还没进入拖拽就松手：清掉 pending 即可（click 照常触发复制）
+  if (!dragSession) {
+    if (pendingDrag && (!e || e.pointerId === pendingDrag.pointerId)) clearPendingDrag()
+    return
+  }
+  const session = dragSession
+  if (e && e.pointerId !== session.pointerId) return
+  dragSession = null
+
+  if (session.rafId) cancelAnimationFrame(session.rafId)
+  session.lastEvent = null
+  window.removeEventListener('pointermove', onDragMove)
+  window.removeEventListener('pointerup', endDrag)
+  window.removeEventListener('pointercancel', endDrag)
+  window.removeEventListener('blur', onWindowBlur)
+
+  // 取消其它卡片尚未播完的 FLIP 动画，避免 transform 残留影响落位
+  for (const el of Array.from(session.list.children)) {
+    if (!(el instanceof HTMLElement)) continue
+    const anim = flipAnims.get(el)
+    if (anim) {
+      anim.cancel()
+      flipAnims.delete(el)
+    }
+  }
+
+  const { card, clone, list, placeholder } = session
+  // 移除跟随克隆体；原卡片插回占位处、移除占位
+  clone.remove()
+  placeholder.parentNode?.insertBefore(card, placeholder)
+  placeholder.remove()
+
+  // 恢复原卡片显示与状态
+  card.classList.remove('dragging-source')
+  card.setAttribute('aria-grabbed', 'false')
+
+  // 读取松手后的可见卡片顺序（DOM 已按新顺序排好）
+  const newVisibleIds: number[] = []
+  for (const el of Array.from(list.children)) {
+    if (!(el instanceof HTMLElement)) continue
+    const id = cardIdOf(el)
+    if (id !== null) newVisibleIds.push(id)
+  }
+  const changed =
+    newVisibleIds.length === session.startVisibleIds.length &&
+    newVisibleIds.some((id, index) => id !== session.startVisibleIds[index])
+
+  // 紧随其后的 click 不能触发「点击卡片复制」
+  suppressNextClick()
+
+  const movedId = cardIdOf(card) ?? -1
+  const finalIndex = newVisibleIds.indexOf(movedId)
+  if (!changed) {
+    announce(`「${session.title}」已放回第 ${finalIndex + 1} 位`)
+    return
+  }
+  announce(`「${session.title}」已移动到第 ${finalIndex + 1} 位，共 ${newVisibleIds.length} 位`)
+
+  todoStore.reorderTodos(mapVisibleOrder(newVisibleIds)).catch((err) => {
+    toastError('排序保存失败', {
+      description: err instanceof Error ? err.message : '请稍后再试',
+    })
+  })
+}
+
+/** 键盘排序：卡片可聚焦后，Alt+↑/↓ 移动当前卡（同步写回后端） */
+function onListKeydown(e: KeyboardEvent) {
+  if (dragSession) return
+  if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
+  const target = e.target as HTMLElement | null
+  const card = target?.closest<HTMLElement>('[data-todo-id]') ?? null
+  if (!card) return
+  // 焦点在卡片内的按钮/输入框等控件上时不劫持键盘
+  if (target && target !== card && target.closest(INTERACTIVE_SELECTOR)) return
+  e.preventDefault() // 卡片上的 Alt+↑/↓ 一律不让浏览器处理（即使已在首/末位）
+  const id = cardIdOf(card)
+  if (id === null) return
+
+  const visible = todoStore.filteredTodos
+  const visibleIds = visible.map(todo => todo.id)
+  const from = visibleIds.indexOf(id)
+  if (from === -1) return
+  const to = e.key === 'ArrowUp' ? from - 1 : from + 1
+  if (to < 0 || to >= visibleIds.length) return
+
+  const newVisibleIds = [...visibleIds]
+  ;[newVisibleIds[from], newVisibleIds[to]] = [newVisibleIds[to], newVisibleIds[from]]
+  const title = visible[from]?.title ?? ''
+  const list = card.parentElement
+  announce(`已将「${title}」移动到第 ${to + 1} 位，共 ${visibleIds.length} 位`)
+
+  todoStore
+    .reorderTodos(mapVisibleOrder(newVisibleIds))
+    .catch((err) => {
+      toastError('排序保存失败', {
+        description: err instanceof Error ? err.message : '请稍后再试',
+      })
+    })
+  // DOM 重排会移动节点，浏览器可能因此丢焦点：下一帧把焦点还给当前卡片
+  nextTick(() => {
+    list?.querySelector<HTMLElement>(`[data-todo-id="${id}"]`)?.focus()
+  })
+}
+
+onBeforeUnmount(() => {
+  window.clearTimeout(justDraggedTimer)
+  clearPendingDrag()
+  if (!dragSession) return
+  const session = dragSession
+  dragSession = null
+  if (session.rafId) cancelAnimationFrame(session.rafId)
+  window.removeEventListener('pointermove', onDragMove)
+  window.removeEventListener('pointerup', endDrag)
+  window.removeEventListener('pointercancel', endDrag)
+  window.removeEventListener('blur', onWindowBlur)
+  session.clone.remove()
+  session.placeholder.remove()
+  session.card.classList.remove('dragging-source')
+  session.card.setAttribute('aria-grabbed', 'false')
+})
+
 onMounted(() => {
   todoStore.init()
 })
@@ -406,4 +815,16 @@ onMounted(() => {
 }
 
 /* 数量徽标：用 currentColor 派生，随按钮文字色自动反转（按钮本体是 n-button） */
+/* ===== 拖拽排序占位 =====
+   占位节点由拖拽逻辑动态创建（不是模板渲染），所以用 :deep 命中；
+   高度由 JS 按被拖卡片的 getBoundingClientRect().height 设成同高。
+   配色全部走项目主题变量：品牌色 7% 底 + 45% 虚线描边（对应设计里的 placeholder）。 */
+:deep(.todo-drag-placeholder) {
+  flex: 0 0 auto;
+  border-radius: 10px;
+  border: 1px dashed color-mix(in srgb, var(--color-primary) 45%, transparent);
+  background-color: color-mix(in srgb, var(--color-primary) 7%, transparent);
+  box-shadow: none;
+  pointer-events: none;
+}
 </style>

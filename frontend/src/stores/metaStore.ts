@@ -10,13 +10,14 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { metaApi } from '../services/metaService'
-import type { DownloadResult, SearchCandidate, SteamStats, WorkMeta } from '../services/metaService'
+import type { DownloadResult, SearchCandidate, SourceSearchResponse, SteamStats, WorkMeta } from '../services/metaService'
 import {
   LIBRARY_SOURCE_DLSITE,
   LIBRARY_SOURCE_STEAM,
   LIBRARY_SOURCE_VNDB,
   libraryApi,
 } from '../services/libraryService'
+import { LIBRARY_SOURCE_VALUES, sourceLabelOf } from '../services/sources'
 import type {
   LibraryMeta,
   LibraryPlayStatus,
@@ -48,16 +49,19 @@ export const useMetaStore = defineStore('meta', () => {
   const coversPath = ref('')
   /** 搜索候选的缩略图（编号 → data URL）：来自 workdir 的 cache/，没缓存过才下载 */
   const candidateCovers = ref<Record<string, string>>({})
-  /** 已取回的候选：**DLsite 页号 → 该页 30 条**（翻到哪页才取哪页） */
-  const sourcePages = ref<Record<number, SearchCandidate[]>>({})
-  /** DLsite 搜索的总页数（后端从分页块解析） */
-  const sourcePageCount = ref(1)
-  /** 搜索结果总数（后端从 data-search-result-count 解析，精确值） */
+  /**
+   * 手动搜索当前页候选（2026-12-17 起所有来源统一一份，不再按来源分三个数组）：
+   * 来源由 manualSearchSource 决定，翻页/搜索都走后端统一的 SearchSource。
+   */
+  const searchCandidates = ref<SearchCandidate[]>([])
+  /** 当前页 / 总页数 / 总数（由后端各来源 adapter 给出；Steam 固定 1 页） */
+  const searchPage = ref(1)
+  const searchPageCount = ref(1)
   const searchTotal = ref(0)
+  /** 这次搜索是否已结束（成功或失败都算；候选区据此结束骨架屏） */
+  const searchSettled = ref(false)
   /** 正在取某一页（同一时间只发一个请求） */
   const pageLoading = ref(false)
-  /** 前端分页：每页 10 个，只给当前页下预览图（省网络，见 setCandidatePage） */
-  const candidatePage = ref(1)
 
   /** 当前作品是不是从本地库读出来的（没联网）。详情卡据此显示「缓存」标记 */
   const cached = ref(false)
@@ -128,35 +132,15 @@ export const useMetaStore = defineStore('meta', () => {
   const searchNotice = ref('')
   /** 手动搜索选定的数据源（用户要求：选定数据源后只搜该源） */
   const manualSearchSource = ref<LibrarySource>(LIBRARY_SOURCE_DLSITE)
-  /** Steam 搜索候选（storesearch 最多 10 条，没有分页） */
-  const steamCandidates = ref<SearchCandidate[]>([])
-  const steamSearchTotal = ref(0)
-  /** VNDB 搜索候选（当前页）+ 分页信息 */
-  const vndbCandidates = ref<SearchCandidate[]>([])
-  const vndbCandidatePage = ref(1)
-  const vndbPageCount = ref(1)
-  const vndbTotal = ref(0)
-  /** VNDB 这次搜索是否已经回来（失败也算已结束，用来结束骨架屏） */
-  const vndbSettled = ref(false)
   /**
-   * 多源搜索里**第一个带回数据的来源**（2026-11-28 用户要求：
-   * 「不同数据源之间，哪个搜索先返回就优先使用哪个；只要有一条源返回数据就立刻显示
-   * 返回了的源，不原子操作」）。
-   * 页面据此把候选的「当前查看来源」切到它；为空 = 还没有任何源返回。
-   */
-  const searchFirstSource = ref<LibrarySource | ''>('')
-  /** DLsite 这一路是否已经回来（流式搜索：候选区据此显示"还在搜"） */
-  const dlsiteSettled = ref(false)
-  /** Steam 这一路是否已经回来 */
-  const steamSettled = ref(false)
-  /**
-   * 多源搜索是否正在进行（专用于流式候选区判定"这一源还在路上"）。
+   * 手动搜索是否正在进行（候选区据此判断「还在路上」）。
    * 不复用 loading：loading 也被按编号精确抓取 / 打开详情用，
-   * 那些场景不该让候选区的源按钮闪一下「搜索中…」。
+   * 那些场景不该让候选区闪一下「搜索中…」。
    */
   const multiSearching = ref(false)
-  /** 多源搜索里哪几路**失败了**（候选源按钮据此显示「失败」而不是「0」） */
-  const searchFailed = ref<Record<LibrarySource, boolean>>({ dlsite: false, steam: false, vndb: false })
+  /** 手动搜索里哪几路失败了（候选区据此显示「失败」而不是「0」） */
+  const searchFailed = ref<Record<string, boolean>>({})
+
   /** /works「Steam 动态」：评价汇总 + 在线人数 + 最近公告（只有 Steam 源才有） */
   const steamStats = ref<SteamStats | null>(null)
   const steamStatsLoading = ref(false)
@@ -189,13 +173,8 @@ export const useMetaStore = defineStore('meta', () => {
 
   // ===== Getters =====
   const rawJson = computed(() => (raw.value === null ? '' : JSON.stringify(raw.value, null, 2)))
-  /** 已加载的候选（按 DLsite 页序拼起来；调试页展示用） */
-  const candidates = computed(() =>
-    Object.keys(sourcePages.value)
-      .map(Number)
-      .sort((a, b) => a - b)
-      .flatMap((page) => sourcePages.value[page]),
-  )
+  /** 已加载的候选（当前手动搜索页；/works 左侧「是否已有结果」也看它） */
+  const candidates = computed(() => searchCandidates.value)
   const hasResult = computed(() => work.value !== null || candidates.value.length > 0)
   /**
    * 是否已入库：库里已经有这个作品的封面文件（打开页面时后端经 coverAbsPath 告知），
@@ -331,28 +310,6 @@ export const useMetaStore = defineStore('meta', () => {
     { immediate: true },
   )
 
-  /** 前端搜索每页条数 */
-  const CANDIDATE_PAGE_SIZE = 10
-  /** DLsite 搜索每页条数（服务端固定 30，改 per_page 无效） */
-  const SOURCE_PAGE_SIZE = 30
-  /** 1 个 DLsite 页 = 3 个前端页（30 / 10，整除，所以前端页永远不会跨 DLsite 页） */
-  const FRONT_PAGES_PER_SOURCE = SOURCE_PAGE_SIZE / CANDIDATE_PAGE_SIZE
-
-  /** 结果总数：后端解析出的精确值；拿不到时退回已加载条数（保证分页条还能用） */
-  const candidateTotal = computed(() =>
-    searchTotal.value > 0 ? searchTotal.value : candidates.value.length,
-  )
-  /** 页码上限（至少 1 页，空列表也显示"第 1/1 页"） */
-  const candidatePageCount = computed(() =>
-    Math.max(1, Math.ceil(candidateTotal.value / CANDIDATE_PAGE_SIZE)),
-  )
-  /** 当前页的候选（列表只渲染这一页） */
-  const pagedCandidates = computed(() => {
-    const sourcePage = Math.ceil(candidatePage.value / FRONT_PAGES_PER_SOURCE)
-    const offset = ((candidatePage.value - 1) % FRONT_PAGES_PER_SOURCE) * CANDIDATE_PAGE_SIZE
-    return (sourcePages.value[sourcePage] ?? []).slice(offset, offset + CANDIDATE_PAGE_SIZE)
-  })
-
   // ===== 一次性反馈 =====
   // 2026-11-25 用户要求：页面内的 MetaMessage 全部改成 toast；随即又要求
   // 「减少 toast 频率 —— 只有删除成功、编辑保存后、出现错误、刷新完成后才弹」。
@@ -411,13 +368,6 @@ export const useMetaStore = defineStore('meta', () => {
     tagError.value = ''
     metaSaving.value = false
     searchNotice.value = ''
-    steamCandidates.value = []
-    steamSearchTotal.value = 0
-    vndbCandidates.value = []
-    vndbCandidatePage.value = 1
-    vndbPageCount.value = 1
-    vndbTotal.value = 0
-    vndbSettled.value = false
     steamStats.value = null
     steamStatsLoading.value = false
     heroSrc.value = ''
@@ -428,12 +378,13 @@ export const useMetaStore = defineStore('meta', () => {
     playTimeTotalSeconds.value = 0
     quitGameTimeStamp.value = ''
     if (!opts.keepCandidates) {
-      sourcePages.value = {}
-      sourcePageCount.value = 1
+      searchCandidates.value = []
+      searchPage.value = 1
+      searchPageCount.value = 1
       searchTotal.value = 0
-      candidatePage.value = 1
-      // 候选清空 = 这次搜索彻底作废，「第一个返回的源」也要跟着重置
-      searchFirstSource.value = ''
+      searchSettled.value = false
+      searchFailed.value = {}
+      candidateCovers.value = {}
     }
   }
 
@@ -454,9 +405,8 @@ export const useMetaStore = defineStore('meta', () => {
       return false
     }
     keyword.value = q
-    // 这里只跑 DLsite 分支（调试页 /testing 用它核对 DLsite 解析结果）；
-    // 游戏库「手动搜索」要两个来源一起看，走 runMultiSearch。
     source.value = LIBRARY_SOURCE_DLSITE
+    manualSearchSource.value = LIBRARY_SOURCE_DLSITE
     searchToken += 1
     clearResult()
     loading.value = true
@@ -474,12 +424,16 @@ export const useMetaStore = defineStore('meta', () => {
       raw.value = resp
       status.value = resp.message ?? ''
       if (status.value) note(status.value)
-      sourcePages.value = { 1: resp.results ?? [] }
-      sourcePageCount.value = Math.max(1, resp.pageCount ?? 1)
+      searchCandidates.value = (resp.results ?? []).map((item) => ({
+        id: item.id,
+        name: item.name,
+        cover: item.cover ?? '',
+      }))
+      searchPage.value = 1
+      searchPageCount.value = Math.max(1, resp.pageCount ?? 1)
       searchTotal.value = resp.total ?? 0
-      candidatePage.value = 1
-      // 只给当前页（第一页）下预览图
-      void loadCandidateCovers(pagedCandidates.value)
+      searchSettled.value = true
+      void loadCandidateCovers(searchCandidates.value)
       // 模糊搜索命中单个作品时后端也会带上 work
       if (resp.work) applyWork(resp.work)
       return true
@@ -514,69 +468,35 @@ export const useMetaStore = defineStore('meta', () => {
    */
   /** 切换手动搜索的数据源：切源清空上一源的结果（用户口径）。 */
   function setManualSearchSource(src: LibrarySource) {
-    if (src !== LIBRARY_SOURCE_DLSITE && src !== LIBRARY_SOURCE_STEAM && src !== LIBRARY_SOURCE_VNDB) return
+    if (!LIBRARY_SOURCE_VALUES.includes(src)) return
     if (manualSearchSource.value === src) return
     manualSearchSource.value = src
     clearResult()
   }
 
-  /** VNDB 搜索词是否明确是 vndbid（v17 / 纯数字 17）。 */
-  function looksLikeVndbId(value: string): boolean {
-    const text = value.trim()
-    return /^v\d+$/i.test(text) || /^\d+$/.test(text)
-  }
-
-  function normalizeVndbIdInput(value: string): string {
-    const text = value.trim().toLowerCase()
-    return text.startsWith('v') ? text : `v${text}`
-  }
-
-  /** 请求 VNDB 的某一页候选并写入 store（分页复用同一函数）。 */
-  async function loadVndbPage(q: string, page: number, token: number): Promise<boolean> {
-    const resp = await metaApi.searchVndb(q, page)
-    if (token !== searchToken) return false
-    vndbCandidates.value = (resp.results ?? []).map((item) => ({
+  /** 把后端统一搜索结果写进 store（当前来源那一页）；DLsite 候选的缩略图另走后端缓存 */
+  function applySearchResult(src: LibrarySource, resp: SourceSearchResponse) {
+    searchCandidates.value = (resp.results ?? []).map((item) => ({
       id: item.id,
       name: item.name,
       cover: item.cover ?? '',
     }))
-    vndbCandidatePage.value = Math.max(1, resp.page || page)
-    vndbPageCount.value = Math.max(1, resp.pageCount || 1)
-    vndbTotal.value = resp.total || vndbCandidates.value.length
-    vndbSettled.value = true
-    if (!vndbCandidates.value.length) {
-      fail('没有搜索到结果')
-    } else {
-      status.value = `VNDB 搜索：第 ${vndbCandidatePage.value} / ${vndbPageCount.value} 页，共 ${vndbTotal.value} 条`
-      note(status.value)
-    }
-    return true
-  }
-
-  /** 翻 VNDB 搜索结果的页（每页 10 条）。 */
-  async function setVndbCandidatePage(page: number) {
-    const next = Math.min(Math.max(1, Math.floor(page)), vndbPageCount.value)
-    if (next === vndbCandidatePage.value) return
-    const token = searchToken
-    pageLoading.value = true
-    try {
-      await loadVndbPage(keyword.value, next, token)
-    } catch (err) {
-      if (token === searchToken) fail(toMessage(err))
-    } finally {
-      if (token === searchToken) pageLoading.value = false
-    }
+    searchPage.value = Math.max(1, resp.page || 1)
+    searchPageCount.value = Math.max(1, resp.pageCount || 1)
+    searchTotal.value = resp.total || searchCandidates.value.length
+    searchSettled.value = true
+    if (src === LIBRARY_SOURCE_DLSITE) void loadCandidateCovers(searchCandidates.value)
   }
 
   /**
-   * 手动搜索（游戏库「添加游戏 → 手动搜索」）：**只查当前选定的数据源**
-   * （DLsite / Steam / VNDB，默认 DLsite）。
+   * 手动搜索（游戏库「添加游戏 → 手动搜索」，2026-12-17 重做：完全走数据源注册表）：
+   *   ① 后端 ResolveSourceInput 判断输入是不是当前来源的编号（RJ… / appid / v17）；
+   *      是 → 按编号精确抓详情（缓存优先），命中就直接进 /works；
+   *   ② 否则 MetaApiService.SearchSource 按名字搜当前来源第 1 页候选（分页信息由后端给）。
    *
-   *   - DLsite：支持 RJ/RE/VJ 编号精确抓取，其余按名字模糊搜索（每页 30 条，前端 10 条一页）；
-   *   - Steam：按游戏名搜索（storesearch，最多 10 条、无分页）；
-   *   - VNDB：vndbid（v17 / 纯数字 17）精确抓取，其余按标题/别名搜索（每页 10 条）。
-   *
-   * 返回值语义与 runSearch 一致：true = 这次真的发起了搜索（空关键词只提示、不搜索）。
+   * 以前这里按 dlsite / steam / vndb 写了三段分支与三套候选数组；现在新增数据源
+   * 只需后端注册 adapter + 前端 sources.ts 加一条，这里不用改。
+   * 返回值语义与 runSearch 一致：true = 这次真的发起了请求（空关键词只提示、不搜索）。
    */
   async function runMultiSearch(query?: string): Promise<boolean> {
     const q = (query ?? keyword.value).trim()
@@ -589,65 +509,18 @@ export const useMetaStore = defineStore('meta', () => {
     source.value = chosen
     const token = ++searchToken
     clearResult()
-    dlsiteSettled.value = false
-    steamSettled.value = false
-    vndbSettled.value = false
-    searchFailed.value = { dlsite: false, steam: false, vndb: false }
+    searchFailed.value = { [chosen]: false }
+    searchSettled.value = false
     loading.value = true
     multiSearching.value = true
-    searchFirstSource.value = chosen
-
     try {
-      if (chosen === LIBRARY_SOURCE_DLSITE) {
-        if (looksLikeWorkId(q)) {
-          multiSearching.value = false
-          const data = await libraryApi.fetch(q, '', false, LIBRARY_SOURCE_DLSITE)
-          if (token !== searchToken) return false
-          dlsiteSettled.value = true
-          applyWork(data)
-          status.value = cached.value
-            ? `按编号 ${data.id} 从本地库读取（缓存）`
-            : `按编号 ${data.id} 精确抓取成功（还没入库，点「入库」才收进游戏库）`
-          note(status.value)
-          return true
-        }
-        const resp = await metaApi.searchWorks(q, 1)
-        if (token !== searchToken) return false
-        raw.value = resp
-        status.value = resp.message ?? ''
-        sourcePages.value = { 1: resp.results ?? [] }
-        sourcePageCount.value = Math.max(1, resp.pageCount ?? 1)
-        searchTotal.value = resp.total ?? 0
-        candidatePage.value = 1
-        dlsiteSettled.value = true
-        void loadCandidateCovers(pagedCandidates.value)
-        if (resp.work) applyWork(resp.work)
-        if (!candidateTotal.value && !resp.work) fail('没有搜索到结果')
-        else if (status.value) note(status.value)
-        return true
-      }
-
-      if (chosen === LIBRARY_SOURCE_STEAM) {
-        const resp = await metaApi.searchSteam(q)
-        if (token !== searchToken) return false
-        steamCandidates.value = resp.items ?? []
-        steamSearchTotal.value = resp.total ?? 0
-        steamSettled.value = true
-        if (!steamCandidates.value.length) {
-          fail('没有搜索到结果')
-        } else {
-          status.value = `Steam 搜索：共 ${steamSearchTotal.value} 个候选`
-          note(status.value)
-        }
-        return true
-      }
-
-      // VNDB
-      if (looksLikeVndbId(q)) {
+      const resolved = await metaApi.resolveSourceInput(chosen, q)
+      if (token !== searchToken) return false
+      if (resolved.isId && resolved.id) {
         multiSearching.value = false
-        const data = await libraryApi.fetch('', normalizeVndbIdInput(q), false, LIBRARY_SOURCE_VNDB)
+        const data = await libraryApi.fetch('', resolved.id, false, chosen)
         if (token !== searchToken) return false
-        vndbSettled.value = true
+        searchSettled.value = true
         applyWork(data)
         status.value = cached.value
           ? `按编号 ${data.id} 从本地库读取（缓存）`
@@ -655,7 +528,16 @@ export const useMetaStore = defineStore('meta', () => {
         note(status.value)
         return true
       }
-      return await loadVndbPage(q, 1, token)
+      const resp = await metaApi.searchSource(chosen, q, 1)
+      if (token !== searchToken) return false
+      applySearchResult(chosen, resp)
+      if (!searchCandidates.value.length) {
+        fail('没有搜索到结果')
+      } else {
+        status.value = `${sourceLabelOf(chosen)} 搜索：第 ${searchPage.value} / ${searchPageCount.value} 页，共 ${searchTotal.value} 条`
+        note(status.value)
+      }
+      return true
     } catch (err) {
       if (token === searchToken) {
         searchFailed.value = { ...searchFailed.value, [chosen]: true }
@@ -666,9 +548,7 @@ export const useMetaStore = defineStore('meta', () => {
       if (token === searchToken) {
         loading.value = false
         multiSearching.value = false
-        if (chosen === LIBRARY_SOURCE_DLSITE) dlsiteSettled.value = true
-        else if (chosen === LIBRARY_SOURCE_STEAM) steamSettled.value = true
-        else vndbSettled.value = true
+        searchSettled.value = true
       }
     }
   }
@@ -735,14 +615,10 @@ export const useMetaStore = defineStore('meta', () => {
     void loadSteamStats()
     // hero 大图与遮罩由 watch(work.id, source) 统一触发 refreshHero，
     // 这里不再单独清 / 取（换作品时 watch 会先清空再取，不会把上一部的图贴过来）。
-    // 命中的作品从候选里剔除（已加载的每一页都要剔，否则翻页还会看到）
+    // 命中的作品从当前页候选里剔除（避免点完详情后列表里还留着它）
     if (work.value) {
       const id = work.value.id
-      const next: Record<number, SearchCandidate[]> = {}
-      for (const [page, list] of Object.entries(sourcePages.value)) {
-        next[Number(page)] = list.filter((c) => c.id !== id)
-      }
-      sourcePages.value = next
+      searchCandidates.value = searchCandidates.value.filter((c) => c.id !== id)
     }
   }
 
@@ -793,74 +669,25 @@ export const useMetaStore = defineStore('meta', () => {
     candidateCovers.value = next
   }
 
-  /** 正在请求中的 DLsite 页（同一页并发点两次也只发一个请求） */
-  const inflightPages = new Map<number, Promise<boolean>>()
-  /** 搜索代次：换关键词后，旧的预取/翻页响应不能写进新的候选里 */
+  /** 搜索代次：换关键词/换来源后，旧的翻页响应不能写进新的候选里 */
   let searchToken = 0
 
-  /**
-   * 取 DLsite 的某一页候选（已取过直接返回）。silent = 预取，不把错误弹给用户。
-   * 只有用户翻到那一页（或翻到一组的最后一页触发预取）时才调用。
-   */
-  function loadSourcePage(page: number, silent = false): Promise<boolean> {
-    if (sourcePages.value[page]) return Promise.resolve(true)
-    const running = inflightPages.get(page)
-    if (running) return running
+  /** 翻当前来源的页（页码由后端统一返回；各来源每页条数不同也没关系） */
+  async function setSearchPage(page: number) {
+    const next = Math.min(Math.max(1, Math.floor(page)), searchPageCount.value)
+    if (next === searchPage.value) return
     const token = searchToken
-
-    const task = (async () => {
-      try {
-        const resp = await metaApi.searchWorks(keyword.value, page)
-        // 期间换过关键词：丢弃这次结果，别把旧关键词的候选塞进新列表
-        if (token !== searchToken) return false
-        sourcePages.value = { ...sourcePages.value, [page]: resp.results ?? [] }
-        if (resp.pageCount && resp.pageCount > 0) sourcePageCount.value = resp.pageCount
-        if (resp.total && resp.total > 0) searchTotal.value = resp.total
-        return true
-      } catch (err) {
-        if (token === searchToken && !silent) fail(toMessage(err))
-        return false
-      }
-    })()
-
-    inflightPages.set(page, task)
-    void task.finally(() => inflightPages.delete(page))
-    return task
-  }
-
-  /**
-   * 当前前端页对应的 DLsite 页没取过就先取，再给这一页下预览图。
-   * 因为 30 / 10 = 3，「第 1~3 页 = DLsite 第 1 面」「第 4~6 页 = 第 2 面」……依此类推；
-   * 翻到一组的最后一页（第 3、6、9…页）时顺手**预取下一面**，翻过去就不用等。
-   */
-  async function ensureCandidatesForCurrentPage() {
-    const sourcePage = Math.ceil(candidatePage.value / FRONT_PAGES_PER_SOURCE)
-    if (!sourcePages.value[sourcePage]) {
-      pageLoading.value = true
-      try {
-        const ok = await loadSourcePage(sourcePage)
-        if (!ok) return
-        // 最后一页不满 30 条时总数会变小，把当前页收回到新的最后一页
-        if (candidatePage.value > candidatePageCount.value) candidatePage.value = candidatePageCount.value
-      } finally {
-        pageLoading.value = false
-      }
+    const src = manualSearchSource.value
+    pageLoading.value = true
+    try {
+      const resp = await metaApi.searchSource(src, keyword.value, next)
+      if (token !== searchToken) return
+      applySearchResult(src, resp)
+    } catch (err) {
+      if (token === searchToken) fail(toMessage(err))
+    } finally {
+      if (token === searchToken) pageLoading.value = false
     }
-    void loadCandidateCovers(pagedCandidates.value)
-
-    // 预取下一面（只在组末页触发；失败不打扰用户，翻过去时还会再试一次）
-    if (candidatePage.value % FRONT_PAGES_PER_SOURCE === 0) {
-      const next = sourcePage + 1
-      if (next <= sourcePageCount.value) void loadSourcePage(next, true)
-    }
-  }
-
-  /** 翻页：需要时才向后端要那一页，且只给当前页下预览图（缓存过的直接命中 cache/） */
-  async function setCandidatePage(page: number) {
-    const next = Math.min(Math.max(1, Math.floor(page)), candidatePageCount.value)
-    if (next === candidatePage.value) return
-    candidatePage.value = next
-    await ensureCandidatesForCurrentPage()
   }
 
   /** 点示例：填进输入框再搜一次（调试页传 refresh=true 走真联网） */
@@ -1382,7 +1209,11 @@ export const useMetaStore = defineStore('meta', () => {
     saved,
     coversPath,
     candidateCovers,
-    candidatePage,
+    searchCandidates,
+    searchPage,
+    searchPageCount,
+    searchTotal,
+    searchSettled,
     pageLoading,
     raw,
     cached,
@@ -1406,18 +1237,8 @@ export const useMetaStore = defineStore('meta', () => {
     metaSaving,
     searchNotice,
     manualSearchSource,
-    searchFirstSource,
-    dlsiteSettled,
-    steamSettled,
-    vndbSettled,
-    vndbCandidates,
-    vndbCandidatePage,
-    vndbPageCount,
-    vndbTotal,
     multiSearching,
     searchFailed,
-    steamCandidates,
-    steamSearchTotal,
     steamStats,
     steamStatsLoading,
     heroSrc,
@@ -1439,14 +1260,11 @@ export const useMetaStore = defineStore('meta', () => {
     tagsDirty,
     heroFallbackUrl,
     candidates,
-    candidateTotal,
-    candidatePageCount,
-    pagedCandidates,
     // Actions
     runSearch,
     runMultiSearch,
     setManualSearchSource,
-    setVndbCandidatePage,
+    setSearchPage,
     loadSteamStats,
     loadById,
     searchBySample,
@@ -1461,7 +1279,6 @@ export const useMetaStore = defineStore('meta', () => {
     removeTag,
     saveTags,
     saveMeta,
-    setCandidatePage,
     refreshCoversDir,
     ensureCoversDir,
     clearResult,

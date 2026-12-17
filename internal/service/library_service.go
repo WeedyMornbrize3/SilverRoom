@@ -78,23 +78,26 @@ func (s *LibraryService) Fetch(ctx context.Context, req FetchWorkRequest) (map[s
 	keyword := strings.TrimSpace(req.Keyword)
 	workID := strings.TrimSpace(req.WorkID)
 	source := normalizeWorkSource(req.Source)
-
-	// Steam 源：编号就是 appid，走商店接口（没有"按名字搜"这一步，搜索仍只属于 DLsite）
-	if source == database.SourceSteam {
-		return s.fetchSteamWork(ctx, workID, req.Refresh)
-	}
-	// VNDB 源：编号是 vndbid（v17 / 17），走 Kana API；同样缓存优先、只读不写。
-	if source == database.SourceVNDB {
-		return s.fetchVndbWork(ctx, workID, req.Refresh)
+	adapter, ok := getmeta.GetSource(source)
+	if !ok {
+		return nil, fmt.Errorf("未知数据源: %s", source)
 	}
 
-	if workID == "" {
+	// 编号归一化（dlsite: RJ… / steam: 纯数字 / vndb: V17）；DLsite 还支持从关键词里认编号
+	if workID != "" {
+		workID = adapter.NormalizeID(workID)
+	}
+	if source == database.SourceDLsite && workID == "" {
 		if id, ok := getmeta.NormalizeDLsiteID(keyword); ok {
 			workID = id
 		}
 	}
+	// 非 DLsite 来源必须能确定编号；DLsite 没编号时保留"按名字搜最匹配"的老路径
+	if workID == "" && source != database.SourceDLsite {
+		return nil, fmt.Errorf("%s 来源需要有效的作品编号（收到 %q）", adapter.Label, req.WorkID)
+	}
 
-	// ① 缓存
+	// ① 缓存（所有来源共用同一套逻辑）
 	if workID != "" && !req.Refresh {
 		row, err := s.DB.FindLibraryWork(ctx, source, workID)
 		// 查缓存失败不该让整个页面不可用：退化成"没缓存"，继续联网抓。
@@ -102,6 +105,13 @@ func (s *LibraryService) Fetch(ctx context.Context, req FetchWorkRequest) (map[s
 			// 只复用**完整**的 raw_json：旧版本写下的空壳（只有名字+封面）这里当作没缓存，
 			// 联网重抓一份（只读、不写库）—— 否则详情页永远显示不出社团/形式/发售日。
 			if work, ok := workFromRawJSON(row); ok && workIsComplete(work) {
+				// Steam 老记录缺网上评分（本次改版之前入库的）：按日闸门补抓一次
+				if source == database.SourceSteam && row.WebRating <= 0 {
+					backfillSteamWebRating(ctx, s.DB, s.ensureMeta(), workID)
+					if saved, ferr := s.DB.FindLibraryWork(ctx, source, workID); ferr == nil && saved != nil {
+						row = saved
+					}
+				}
 				// 老记录（本次改版之前入库的）web_rating 还是 0：顺手把 raw_json 里
 				// 已有的商店评分补写一次；值不一致时才改（用户 2026-12-03 口径）。
 				row = s.syncWebRating(ctx, source, workID, work, row)
@@ -112,18 +122,37 @@ func (s *LibraryService) Fetch(ctx context.Context, req FetchWorkRequest) (map[s
 	}
 
 	// ② 联网（**只返回，不写库**：写库是「入库」按钮的事）
-	data, err := s.ensureMeta().FetchWork(ctx, getmeta.WorkRequest{Keyword: keyword, WorkID: workID})
-	if err != nil {
-		return nil, err
+	var work map[string]any
+	if workID == "" {
+		// 仅 DLsite：按名字搜最匹配（老行为）
+		data, err := s.ensureMeta().FetchWork(ctx, getmeta.WorkRequest{Keyword: keyword, WorkID: workID})
+		if err != nil {
+			return nil, err
+		}
+		converted, ok := data.(map[string]any)
+		if !ok {
+			return nil, errors.New("后端返回了无法识别的作品数据")
+		}
+		work = converted
+	} else {
+		fetched, err := adapter.Fetch(ctx, s.ensureMeta(), workID)
+		if err != nil {
+			return nil, err
+		}
+		work = fetched
 	}
-	work, ok := data.(map[string]any)
-	if !ok {
-		return nil, errors.New("后端返回了无法识别的作品数据")
+
+	// Steam：appdetails 没有好评率，刷新时顺手补一次（按日闸门；force=refresh 绕过）
+	if source == database.SourceSteam {
+		fillSteamWebRating(ctx, s.DB, s.ensureMeta(), workID, work, req.Refresh)
 	}
 
 	// 强制刷新（refresh=true）也要把库里的记录挂回来：封面指针与 game_path 决定
 	// 「入库 / 游戏启动」按钮和封面显示，不该因为"这次走了网络"就丢。
-	row, _ := s.DB.FindLibraryWork(ctx, source, workID)
+	var row *model.LibraryWork
+	if workID != "" {
+		row, _ = s.DB.FindLibraryWork(ctx, source, workID)
+	}
 	keepUserFields(work, row)
 	// 刚抓到的网上评分与库里不一致时同步一次（用户 2026-12-03：
 	// 「爬取的游戏评价先入库数据库一次，如果拉取到的数据不一致再改变」）。
@@ -159,77 +188,6 @@ func (s *LibraryService) syncWebRating(ctx context.Context, source, workID strin
 	updated.WebRating = rating
 	updated.WebRatingCount = count
 	return &updated
-}
-
-// fetchSteamWork 取一个 Steam 游戏：**缓存优先**（库里已有完整 raw_json 就直接读）。
-//
-// 与 DLsite 分支共用同一套「缓存优先、只读不写」语义，只是数据源换成
-// MetaApiService.FetchSteamWork（appdetails）。编号必须是纯数字 appid。
-func (s *LibraryService) fetchSteamWork(ctx context.Context, appID string, refresh bool) (map[string]any, error) {
-	appID = getmeta.NormalizeSteamAppID(appID)
-	if appID == "" {
-		return nil, errors.New("Steam 来源需要纯数字的 appid（如 1229490）")
-	}
-
-	if !refresh {
-		if row, err := s.DB.FindLibraryWork(ctx, database.SourceSteam, appID); err == nil && row != nil {
-			if work, ok := workFromRawJSON(row); ok && workIsComplete(work) {
-				// 缓存命中，但「网上评分」还是 0（旧记录 / 上次没抓到）：顺手补一次。
-				// 2026-12-13 用户口径「今天都显示当日第一次拉取到的评分」——
-				// 意思是当天第一次拿到分之后一整天都显示它，而不是一整天都不显示。
-				// 所以缺分时必须有这条"补一次"的路径；闸门保证成功之后当天只查一次，
-				// 失败（网络抖动）下次打开还能再试。补完重读一次行，把新分带出去。
-				if row.WebRating <= 0 {
-					backfillSteamWebRating(ctx, s.DB, s.ensureMeta(), appID)
-					if saved, ferr := s.DB.FindLibraryWork(ctx, database.SourceSteam, appID); ferr == nil && saved != nil {
-						row = saved
-					}
-				}
-				return decorate(work, row, true), nil
-			}
-		}
-	}
-
-	work, err := s.ensureMeta().FetchSteamWork(ctx, appID)
-	if err != nil {
-		return nil, err
-	}
-	// appdetails 没有好评率：刷新时也顺手补一次（拿不到就算了，库里旧值不动）。
-	// force=refresh：用户显式点「重新抓取元数据」时绕过按日节流 —— 口径是
-	// 「从新抓取元数据则再次拉取」（2026-12-13）；不刷新时闸门照常生效。
-	fillSteamWebRating(ctx, s.DB, s.ensureMeta(), appID, work, refresh)
-	// 与 DLsite 分支同理：刷新也挂上库里的封面/位置指针
-	row, _ := s.DB.FindLibraryWork(ctx, database.SourceSteam, appID)
-	keepUserFields(work, row)
-	row = s.syncWebRating(ctx, database.SourceSteam, appID, work, row)
-	return decorate(work, row, false), nil
-}
-
-// fetchVndbWork 取一个 VNDB 作品：**缓存优先**（库里已有完整 raw_json 就直接读）。
-func (s *LibraryService) fetchVndbWork(ctx context.Context, rawID string, refresh bool) (map[string]any, error) {
-	id := getmeta.NormalizeVndbID(rawID)
-	if id == "" {
-		return nil, errors.New("VNDB 编号无效（应为 v17 这类 vndbid，或纯数字）")
-	}
-	dbID := strings.ToUpper(id)
-
-	if !refresh {
-		if row, err := s.DB.FindLibraryWork(ctx, database.SourceVNDB, dbID); err == nil && row != nil {
-			if work, ok := workFromRawJSON(row); ok && workIsComplete(work) {
-				row = s.syncWebRating(ctx, database.SourceVNDB, dbID, work, row)
-				return decorate(work, row, true), nil
-			}
-		}
-	}
-
-	work, err := s.ensureMeta().FetchVndbWork(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	row, _ := s.DB.FindLibraryWork(ctx, database.SourceVNDB, dbID)
-	keepUserFields(work, row)
-	row = s.syncWebRating(ctx, database.SourceVNDB, dbID, work, row)
-	return decorate(work, row, false), nil
 }
 
 // keepUserFields 把「只属于用户、抓取拿不到」的字段从库里那行搬回到刚抓回来的 work 上。
@@ -274,6 +232,15 @@ type StoreRequest struct {
 	GamePath       string `json:"gamePath"`       // exe 绝对路径（已知时）
 	GameFolder     string `json:"gameFolder"`     // 游戏文件夹绝对路径（按文件夹名匹配时）
 	GameFolderName string `json:"gameFolderName"` // 文件夹名，用来在多个 exe 里挑主程序
+	// Supplements 是扫描时同一文件夹匹配到的**其他来源**（2026-12-17 用户第 3 条）：
+	// 入库时用它们补齐主记录缺失的字段（主源优先、只补空值），抓取失败静默跳过。
+	Supplements []StoreSupplement `json:"supplements,omitempty"`
+}
+
+// StoreSupplement 是一条"其他来源的匹配结果"，入库时用于补缺字段。
+type StoreSupplement struct {
+	Source string `json:"source"`
+	WorkID string `json:"workId"`
 }
 
 // UpdateMetaRequest 是「编辑元数据」的入参（作品详情页「编辑」页的保存按钮）。
@@ -309,24 +276,24 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 	if s.DB == nil {
 		return nil, errors.New("数据库未就绪")
 	}
-	workID := strings.ToUpper(strings.TrimSpace(req.WorkID))
-	if workID == "" {
+	rawID := strings.TrimSpace(req.WorkID)
+	if rawID == "" {
 		return nil, errors.New("作品编号为空，无法入库")
 	}
 	source := normalizeWorkSource(req.Source)
+	adapter, ok := getmeta.GetSource(source)
+	if !ok {
+		return nil, fmt.Errorf("未知数据源: %s", source)
+	}
+	// 编号归一化由来源 adapter 负责（dlsite: 大写 RJ… / steam: 纯数字 / vndb: 大写 V17）
+	workID := adapter.NormalizeID(rawID)
+	if workID == "" {
+		return nil, fmt.Errorf("%s 来源的作品编号无效: %s", adapter.Label, rawID)
+	}
 	// 入库时就确定要记录的游戏程序位置（直接给 exe / 从文件夹里挑 / 留空）
 	gamePath := s.resolveStoreGamePath(ctx, req)
 
-	// Steam 源：元数据来自商店接口，封面来自本机 appcache\librarycache，走单独一条路径
-	if source == database.SourceSteam {
-		return s.storeSteamWork(ctx, workID, gamePath)
-	}
-	// VNDB 源：元数据来自 Kana API（含 releases / characters），封面从 t.vndb.org 下载
-	if source == database.SourceVNDB {
-		return s.storeVndbWork(ctx, workID, gamePath)
-	}
-
-	// ① 库里已有**完整**文本：不再抓；封面也在了就直接返回。
+	// ① 库里已有**完整**文本：不再抓；只补位置 / 可选项 / 封面。
 	//   raw_json 残缺（没有编号/名称）时走联网重抓，避免把空壳一直复用下去。
 	if row, err := s.DB.FindLibraryWork(ctx, source, workID); err == nil && row != nil {
 		if work, ok := workFromRawJSON(row); ok && workIsComplete(work) {
@@ -334,11 +301,13 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 			if perr := s.saveGamePath(ctx, source, workID, gamePath); perr != nil {
 				return nil, perr
 			}
+			// Steam 老记录的网上评分还是 0：按日闸门补抓一次
+			if source == database.SourceSteam && row.WebRating <= 0 {
+				backfillSteamWebRating(ctx, s.DB, s.ensureMeta(), workID)
+			}
 			if strings.TrimSpace(row.CoverAbsPath) == "" {
-				if coverURL := strOf(work["coverUrl"]); coverURL != "" {
-					if _, derr := s.ensureMeta().DownloadCover(ctx, workID, coverURL); derr != nil {
-						return nil, fmt.Errorf("封面下载失败: %w", derr)
-					}
+				if cerr := s.ensureSourceCover(ctx, source, workID, work); cerr != nil {
+					return nil, fmt.Errorf("封面处理失败: %w", cerr)
 				}
 			}
 			saved, ferr := s.DB.FindLibraryWork(ctx, source, workID)
@@ -350,20 +319,33 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 	}
 
 	// ② 全新作品：联网抓文本
-	data, err := s.ensureMeta().FetchWork(ctx, getmeta.WorkRequest{WorkID: workID})
+	work, err := adapter.Fetch(ctx, s.ensureMeta(), workID)
 	if err != nil {
 		return nil, err
-	}
-	work, ok := data.(map[string]any)
-	if !ok {
-		return nil, errors.New("后端返回了无法识别的作品数据")
 	}
 	// 少了编号/名称就是空壳（解析退化/页面改版）：宁可不入库，也不能污染游戏库
 	if !workIsComplete(work) {
 		return nil, fmt.Errorf("作品 %s 的元数据不完整（缺少编号或名称），已取消入库", workID)
 	}
 
+	// ②b 多源补缺（2026-12-17 用户第 3 条）：主源优先、只补空值；
+	//     扫描时同一文件夹匹配到的其他来源作为 supplements 传进来。
+	s.fillMissingFromSupplements(ctx, source, workID, work, req.Supplements)
+
+	// ②c 来源专属补全：Steam 的 appdetails 只有评测数、没有好评率，
+	//     多请求一次 GetItems 把好评率换算成 5 星制塞进 work["webRating"]。
+	ratingDay := ""
+	if source == database.SourceSteam {
+		if rating := fillSteamWebRating(ctx, s.DB, s.ensureMeta(), workID, work, false); rating != nil {
+			ratingDay = rating.Day
+		}
+	}
+
 	row := rowFromWork(source, work)
+	row.WorkID = workID
+	if ratingDay != "" {
+		row.WebRatingCheckedDay = ratingDay
+	}
 	// 入库失败必须报给用户：这一步就是在"载入数据库"，不能像浏览那样只打日志
 	if err := s.DB.UpsertLibraryWork(ctx, &row); err != nil {
 		return nil, fmt.Errorf("写入游戏库失败: %w", err)
@@ -374,11 +356,10 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 		return nil, err
 	}
 
-	// ③ 封面：优先下载同名 webp 并落到 covers/ 记账（文本已入库，这里失败时前端会提示重试）
-	if coverURL := strOf(work["coverUrl"]); coverURL != "" {
-		if _, derr := s.ensureMeta().DownloadCover(ctx, workID, coverURL); derr != nil {
-			return nil, fmt.Errorf("元数据已入库，但封面下载失败: %w", derr)
-		}
+	// ③ 封面：Steam 从本机 librarycache 导入；其他来源下载 coverUrl 到 covers/。
+	//    （文本已入库，这里失败时前端会提示重试）
+	if cerr := s.ensureSourceCover(ctx, source, workID, work); cerr != nil {
+		return nil, fmt.Errorf("元数据已入库，但封面处理失败: %w", cerr)
 	}
 
 	if saved, ferr := s.DB.FindLibraryWork(ctx, source, workID); ferr == nil && saved != nil {
@@ -387,139 +368,118 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 	return decorate(work, nil, false), nil
 }
 
-// storeSteamWork 把一个 Steam 游戏收进游戏库（source='steam'，编号=appid）。
+// fillableFields 是允许从其他来源补缺的字段（主源优先、只补空值）。
 //
-// 与 DLsite 的 Store 同一套策略：
-//   - 库里已有完整 raw_json 就不再抓（只补位置/封面）；
-//   - 否则联网抓一份 → 校验完整性 → 写库；
-//   - 位置在入库时就记录（扫描添加带进来的安装目录 → PickGameExecutable）。
-//
-// 封面**不联网**：Steam 的 2:3 竖版封面在本机 `appcache\librarycache\<appid>\`，
-// 找到就复制进 covers/ 并记账；**找不到就不使用图像**（用户明确要求），不算错误。
-func (s *LibraryService) storeSteamWork(ctx context.Context, appID, gamePath string) (map[string]any, error) {
-	appID = getmeta.NormalizeSteamAppID(appID)
-	if appID == "" {
-		return nil, errors.New("Steam 游戏编号无效（应为纯数字 appid）")
-	}
-
-	// ① 库里已有完整元数据：不再抓；顺手更新位置、补封面
-	if row, err := s.DB.FindLibraryWork(ctx, database.SourceSteam, appID); err == nil && row != nil {
-		if work, ok := workFromRawJSON(row); ok && workIsComplete(work) {
-			if perr := s.saveGamePath(ctx, database.SourceSteam, appID, gamePath); perr != nil {
-				return nil, perr
-			}
-			if strings.TrimSpace(row.CoverAbsPath) == "" {
-				if _, ierr := s.importSteamCover(ctx, appID); ierr != nil {
-					return nil, ierr
-				}
-			}
-			// 老库记录的网上评分还是 0（本次改版之前入库的）：补抓一次并写库。
-			// 用户原话：「爬取的游戏评价先内[入]数据库一次，如果拉取到的数据不一致再改变」——
-			// 所以只在缺值/不一致时才写，抓不到就保持原样。
-			// 分数与日期由闸门内部一起落库（2026-12-13），这里不必再写一遍。
-			if row.WebRating <= 0 {
-				backfillSteamWebRating(ctx, s.DB, s.ensureMeta(), appID)
-			}
-			if saved, ferr := s.DB.FindLibraryWork(ctx, database.SourceSteam, appID); ferr == nil && saved != nil {
-				return decorate(work, saved, true), nil
-			}
-			return decorate(work, row, true), nil
-		}
-	}
-
-	// ② 抓商店详情（appdetails）
-	work, err := s.ensureMeta().FetchSteamWork(ctx, appID)
-	if err != nil {
-		return nil, err
-	}
-	if !workIsComplete(work) {
-		return nil, fmt.Errorf("Steam 游戏 %s 的元数据不完整（缺少名称或详情字段），已取消入库", appID)
-	}
-	// appdetails 只有评测数、没有好评率：多请求一次 GetItems，把好评率换算成 5 星制
-	// 塞进 work["webRating"]，rowFromWork 会把它落进 web_rating 列。
-	// 拿不到就留空（0）—— 入库不该因为一个可选字段失败，Upsert 也不会把旧值冲掉。
-	// 返回的 Day 仍然随新行一起写（Upsert 的 CASE 会保住库里更早的那份日期）。
-	// force=false：入库是常规路径，今天已经成功查过且有分就不必再打一次网络。
-	rating := fillSteamWebRating(ctx, s.DB, s.ensureMeta(), appID, work, false)
-
-	row := rowFromWork(database.SourceSteam, work)
-	row.WorkID = appID
-	if rating != nil {
-		row.WebRatingCheckedDay = rating.Day
-	}
-	if err := s.DB.UpsertLibraryWork(ctx, &row); err != nil {
-		return nil, fmt.Errorf("写入游戏库失败: %w", err)
-	}
-
-	// 扫描添加时顺手记录游戏启动位置（放在封面之前：封面失败不该连位置一起丢）
-	if err := s.saveGamePath(ctx, database.SourceSteam, appID, gamePath); err != nil {
-		return nil, err
-	}
-
-	// ③ 本机封面：librarycache 里有就导入，没有就留空
-	if _, ierr := s.importSteamCover(ctx, appID); ierr != nil {
-		return nil, ierr
-	}
-
-	if saved, ferr := s.DB.FindLibraryWork(ctx, database.SourceSteam, appID); ferr == nil && saved != nil {
-		return decorate(work, saved, false), nil
-	}
-	return decorate(work, nil, false), nil
+// 只列"跨来源语义一致"的通用字段；id / sourceUrl / 各来源的原始数据块
+// （steam / vndb / vndbReleases / vndbCharacters）永远保持主源的，不参与补缺。
+var fillableFields = []string{
+	"name", "maker", "makerId", "series", "seriesId", "workType", "ageRating",
+	"releaseDate", "price", "currency", "coverUrl", "summary",
+	"tags", "previewImages", "outline",
 }
 
-// storeVndbWork 把一部 VNDB 视觉小说收进游戏库（source='vndb'，编号=vndbid）。
-func (s *LibraryService) storeVndbWork(ctx context.Context, rawID, gamePath string) (map[string]any, error) {
-	id := getmeta.NormalizeVndbID(rawID)
-	if id == "" {
-		return nil, errors.New("VNDB 编号无效（应为 v17 这类 vndbid，或纯数字）")
+// fillMissingFromSupplements 用其他来源的匹配结果补齐主记录缺失的字段。
+//
+// 口径（用户 2026-12-17 第 3 条）：「work 不足元素由其他数据源补上」+「主源优先只补空值」。
+//   - 主源已有值的字段一律不动；
+//   - 只有空串 / 空数组 / 0 才算"缺"；
+//   - 补上的字段在 raw_json 的 filledFrom 里记录来自哪个来源（排障/编辑页可追溯）；
+//   - 补缺来源优先读库里的完整 raw_json（扫描阶段已经抓过详情），没有再联网抓；
+//   - 任何一个补缺来源抓取失败都静默跳过，不影响主记录入库。
+func (s *LibraryService) fillMissingFromSupplements(ctx context.Context, primarySource, primaryID string, work map[string]any, supplements []StoreSupplement) {
+	if work == nil || len(supplements) == 0 {
+		return
 	}
-	dbID := strings.ToUpper(id)
-
-	// ① 库里已有完整元数据：不再抓；顺手补位置/封面
-	if row, err := s.DB.FindLibraryWork(ctx, database.SourceVNDB, dbID); err == nil && row != nil {
-		if work, ok := workFromRawJSON(row); ok && workIsComplete(work) {
-			if perr := s.saveGamePath(ctx, database.SourceVNDB, dbID, gamePath); perr != nil {
-				return nil, perr
-			}
-			if strings.TrimSpace(row.CoverAbsPath) == "" {
-				if coverURL := strOf(work["coverUrl"]); coverURL != "" {
-					if _, cerr := s.ensureMeta().DownloadCoverForSource(ctx, database.SourceVNDB, dbID, coverURL); cerr != nil {
-						return nil, fmt.Errorf("封面下载失败: %w", cerr)
-					}
-				}
-			}
-			if saved, ferr := s.DB.FindLibraryWork(ctx, database.SourceVNDB, dbID); ferr == nil && saved != nil {
-				return decorate(work, saved, true), nil
-			}
-			return decorate(work, row, true), nil
+	filled := map[string]any{}
+	if existing, ok := work["filledFrom"].(map[string]any); ok {
+		for k, v := range existing {
+			filled[k] = v
 		}
 	}
-
-	// ② 抓详情（VN + releases + characters）
-	work, err := s.ensureMeta().FetchVndbWork(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if !workIsComplete(work) {
-		return nil, fmt.Errorf("VNDB 作品 %s 的元数据不完整（缺少名称或详情字段），已取消入库", id)
-	}
-	row := rowFromWork(database.SourceVNDB, work)
-	row.WorkID = dbID
-	if err := s.DB.UpsertLibraryWork(ctx, &row); err != nil {
-		return nil, fmt.Errorf("写入游戏库失败: %w", err)
-	}
-	if err := s.saveGamePath(ctx, database.SourceVNDB, dbID, gamePath); err != nil {
-		return nil, err
-	}
-	if coverURL := strOf(work["coverUrl"]); coverURL != "" {
-		if _, cerr := s.ensureMeta().DownloadCoverForSource(ctx, database.SourceVNDB, dbID, coverURL); cerr != nil {
-			return nil, fmt.Errorf("元数据已入库，但封面下载失败: %w", cerr)
+	for _, sup := range supplements {
+		src := normalizeWorkSource(sup.Source)
+		adapter, ok := getmeta.GetSource(src)
+		if !ok {
+			continue
+		}
+		supID := adapter.NormalizeID(strings.TrimSpace(sup.WorkID))
+		if supID == "" {
+			continue
+		}
+		if src == primarySource && strings.EqualFold(supID, primaryID) {
+			continue
+		}
+		// 补缺来源：优先读库里的完整 raw_json（扫描阶段已抓过），没有再联网
+		var supWork map[string]any
+		if row, err := s.DB.FindLibraryWork(ctx, src, supID); err == nil && row != nil {
+			if stored, ok := workFromRawJSON(row); ok && workIsComplete(stored) {
+				supWork = stored
+			}
+		}
+		if supWork == nil {
+			fetched, err := adapter.Fetch(ctx, s.ensureMeta(), supID)
+			if err != nil || fetched == nil {
+				continue
+			}
+			supWork = fetched
+		}
+		for _, field := range fillableFields {
+			if !fieldIsEmpty(work[field]) {
+				continue
+			}
+			value, has := supWork[field]
+			if !has || fieldIsEmpty(value) {
+				continue
+			}
+			work[field] = value
+			filled[field] = src
+		}
+		// 网上评分：主源没有有效评分时，用其他来源的（0–5 制）
+		if primaryRating, _ := webRatingOf(work); primaryRating <= 0 {
+			if rating, count := webRatingOf(supWork); rating > 0 {
+				work["webRating"] = rating
+				work["webRatingCount"] = count
+				filled["webRating"] = src
+			}
 		}
 	}
-	if saved, ferr := s.DB.FindLibraryWork(ctx, database.SourceVNDB, dbID); ferr == nil && saved != nil {
-		return decorate(work, saved, false), nil
+	if len(filled) > 0 {
+		work["filledFrom"] = filled
 	}
-	return decorate(work, nil, false), nil
+}
+
+// fieldIsEmpty 判断一个字段是否算"缺失"：空串 / 空数组 / nil / 数值 0。
+func fieldIsEmpty(v any) bool {
+	if isEmptyFieldValue(v) {
+		return true
+	}
+	switch value := v.(type) {
+	case float64:
+		return value == 0
+	case float32:
+		return value == 0
+	case int:
+		return value == 0
+	case int64:
+		return value == 0
+	}
+	return false
+}
+
+// ensureSourceCover 按来源把封面落盘（入库/复用两条路径共用）：
+//   - Steam：从本机 appcache\librarycache 导入（找不到就不使用图像，不算错误）；
+//   - 其他来源：用元数据里的 coverUrl 下载并记账（空 URL 直接跳过）。
+func (s *LibraryService) ensureSourceCover(ctx context.Context, source, workID string, work map[string]any) error {
+	if source == database.SourceSteam {
+		_, err := s.importSteamCover(ctx, workID)
+		return err
+	}
+	coverURL := strOf(work["coverUrl"])
+	if coverURL == "" {
+		return nil
+	}
+	_, err := s.ensureMeta().DownloadCoverForSource(ctx, source, workID, coverURL)
+	return err
 }
 
 // ===== Steam 好评率：按本地自然日缓存 + 节流（2026-12-10 建、2026-12-13 修）=====

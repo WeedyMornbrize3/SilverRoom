@@ -511,7 +511,9 @@ export function buildThemeOverrides(t: DesignTokens): GlobalThemeOverrides {
       titleTextColor: t.textPrimary,
       borderColor: t.border,
       actionColor: t.bgSecondary,
-      borderRadius: '0',
+      // 2026-12-17 用户第 7 条：大部分卡片改圆角 10px（work 页卡片与 library 页卡片容器
+      // 在各自页面里单独覆盖回方角）。此前全站方形（2026-11-25 定）。
+      borderRadius: '10px',
       paddingMedium: '16px',
       paddingSmall: '12px',
       titleFontSizeMedium: '15px',

@@ -28,14 +28,19 @@
 import { computed, reactive, ref, watch } from 'vue'
 import type { LibraryPlayStatus, LibrarySource, LibraryWork } from '../services/libraryService'
 import { normalizePlayStatus } from '../services/libraryService'
+import { LIBRARY_SOURCES } from '../services/sources'
 
 // ===== 对外类型 =====
 
 /** 标签匹配方式：AND = 必须同时带全部已选标签；OR = 带任意一个就算命中 */
 export type TagMatchMode = 'and' | 'or'
 
-/** 添加时间的快捷档；'custom' 表示用下面的起止日期，'all' = 不限制 */
-export type AddedTimePreset = 'all' | 'week7' | 'day30' | 'day90' | 'year' | 'custom'
+/**
+ * 添加时间的快捷档（2026-12-17 用户「筛选改为近一周 近一月 近一年 默认全部」）：
+ * 全部（默认）/ 近一周 / 近一月 / 近一年 —— 后三档都是**滚动周期**（含今天往前推），
+ * 不再是自然周/月/年；自定义日期已去掉。
+ */
+export type AddedTimePreset = 'all' | 'week7' | 'day30' | 'year'
 
 /** 排序依据（用户选定的六项） */
 export type SortKey =
@@ -90,12 +95,13 @@ export interface LibraryFilterState {
 
 // ===== 常量（界面直接复用，避免文案与值两处维护）=====
 
-/** 数据源选项（显示顺序固定：DLsite 在前，与全站"主来源"口径一致） */
-export const SOURCE_OPTIONS: ReadonlyArray<{ value: LibrarySource; label: string }> = [
-  { value: 'dlsite', label: 'DLsite' },
-  { value: 'steam', label: 'Steam' },
-  { value: 'vndb', label: 'VNDB' },
-]
+/**
+ * 数据源选项（2026-12-17 用户第 8 条）：不再手写，统一从 services/sources.ts 的
+ * LIBRARY_SOURCES 生成 —— 顺序（dlsite / steam / vndb）、官方 label 与图标一次维护，
+ * 以后新增数据源只改那张表。额外带上 source 让 FilterChipMultiGroup 在文字前渲染图标。
+ */
+export const SOURCE_OPTIONS: ReadonlyArray<{ value: LibrarySource; label: string; source: string }> =
+  LIBRARY_SOURCES.map((item) => ({ value: item.value, label: item.label, source: item.value }))
 
 /** 游戏状态选项：直接复用服务层那份（value 与后端一一对应，中文文案只在前端） */
 export const STATUS_OPTIONS: ReadonlyArray<{ value: LibraryPlayStatus; label: string }> = [
@@ -106,14 +112,12 @@ export const STATUS_OPTIONS: ReadonlyArray<{ value: LibraryPlayStatus; label: st
   { value: 'dropped', label: '弃坑' },
 ]
 
-/** 添加时间快捷档（「全部」放在最前，方便一键回到不限制） */
+/** 添加时间快捷档（「全部」放在最前且为默认；2026-12-17 改为 近一周 / 近一月 / 近一年） */
 export const ADDED_TIME_OPTIONS: ReadonlyArray<{ value: AddedTimePreset; label: string }> = [
   { value: 'all', label: '全部' },
-  { value: 'week7', label: '近 7 天' },
-  { value: 'day30', label: '近 30 天' },
-  { value: 'day90', label: '近 90 天' },
-  { value: 'year', label: '今年' },
-  { value: 'custom', label: '自定义' },
+  { value: 'week7', label: '近一周' },
+  { value: 'day30', label: '近一月' },
+  { value: 'year', label: '近一年' },
 ]
 
 /** 排序依据选项 */
@@ -215,14 +219,14 @@ function presetRange(preset: AddedTimePreset, today: Date): { from: string; to: 
   const todayKey = localDayKey(today)
   switch (preset) {
     case 'week7':
-      // 「近 7 天」= 今天与前 6 天（含今天共 7 个自然日），与 /todo 的「近7天」同一口径
+      // 近一周 = 今天与前 6 天（含今天共 7 个自然日）
       return { from: day(6), to: todayKey }
     case 'day30':
+      // 近一月 = 今天往前 30 个自然日（含今天）
       return { from: day(29), to: todayKey }
-    case 'day90':
-      return { from: day(89), to: todayKey }
     case 'year':
-      return { from: `${today.getFullYear()}-01-01`, to: todayKey }
+      // 近一年 = 今天往前 365 个自然日（含今天）—— 滚动周期，不是自然年
+      return { from: day(364), to: todayKey }
     default:
       return { from: '', to: '' }
   }
@@ -377,10 +381,7 @@ export function applyLibraryFilter(
 
   // 时间范围先算好（只算一次，别在每条的 filter 里反复 new Date）
   const today = new Date()
-  const range =
-    state.addedPreset === 'custom'
-      ? { from: toDayKey(state.addedFrom), to: toDayKey(state.addedTo) }
-      : presetRange(state.addedPreset, today)
+  const range = presetRange(state.addedPreset, today)
 
   const selectedTags = state.tags.map((tag) => tag.trim()).filter(Boolean)
 

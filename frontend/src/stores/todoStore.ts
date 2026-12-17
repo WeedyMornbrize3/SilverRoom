@@ -180,6 +180,47 @@ export const useTodoStore = defineStore('todo', () => {
         }
     }
 
+    /**
+     * 调整 TODO 自定义顺序（整卡拖拽落位 / 键盘 Alt+↑↓ 后调用）。
+     *
+     * ids 是 todos 的完整全局顺序（筛选状态下的局部顺序由 TodoList 映射回全局）。
+     * 后端只存 sort_order，前端 todos 数组顺序就是全局自定义顺序：
+     *   1. 先按 ids 重排本地 todos（乐观更新，保留快照）；
+     *   2. 再调 todoApi.reorder(ids) 持久化；
+     *   3. 失败时回滚快照、记录 error 并抛出，由调用方决定怎么提示。
+     */
+    async function reorderTodos(ids: number[]) {
+        if (ids.length === 0) return
+
+        const snapshot = todos.value
+        const byId = new Map(snapshot.map(todo => [todo.id, todo]))
+        const ordered: Todo[] = []
+        for (const id of ids) {
+            const todo = byId.get(id)
+            if (todo) ordered.push(todo)
+        }
+        // 防御：ids 里漏掉的条目按原顺序接在末尾，保证不丢数据
+        const seen = new Set(ordered.map(todo => todo.id))
+        for (const todo of snapshot) {
+            if (!seen.has(todo.id)) ordered.push(todo)
+        }
+
+        const nextIds = ordered.map(todo => todo.id)
+        if (nextIds.length === snapshot.length && nextIds.every((id, i) => id === snapshot[i].id)) {
+            return // 顺序没变（例如拖回原位）：不必打扰后端
+        }
+
+        todos.value = ordered
+        try {
+            await todoApi.reorder(nextIds)
+        } catch (e) {
+            todos.value = snapshot
+            error.value = e instanceof Error ? e.message : '调整排序失败'
+            console.error('调整 TODO 排序失败:', e)
+            throw e
+        }
+    }
+
     function init() {
         loadTodos()
     }
@@ -202,6 +243,7 @@ export const useTodoStore = defineStore('todo', () => {
         updateTodo,
         deleteTodo,
         deleteMany,
+        reorderTodos,
         init,
         resetFilters,
     }
