@@ -26,7 +26,7 @@
 import { computed } from 'vue'
 import StatsChart from './StatsChart.vue'
 import type { StatsChartOption } from '../../utils/echartsSetup'
-import { chartTooltip } from '../../utils/statsChart'
+import { buildDonutOption } from '../../utils/chartOptions'
 import { chartSeriesColors, mergeToSlices } from '../../utils/chartColors'
 import { useThemeStore } from '../../stores/Theme'
 import type { PlayTagCount } from '../../services/statsService'
@@ -55,86 +55,15 @@ const option = computed<StatsChartOption>(() => {
   )
   const totalWorks = slices.reduce((sum, item) => sum + item.value, 0)
 
-  return {
-    tooltip: {
-      ...chartTooltip(),
-      trigger: 'item',
-      formatter: (params: unknown) => {
-        const p = params as { dataIndex?: number; percent?: number }
-        const item = slices[p.dataIndex ?? 0]
-        if (!item) return ''
-        const percent = (p.percent ?? 0).toFixed(1)
-        return `${item.name}<br/><b>${item.value} 部作品</b>（${percent}%）`
-      },
-    },
-    legend: {
-      // 图例放右侧竖排：标签文字长短不一，横排放不下会挤成两行把图压扁。
-      // 10 个切片比原来的 5 个多一倍，所以必须是可滚动的（type: 'scroll'），
-      // 否则卡片高度不够时最后几个图例直接被裁掉、用户以为只统计到前几个。
-      type: 'scroll',
-      orient: 'vertical',
-      right: 0,
-      top: 'middle',
-      itemWidth: 8,
-      itemHeight: 8,
-      itemGap: 8,
-      textStyle: { color: theme.isDark ? '#d5d5d8' : '#6b6b70', fontSize: 11 },
-      formatter: (name: string) => (name.length > 8 ? `${name.slice(0, 7)}…` : name),
-      pageTextStyle: { color: theme.isDark ? '#d5d5d8' : '#6b6b70' },
-      pageIconSize: 9,
-    },
-    // 中心留出放合计的空间，环的半径跟着高度走（小屏也不溢出）
-    series: [
-      {
-        name: '标签分布',
-        type: 'pie',
-        // 起始角度 90°：第 1 名从正上方开始，顺时针
-        startAngle: 90,
-        radius: ['52%', '76%'],
-        center: ['36%', '50%'],
-        avoidLabelOverlap: true,
-        itemStyle: {
-          color: (params: { dataIndex: number }) => colors[params.dataIndex % colors.length],
-          borderColor: 'transparent',
-          borderWidth: 0,
-        },
-        label: { show: false },
-        labelLine: { show: false },
-        // hover 时把切片微微外扩，强调"这块是谁"
-        emphasis: { scale: true, scaleSize: 4 },
-        data: slices.map((item) => ({ name: item.name, value: item.value })),
-      },
-    ],
-    // 环心文字：一共产了多少部作品（用 graphic 而不是 title，位置好控且不占布局）
-    graphic: [
-      {
-        type: 'text',
-        left: '36%',
-        top: '46%',
-        style: {
-          text: String(totalWorks),
-          fill: theme.isDark ? '#f5f5f6' : '#2f2e2f',
-          fontSize: 15,
-          fontWeight: 600,
-          textAlign: 'center',
-          textVerticalAlign: 'middle',
-          fontFamily: 'inherit',
-        },
-      },
-      {
-        type: 'text',
-        left: '36%',
-        top: '58%',
-        style: {
-          text: '部作品',
-          fill: theme.isDark ? '#a8a8ad' : '#8a8a8f',
-          fontSize: 11,
-          textAlign: 'center',
-          textVerticalAlign: 'middle',
-          fontFamily: 'inherit',
-        },
-      },
-    ],
-  }
+  return buildDonutOption({
+    slices,
+    colors,
+    isDark,
+    legendFormatter: (name) => (name.length > 8 ? `${name.slice(0, 7)}…` : name),
+    centerText: String(totalWorks),
+    centerLabel: '部作品',
+    valueText: (slice) => `${slice.value} 部作品`,
+    seriesName: '标签分布',
+  })
 })
 </script>

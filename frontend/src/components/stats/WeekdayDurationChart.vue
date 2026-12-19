@@ -22,7 +22,8 @@
 import { computed } from 'vue'
 import StatsChart from './StatsChart.vue'
 import type { StatsChartOption } from '../../utils/echartsSetup'
-import { chartPalette, chartTooltip, formatAxisDuration, formatDuration } from '../../utils/statsChart'
+import { axisLabel, axisTooltip, valueAxis } from '../../utils/chartOptions'
+import { chartPalette, formatDuration } from '../../utils/statsChart'
 import { useThemeStore } from '../../stores/Theme'
 import type { PlayDayTotal } from '../../services/statsService'
 
@@ -80,11 +81,9 @@ const option = computed<StatsChartOption>(() => {
   const values = order.map((index) => seconds[index])
 
   return {
-    tooltip: {
-      ...chartTooltip(),
-      trigger: 'axis',
-      axisPointer: { type: 'shadow' },
-      formatter: (params: unknown) => {
+    tooltip: axisTooltip(
+      palette,
+      (params: unknown) => {
         const list = Array.isArray(params) ? params : [params]
         const first = list[0] as { dataIndex?: number } | undefined
         const index = order[first?.dataIndex ?? 0] ?? 0
@@ -94,22 +93,15 @@ const option = computed<StatsChartOption>(() => {
         const avg = total > 0 ? ` · 平均每天 ${formatDuration(total / days)}` : ''
         return `${WEEKDAY_LABELS[index]}<br/><b>${formatDuration(total)}</b><br/>区间内共 ${days} 天${avg}`
       },
-    },
+      'shadow',
+    ),
     grid: { left: 8, right: 20, top: 8, bottom: 4, containLabel: true },
-    xAxis: {
-      type: 'value',
-      // 从未玩过的星期几也要有刻度，否则横轴会变成"只有周末"
-      axisLabel: {
-        color: palette.textTertiary,
-        fontSize: 11,
-        formatter: (value: number) => formatAxisDuration(value),
-      },
-      splitLine: { lineStyle: { color: palette.grid } },
-    },
+    // 从未玩过的星期几也要有刻度，否则横轴会变成"只有周末"（横向网格用极淡的 palette.grid）
+    xAxis: valueAxis(palette, palette.grid),
     yAxis: {
       type: 'category',
       data: labels,
-      axisLabel: { color: palette.textTertiary, fontSize: 11 },
+      axisLabel: axisLabel(palette),
       axisLine: { lineStyle: { color: palette.axis } },
       axisTick: { show: false },
     },

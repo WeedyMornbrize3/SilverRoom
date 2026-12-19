@@ -181,6 +181,7 @@ import { useTodoStore } from '../../stores/todoStore'
 import { useAutoHeightStore } from '../../stores/autoHeightStore'
 import { copyText } from '../../utils/clipboard'
 import { toastError, toastSuccess } from '../../utils/toast'
+import { readStorageString, writeStorageString } from '../../utils/storage'
 import TodoInput from './TodoInput.vue'
 import TodoItem from './TodoItem.vue'
 import TodoStats from './TodoStats.vue'
@@ -197,12 +198,12 @@ const TOOL_PANEL_KEY = 'todo-tool-panel'
 const isFilterOpen = ref(false)
 
 onMounted(() => {
-  isFilterOpen.value = localStorage.getItem(TOOL_PANEL_KEY) === 'filter'
+  isFilterOpen.value = readStorageString(TOOL_PANEL_KEY) === 'filter'
 })
 
 function toggleFilterPanel() {
   isFilterOpen.value = !isFilterOpen.value
-  localStorage.setItem(TOOL_PANEL_KEY, isFilterOpen.value ? 'filter' : '')
+  writeStorageString(TOOL_PANEL_KEY, isFilterOpen.value ? 'filter' : '')
 }
 
 // 处于非默认筛选时，即使面板收起也显示条件数量，

@@ -1,4 +1,4 @@
-<!-- frontend/src/components/meta/MetaSavedNotice.vue
+<!-- frontend/src/components/works/WorkSavedNotice.vue
      封面下载成功的回执：容量 + 相对路径 + 一键打开本地文件。
      用 file:// 直开是 Wails webview 的便利：不需要额外的"打开文件夹"后端接口。 -->
 <template>

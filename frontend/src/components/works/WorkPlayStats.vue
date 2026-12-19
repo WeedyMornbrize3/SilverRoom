@@ -1,4 +1,4 @@
-<!-- frontend/src/components/meta/MetaWorkPlayStats.vue
+<!-- frontend/src/components/works/WorkPlayStats.vue
      /works 的「游戏统计」tab 内容（2026-12-03 用户要求
      「游戏统计界面全部内容替换为 游戏运行分析 使用统计数据界面相关表格 复用逻辑
        但 work 界面表只显示当前游戏在表上数据 并显示启动天数 启动次数 最长启动时间」）。
@@ -22,64 +22,19 @@
     <!-- ① 总览：四个数字。与 /stats 相同的 NNumberAnimation 口径：
             时长类拆成「h」与「min」两个独立动画（用户 2026-12-02：「分别应用数字动画」），
             天数 / 次数是一个整数动画 + 后缀。 -->
-    <MetaSection icon="i-lucide-gamepad-2" title="游戏运行分析">
+    <StatsCard icon="i-lucide-gamepad-2" title="游戏运行分析">
       <template #actions>
         <span class="text-xs text-tertiary whitespace-nowrap">{{ rangeHint }}</span>
       </template>
 
       <div class="wp-overview">
-        <div v-for="stat in overviewCards" :key="stat.key" class="wp-stat-cell">
-          <div class="flex items-center gap-1.5">
-            <span :class="stat.icon" class="icon-xs text-tertiary" aria-hidden="true" />
-            <span class="text-[11px] text-tertiary truncate">{{ stat.label }}</span>
-          </div>
-          <n-skeleton v-if="play.loading && !play.loaded" text style="width: 70%; height: 26px" />
-          <!-- 全为 0（这个作品一次都没玩过）：直接说人话，不画 "0 h 0 min" -->
-          <span v-else-if="stat.emptyText" class="wp-stat-empty text-tertiary">{{ stat.emptyText }}</span>
-          <span v-else-if="stat.isDash" class="wp-stat-value text-primary">—</span>
-          <!-- 时长类：h 与 min 两个数字各跳各的；哪一段为 0 就整段不画
-               （hour 为 0 只画 min，min 为 0 只画 h —— 与 /stats 同一口径）。 -->
-          <span
-            v-else-if="stat.split && (stat.split.hours > 0 || stat.split.minutes > 0)"
-            class="wp-stat-value text-primary wp-stat-value--split"
-          >
-            <template v-if="stat.split.hours > 0">
-              <n-number-animation
-                :from="0"
-                :to="stat.split.hours"
-                :duration="800"
-                :active="play.loaded && !play.loading"
-              >
-                <template #default="{ value }">{{ Math.round(value) }}</template>
-              </n-number-animation>
-              <span class="wp-stat-unit">h</span>
-            </template>
-            <template v-if="stat.split.minutes > 0">
-              <n-number-animation
-                :from="0"
-                :to="stat.split.minutes"
-                :duration="800"
-                :active="play.loaded && !play.loading"
-              >
-                <template #default="{ value }">{{ Math.round(value) }}</template>
-              </n-number-animation>
-              <span class="wp-stat-unit">min</span>
-            </template>
-          </span>
-          <!-- 第三种零：有记录但不足一分钟（秒数 > 0 却四舍五入到 0 min） -->
-          <span v-else-if="stat.subMinuteText" class="wp-stat-value text-primary">{{ stat.subMinuteText }}</span>
-          <n-number-animation
-            v-else
-            class="wp-stat-value text-primary"
-            :from="0"
-            :to="stat.animationValue"
-            :duration="800"
-            :active="play.loaded && !play.loading"
-          >
-            <template #default="{ value }">{{ stat.format(value) }}</template>
-          </n-number-animation>
-          <span v-if="stat.hint" class="text-[11px] text-tertiary">{{ stat.hint }}</span>
-        </div>
+        <StatsStatCell
+          v-for="stat in overviewCards"
+          :key="stat.key"
+          :stat="stat"
+          :loading="play.loading"
+          :loaded="play.loaded"
+        />
       </div>
 
       <!-- 老数据说明：只有日桶、没有会话记录的那些天，次数/时段是缺的 -->
@@ -89,7 +44,7 @@
         这个作品的时长记录早于「会话记录」上线，所以次数、最长一次与时段分布显示为 0；
         从这一版起启动的每一次都会记下来。
       </p>
-    </MetaSection>
+    </StatsCard>
 
     <!-- ② 图表区：外层横向 split（左栏 | 右栏），左栏内部再纵向 split -->
     <p v-if="play.error" class="m-0 py-8 text-center text-xs text-tertiary">{{ play.error }}</p>
@@ -114,43 +69,14 @@
                两者共用同一个卡片 body 的 flex 列，各占一半（各自己 flex-1），
                中间没有分割条、也没有额外卡片间距。 -->
           <div class="wp-pane wp-pane--left flex flex-col min-h-0">
-            <MetaSection
-              icon="i-lucide-clock"
-              title="时间运行分析"
-              class="wp-fill-card"
-              body-class="wp-body-fill"
-            >
-              <template #actions>
-                <span class="text-xs text-tertiary whitespace-nowrap">按小时 · 本地时间</span>
-              </template>
-
-              <!-- 上半：24 小时时段分布 -->
-              <div class="wp-chart-half wp-chart-half--hours">
-                <p v-if="play.hoursError" class="m-0 text-xs text-tertiary">{{ play.hoursError }}</p>
-                <div v-else-if="!play.hasSessionData" class="wp-empty-chart">
-                  <span class="i-lucide-clock icon-lg text-tertiary" aria-hidden="true" />
-                  <p class="m-0 text-xs text-tertiary text-center leading-relaxed">
-                    还没有时段数据。<br />
-                    从这一版开始会记录每次启动的时间区间。
-                  </p>
-                </div>
-                <HourDistributionChart
-                  v-else
-                  :hours="play.hours"
-                  :loading="play.loading && !play.loaded"
-                />
-              </div>
-
-              <!-- 下半：周一到周日（同一张卡片里，无 split、无标题文字） -->
-              <div class="wp-chart-half wp-chart-half--weekday">
-                <p v-if="play.daysError" class="m-0 text-xs text-tertiary">{{ play.daysError }}</p>
-                <WeekdayDurationChart
-                  v-else
-                  :days="play.days"
-                  :loading="play.loading && !play.loaded"
-                />
-              </div>
-            </MetaSection>
+            <StatsTimeAnalysisCard
+              :hours="play.hours"
+              :days="play.days"
+              :has-session-data="play.hasSessionData"
+              :loading="play.loading && !play.loaded"
+              :hours-error="play.hoursError"
+              :days-error="play.daysError"
+            />
           </div>
         </template>
 
@@ -161,41 +87,15 @@
         <template #2>
           <!-- 右栏：单日运行时长，占满全高（柱状图 / 热力图切换与 /stats 一致） -->
           <div class="wp-pane wp-pane--right flex flex-col min-h-0">
-            <MetaSection
-              icon="i-lucide-calendar-days"
-              title="单日运行时长"
-              class="wp-fill-card"
-              body-class="wp-body-fill"
-            >
-              <template #actions>
-                <span v-if="play.daysSpan" class="text-xs text-tertiary whitespace-nowrap">
-                  {{ play.daysSpan }}
-                </span>
-                <n-select
-                  to="body"
-                  :value="dayView"
-                  :options="dayViewOptions"
-                  size="small"
-                  class="w-[104px]"
-                  @update:value="setDayView"
-                />
-              </template>
-              <p v-if="play.daysError" class="m-0 text-xs text-tertiary">{{ play.daysError }}</p>
-              <p v-else-if="play.loaded && !play.days.length" class="m-0 py-8 text-center text-xs text-tertiary">
-                这个作品还没有游玩记录。
-              </p>
-              <DayDurationChart
-                v-else-if="dayView === 'bar'"
-                :days="play.days"
-                :loading="play.loading && !play.loaded"
-                class="flex-1 min-h-0"
-              />
-              <!-- 热力图是日历铺格，高度由内容决定；塞进固定高度里会裁掉最后几行，
-                   所以这里让它自己滚（滚动条隐藏，与 work 页其它滚动区同一口径）。 -->
-              <div v-else class="wp-heatmap-wrap flex-1 min-h-0">
-                <DayHeatmapChart :days="play.days" />
-              </div>
-            </MetaSection>
+            <StatsDayDurationCard
+              fill
+              :days="play.days"
+              :loading="play.loading && !play.loaded"
+              :loaded="play.loaded"
+              :error="play.daysError"
+              :summary="play.daysSpan"
+              empty-text="这个作品还没有游玩记录。"
+            />
           </div>
         </template>
       </n-split>
@@ -205,16 +105,21 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { NNumberAnimation, NSelect, NSkeleton, NSplit } from 'naive-ui'
-import MetaSection from './MetaSection.vue'
-import DayDurationChart from '../stats/DayDurationChart.vue'
-import DayHeatmapChart from '../stats/DayHeatmapChart.vue'
-import HourDistributionChart from '../stats/HourDistributionChart.vue'
+import { NSplit } from 'naive-ui'
+import StatsCard from '../stats/StatsCard.vue'
+import StatsDayDurationCard from '../stats/StatsDayDurationCard.vue'
+import StatsStatCell from '../stats/StatsStatCell.vue'
+import StatsTimeAnalysisCard from '../stats/StatsTimeAnalysisCard.vue'
 import StatsSplitBar from '../stats/StatsSplitBar.vue'
-import WeekdayDurationChart from '../stats/WeekdayDurationChart.vue'
 import { useWorkPlayStatsStore } from '../../stores/workPlayStatsStore'
 import type { StatsSource } from '../../services/statsService'
 import { formatDuration } from '../../utils/statsChart'
+import {
+  EMPTY_PLAY_TEXT,
+  SUB_MINUTE_TEXT,
+  splitHoursMinutes,
+  type StatsOverviewItem,
+} from '../../utils/statsFormat'
 
 const props = defineProps<{
   /** 当前作品编号（RJ01721474 / Steam appid） */
@@ -238,51 +143,9 @@ watch(
   { immediate: true }
 )
 
-// ===== 单日图的两种视图 =====
-
-type DayView = 'bar' | 'heatmap'
-const dayView = ref<DayView>('bar')
-const dayViewOptions = [
-  { label: '柱状图', value: 'bar' },
-  { label: '热力图', value: 'heatmap' },
-]
-
-function setDayView(value: string | number) {
-  dayView.value = value === 'heatmap' ? 'heatmap' : 'bar'
-}
-
+// 单日图的两种视图在 components/stats/StatsDayDurationCard.vue；
+// 总览四格的边界口径与类型在 utils/statsFormat.ts，渲染在 components/stats/StatsStatCell.vue。
 // ===== 总览四格 =====
-
-/** 秒 → { hours, minutes }：先归到分钟，再整除 60 与取模（与 /stats 同一函数口径） */
-function splitHoursMinutes(seconds: number): { hours: number; minutes: number } {
-  const totalMinutes = Math.max(0, Math.round((seconds || 0) / 60))
-  return { hours: Math.floor(totalMinutes / 60), minutes: totalMinutes % 60 }
-}
-
-/**
- * 与 /stats（views/StatsPage.vue）同一条边界口径（用户 2026-12-05：
- * 「考虑时长为零和hour为零的情况 全为零显示暂时没有游玩记录 hour为零只显示min」）：
- *   · 全为零 → 「暂时没有游玩记录」（不画 "0 h 0 min"，也不画「—」）；
- *   · hour 为 0 → 只画 min 那一段；
- *   · 秒数 > 0 但四舍五入到 0 分钟 → 「不到 1 分」。
- */
-const EMPTY_PLAY_TEXT = '暂时没有游玩记录'
-const SUB_MINUTE_TEXT = '不到 1 分'
-
-interface OverviewCard {
-  key: string
-  icon: string
-  label: string
-  isDash: boolean
-  hint: string
-  split: { hours: number; minutes: number } | null
-  /** 整段（这个作品的全部历史）一次都没玩：时长格直接说这句话 */
-  emptyText: string
-  /** 有记录但不足一分钟：显示这个而不是 "0 min" */
-  subMinuteText: string
-  animationValue: number
-  format: (v: number) => string
-}
 
 /** 这个作品是不是一次都没玩过（时长与次数全为 0）；未加载完 / 取数失败时不成立 */
 const noPlayAtAll = computed(() => {
@@ -296,7 +159,7 @@ function emptyHint(text: string): string {
   return noPlayAtAll.value || play.error ? '' : text
 }
 
-const overviewCards = computed<OverviewCard[]>(() => {
+const overviewCards = computed<StatsOverviewItem[]>(() => {
   const o = play.overview
   return [
     {
@@ -432,51 +295,7 @@ function onLeftSize(size: string | number) {
   }
 }
 
-/* 总览小格：不加边框/底色（它就在卡片 body 里），靠留白与标签层级区分 */
-.wp-stat-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-/* 数字：大一号、等宽数字（tabular-nums 让 "2 h" 与 "13 min" 纵向对齐） */
-.wp-stat-value {
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 1.25;
-  font-variant-numeric: tabular-nums;
-}
-
-.wp-stat-value--split {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 2px;
-}
-
-.wp-stat-unit {
-  margin-right: 6px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--color-text-tertiary);
-  font-variant-numeric: normal;
-}
-
-.wp-stat-unit:last-child {
-  margin-right: 0;
-}
-
-/* 时长格"暂时没有游玩记录"：这是句话不是数字，字号降一档、不等宽数字对齐；
-   min-height 与 .wp-stat-value 的一行同高（17px × 1.25），避免下面的 hint 跳一下。 */
-.wp-stat-empty {
-  display: flex;
-  align-items: center;
-  min-height: 21px;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.3;
-}
-
+/* 总览小格的样式在 components/stats/StatsStatCell.vue 里（两个页面共用）。 */
 /* split 宿主：高度随视口铺满剩余区域（用户选定：clamp(520px, 100vh − 360px, 760px)），
    大屏尽量占满、小屏保底 520px；不再依赖固定高度的父面板，超出由整页滚动。 */
 .wp-split-host {
@@ -506,72 +325,6 @@ function onLeftSize(size: string | number) {
   padding-left: 8px;
 }
 
-/* 占满整块 pane 的卡片：header + body 都撑开，图表自适应剩余高度 */
-.wp-fill-card {
-  height: 100%;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/* naive-ui 实际类名是 .n-card-content（不是 BEM 风的双下划线 .n-card__content）。
-   写错的选择器不会报错也不会警告，只是静默失效 —— 之前卡片 body 只剩 header 的 9px 高就是这个原因。 */
-.wp-fill-card :deep(.n-card-content) {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/* MetaSection 的 body 是普通块，不撑开的话图表的 flex-1 拿不到高度。
-   ⚠️ 必须写 :deep()：bodyClass 是作为字符串 prop 传给 MetaSection 的，
-   那个 div 不是子组件的根元素，拿不到本组件的 data-v 属性，
-   直接写 .wp-body-fill 会变成 .wp-body-fill[data-v-xxx] 而永远匹配不上
-   （实测卡片 body 高度塔到 9px，两张图全被压扁）。 */
-.wp-fill-card :deep(.wp-body-fill) {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-}
-
-/* 同一张卡片里上下两张图（用户 2026-12-03：「周一到周日 时间运行分析 在同一张卡片上
-   不需要 split」）：各占一半（flex-1），中间用一条极淡的虚线台阶分开，
-   不画分割条、也不拆卡片。 */
-.wp-chart-half {
-  flex: 1 1 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/* 下面那张的顶部台阶：告诉眼睛"这里是另一个维度"，但不占高度 */
-.wp-chart-half--weekday {
-  border-top: 1px dashed var(--color-border-light);
-  padding-top: 6px;
-  margin-top: 2px;
-}
-
-/* 时段图的文字空态：居中占位，别让卡片塌下去 */
-.wp-empty-chart {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-
-/* 热力图：高度由日历格决定，超出时自己滚（滚动条隐藏） */
-.wp-heatmap-wrap {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: none;
-}
-
-.wp-heatmap-wrap::-webkit-scrollbar {
-  display: none !important;
-  width: 0 !important;
-}
+/* 占满 pane 的卡片、上下两图、文字空态与热力图滚动区已收进 StatsCard /
+   StatsTimeAnalysisCard / StatsDayDurationCard 组件。 */
 </style>

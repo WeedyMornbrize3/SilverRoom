@@ -320,38 +320,7 @@ function applyDraft() {
   min-width: 44px;
 }
 
-/* chip 样式与 FilterChipMultiGroup 内部的一致（那是 scoped 的，这里要用一份）
-   —— 抽屉里的"时间档位"与"排序依据"都复用这套外观，保证同一抽屉内视觉统一。 */
-.multi-chip {
-  padding: 3px 10px;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--color-text-secondary);
-  background: transparent;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  cursor: pointer;
-  transition:
-    color var(--motion-fast) var(--ease-enter),
-    border-color var(--motion-fast) var(--ease-enter),
-    background-color var(--motion-fast) var(--ease-enter);
-}
-.multi-chip:hover {
-  color: var(--color-text-primary);
-  border-color: var(--color-border-dark);
-}
-.multi-chip--on {
-  color: var(--color-brand-text);
-  background: var(--color-primary-light);
-  border-color: var(--color-primary);
-  font-weight: 500;
-}
-.multi-chip--on:hover {
-  color: var(--color-brand-text);
-  background: var(--color-primary-light);
-  border-color: var(--color-primary);
-  font-weight: 500;
-}
+/* chip 样式（.multi-chip / --on）统一在 global.css（与 FilterChipMultiGroup 共用）。 */
 
 /* 提示文案统一：小字、tertiary、不换行成两行以上（抽屉窄，长句要留出行距） */
 .filter-hint,

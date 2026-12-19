@@ -15,13 +15,8 @@
 import { computed } from 'vue'
 import StatsChart from './StatsChart.vue'
 import type { StatsChartOption } from '../../utils/echartsSetup'
-import {
-  chartPalette,
-  chartTooltip,
-  formatAxisDuration,
-  formatDuration,
-  shortDay,
-} from '../../utils/statsChart'
+import { axisLabel, axisTooltip, valueAxis } from '../../utils/chartOptions'
+import { chartPalette, formatDuration, shortDay } from '../../utils/statsChart'
 import { useThemeStore } from '../../stores/Theme'
 import type { PlayDayTotal } from '../../services/statsService'
 
@@ -45,11 +40,9 @@ const option = computed<StatsChartOption>(() => {
   const values = items.map((item) => item.seconds)
 
   return {
-    tooltip: {
-      ...chartTooltip(),
-      trigger: 'axis',
-      axisPointer: { type: 'shadow' },
-      formatter: (params: unknown) => {
+    tooltip: axisTooltip(
+      palette,
+      (params: unknown) => {
         const list = Array.isArray(params) ? params : [params]
         const first = list[0] as { dataIndex?: number } | undefined
         const index = first?.dataIndex ?? 0
@@ -58,13 +51,14 @@ const option = computed<StatsChartOption>(() => {
         const sessions = item.sessions > 0 ? `<br/>启动 ${item.sessions} 次` : ''
         return `${item.day}<br/><b>${formatDuration(item.seconds)}</b>${sessions}`
       },
-    },
+      'shadow',
+    ),
     grid: { left: 8, right: 12, top: 16, bottom: 4, containLabel: true },
     xAxis: {
       type: 'category',
       data: labels,
       // 天数多时标签会挤成一团：间隔显示，且不旋转（旋转后中文字会歪着看）
-      axisLabel: { color: palette.textTertiary, fontSize: 11, interval: 'auto', hideOverlap: true },
+      axisLabel: { ...axisLabel(palette), interval: 'auto', hideOverlap: true },
       axisLine: { lineStyle: { color: palette.axis } },
       axisTick: { show: false },
       // 纵向网格线（2026-12-10 用户「折线统计图背景使用坐标系网格状」「网格加浓一点」）。
@@ -75,17 +69,8 @@ const option = computed<StatsChartOption>(() => {
         lineStyle: { color: palette.gridStrong, width: 1, type: 'solid' },
       },
     },
-    yAxis: {
-      type: 'value',
-      // 纵轴用紧凑刻度（30m / 2h），完整中文留给 tooltip
-      axisLabel: {
-        color: palette.textTertiary,
-        fontSize: 11,
-        formatter: (value: number) => formatAxisDuration(value),
-      },
-      // 横向网格线：2026-12-10 起加浓（原来只用极淡的 palette.grid）
-      splitLine: { lineStyle: { color: palette.gridStrong, width: 1 } },
-    },
+    // 纵轴用紧凑刻度（30m / 2h），完整中文留给 tooltip；横向网格线加浓（palette.gridStrong）
+    yAxis: valueAxis(palette),
     series: [
       {
         name: '游玩时长',

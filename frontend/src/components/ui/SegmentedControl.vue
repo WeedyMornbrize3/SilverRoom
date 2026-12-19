@@ -45,8 +45,9 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { nextTick, onMounted, reactive, ref, watch } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
+import { useResizeObserver } from '../../composables/useResizeObserver'
 
 type OptionValue = string | number | boolean
 
@@ -150,26 +151,18 @@ function scheduleMeasure() {
   })
 }
 
-let resizeObserver: ResizeObserver | null = null
+// 尺寸变化时不要过渡，直接贴到新位置（参考 prompt 的坑②）
+const resize = useResizeObserver(() => {
+  ready.value = false
+  requestAnimationFrame(() => {
+    measure()
+    ready.value = true
+  })
+})
 
 onMounted(() => {
   scheduleMeasure()
-  if (typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver(() => {
-      // 尺寸变化时不要过渡，直接贴到新位置（参考 prompt 的坑②）
-      ready.value = false
-      requestAnimationFrame(() => {
-        measure()
-        ready.value = true
-      })
-    })
-    resizeObserver.observe(optionEls.value[0]?.parentElement ?? optionEls.value[0] ?? document.body)
-  }
-})
-
-onBeforeUnmount(() => {
-  resizeObserver?.disconnect()
-  resizeObserver = null
+  resize.observe(optionEls.value[0]?.parentElement ?? optionEls.value[0] ?? document.body)
 })
 
 watch(

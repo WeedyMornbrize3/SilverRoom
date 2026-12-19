@@ -1,4 +1,4 @@
-<!-- frontend/src/components/meta/MetaVndbDetails.vue
+<!-- frontend/src/components/works/WorkVndbDetails.vue
      VNDB 源在「作品信息」tab 下方的附加区块：
        - 发行信息（POST /release：版本 / 平台 / 媒体 / 发行商 / 分级 / 引擎 / 备注）
        - 角色（POST /character：头像 / 原名 / 定位 / 特征标签）

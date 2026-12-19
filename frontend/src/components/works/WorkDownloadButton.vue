@@ -1,4 +1,4 @@
-<!-- frontend/src/components/meta/MetaDownloadButton.vue
+<!-- frontend/src/components/works/WorkDownloadButton.vue
      入库 / 启动按钮：只负责「长相 + 状态判断」，真正的请求在 store 里。
      2026-11-24 起按钮改用 naive 的 n-button；「启动方式」下拉从自绘浮层换成 n-dropdown。
      两个阶段：

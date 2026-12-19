@@ -1,4 +1,4 @@
-<!-- frontend/src/components/meta/MetaWorkHero.vue
+<!-- frontend/src/components/works/WorkHero.vue
      作品详情页顶部的参考式全幅 hero（2026-12-19 按用户口径重做，参照 hikarinagi.org/galgames/780）：
        · 全幅背景图（后端缓存的本地 hero 图）+ 渐变遮罩（左/下压暗，底部融入页面底色）；
        · 左侧叠层信息：来源 + 社团小字 → 大标题（约 60px）→ 副标题（原名/系列）→
@@ -42,7 +42,7 @@
     </n-button>
 
     <!-- 右上角游玩状态胶囊（已入库才显示；未入库没有可写的行） -->
-    <MetaWorkStatus
+    <WorkStatus
       v-if="stored"
       :model-value="playStatus"
       :saving="playStatusSaving"
@@ -85,7 +85,7 @@
         </div>
         <p v-else class="work-hero-rating-empty">暂无评分</p>
 
-        <!-- 按钮行：由 WorksPage 通过 #actions 插槽传入（动作栏 MetaWorkTopBar） -->
+        <!-- 按钮行：由 WorksPage 通过 #actions 插槽传入（动作栏 WorkTopBar） -->
         <div v-if="$slots.actions" class="work-hero-actions">
           <slot name="actions" />
         </div>
@@ -114,8 +114,8 @@
 import { computed, ref, watch } from 'vue'
 import { NButton } from 'naive-ui'
 import type { WorkMeta } from '../../services/metaService'
-import MetaWorkStatus from './MetaWorkStatus.vue'
-import MetaRatingStars from './MetaRatingStars.vue'
+import WorkStatus from './WorkStatus.vue'
+import MetaRatingStars from '../meta/MetaRatingStars.vue'
 import type { LibraryPlayStatus } from '../../services/libraryService'
 import SourceIcon from '../ui/SourceIcon.vue'
 

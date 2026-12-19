@@ -2,7 +2,7 @@
 // 品牌标识的唯一配置点（用户 2026-11-28：「logo 图标可能会更换，先用现在的 svg 图形，
 // 留下接口」）。
 //
-// 换 logo 时**只改这一个文件**，侧边栏（components/SidebarBrand.vue）会自动跟着变：
+// 换 logo 时**只改这一个文件**，侧边栏（components/layout/SidebarBrand.vue）会自动跟着变：
 //   · LOGO_SRC  —— 传一张图片（相对 src 的路径、或 import 进来的 URL、或 data URI）。
 //                  一旦非空，优先于图标类名渲染，用来替换成自定义 svg/png。
 //   · LOGO_ICON —— UnoCSS 图标类名（构建期内联的 lucide svg）。LOGO_SRC 为空时用它，

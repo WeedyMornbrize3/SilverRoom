@@ -1,4 +1,4 @@
-<!-- frontend/src/components/meta/MetaCoverFigure.vue
+<!-- frontend/src/components/works/WorkCoverFigure.vue
      封面 + 下方小字标注（原始 URL 或"未解析到封面"）。
      标注用 break-all 而不是 truncate：URL 很长，换行比截断更有用（要能核对抓的是哪张图）。 -->
 <template>
@@ -11,7 +11,7 @@
 </template>
 
 <script setup lang="ts">
-import MetaCover from './MetaCover.vue'
+import MetaCover from '../meta/MetaCover.vue'
 
 withDefaults(defineProps<{ src?: string; alt?: string; fallback?: string }>(), {
   src: '',

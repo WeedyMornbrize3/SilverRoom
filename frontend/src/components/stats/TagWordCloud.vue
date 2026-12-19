@@ -67,6 +67,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NSkeleton } from 'naive-ui'
 import type { PlayTagCount } from '../../services/statsService'
+import { useResizeObserver } from '../../composables/useResizeObserver'
 
 const props = withDefaults(
   defineProps<{
@@ -202,7 +203,13 @@ let raf = 0
 let lastTs = 0
 let bootTimer: ReturnType<typeof setTimeout> | null = null
 let disposed = false
-let resizeObserver: ResizeObserver | null = null
+// 尺寸变了（split 拖动 / 窗口缩放 / 侧栏折叠）：重新量半径与命中半径再重绘
+const cloudResize = useResizeObserver(() => {
+  if (measure()) {
+    render()
+    ensureLoop()
+  }
+})
 let motionQuery: MediaQueryList | null = null
 
 function onMotionChange(event: MediaQueryListEvent) {
@@ -425,16 +432,7 @@ onMounted(() => {
     reducedMotion.value = motionQuery.matches
     motionQuery.addEventListener?.('change', onMotionChange)
   }
-  if (typeof ResizeObserver !== 'undefined' && cloudEl.value) {
-    resizeObserver = new ResizeObserver(() => {
-      // 尺寸变了（split 拖动 / 窗口缩放 / 侧栏折叠）：重新量半径与命中半径再重绘
-      if (measure()) {
-        render()
-        ensureLoop()
-      }
-    })
-    resizeObserver.observe(cloudEl.value)
-  }
+  cloudResize.observe(cloudEl.value)
   boot()
 })
 
@@ -448,8 +446,6 @@ onBeforeUnmount(() => {
     clearTimeout(bootTimer)
     bootTimer = null
   }
-  resizeObserver?.disconnect()
-  resizeObserver = null
   motionQuery?.removeEventListener?.('change', onMotionChange)
   motionQuery = null
   drag = null

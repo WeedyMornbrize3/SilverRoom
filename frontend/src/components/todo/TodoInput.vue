@@ -81,6 +81,7 @@
 import { ref, nextTick, watch } from 'vue'
 import { NButton, NInput, NInputGroup, type InputInst } from 'naive-ui'
 import { useTodoStore } from '../../stores/todoStore'
+import { readStorageJson, removeStorage, writeStorageJson } from '../../utils/storage'
 
 const todoStore = useTodoStore()
 const newTodo = ref('')
@@ -101,21 +102,19 @@ const descRef = ref<InputInst | null>(null)
 const DRAFT_KEY = 'todo-draft'
 
 function loadDraft() {
-  try {
-    const raw = localStorage.getItem(DRAFT_KEY)
-    if (!raw) return
-    const saved = JSON.parse(raw) as Partial<{
-      title: string
-      description: string
-      showDesc: boolean
-    }>
-    if (typeof saved.title === 'string') newTodo.value = saved.title
-    if (typeof saved.description === 'string') desc.value = saved.description
-    // 缺省按收起处理：旧版本没有这个字段时不该莫名弹开描述框
-    showDesc.value = saved.showDesc === true
-  } catch {
-    // 坏数据：按空草稿继续，下一次输入会覆盖掉它
+  interface TodoDraft {
+    title: string
+    description: string
+    showDesc: boolean
   }
+  const saved = readStorageJson<Partial<TodoDraft> | null>(DRAFT_KEY, null, (value) =>
+    value && typeof value === 'object' ? (value as Partial<TodoDraft>) : undefined,
+  )
+  if (!saved) return
+  if (typeof saved.title === 'string') newTodo.value = saved.title
+  if (typeof saved.description === 'string') desc.value = saved.description
+  // 缺省按收起处理：旧版本没有这个字段时不该莫名弹开描述框
+  showDesc.value = saved.showDesc === true
 }
 
 function persistDraft() {
@@ -126,14 +125,11 @@ function persistDraft() {
   //   · 只把描述框点开、一个字没写就切页 → 不留存，回来是收起态也算合理。
   // 换句话说：能留存的一定有你写下的东西，展开状态只是跟着内容一起存。
   if (!title && !description) {
-    localStorage.removeItem(DRAFT_KEY)
+    removeStorage(DRAFT_KEY)
     return
   }
-  try {
-    localStorage.setItem(DRAFT_KEY, JSON.stringify({ title, description, showDesc: showDesc.value }))
-  } catch {
-    // 配额满 / 隐私模式禁写：草稿只是便利功能，存不下也不能打断输入
-  }
+  // 配额满 / 隐私模式禁写：writeStorageJson 静默失败，草稿只是便利功能，存不下也不能打断输入
+  writeStorageJson(DRAFT_KEY, { title, description, showDesc: showDesc.value })
 }
 
 // 先读回，再挂监听：读回不会触发写入，但顺序反了会给没变过的草稿白写一次。
@@ -177,7 +173,7 @@ const handleSubmit = async () => {
     desc.value = ''
     // 提交成功 = 草稿完成使命。watch 的异步回调会再跑一次删 key，
     // 但这里显式删一次，避免「刚提交完立刻切页」时回调还没跑、草稿又被打捞回来。
-    localStorage.removeItem(DRAFT_KEY)
+    removeStorage(DRAFT_KEY)
   } catch {
     // 错误已写入 store.error，由 TodoList 统一提示。失败时保留输入，用户改完可重试。
   } finally {

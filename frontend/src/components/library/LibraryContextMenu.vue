@@ -107,8 +107,8 @@ import { useLibraryStore } from '../../stores/libraryStore'
 import { toMessage } from '../../utils/metaFormat'
 import { toastError, toastSuccess, toastWarning } from '../../utils/toast'
 import { richOption, renderRichDropdownRow } from '../../utils/dropdownMenu'
-import WorkImageConfirmModal from '../meta/WorkImageConfirmModal.vue'
-import WorkImageCropModal from '../meta/WorkImageCropModal.vue'
+import WorkImageConfirmModal from '../works/WorkImageConfirmModal.vue'
+import WorkImageCropModal from '../works/WorkImageCropModal.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -153,7 +153,7 @@ const coverFetching = ref(false)
  * 为什么要查：/works 那颗主按钮有三态 —— 启动中 / **运行中** / 开始游戏，运行中时禁用。
  * 右键菜单如果只做「开始游戏」两态，正在跑的游戏仍然会显示可点、点下去再报错，
  * 与详情页的体验就不一致了。所以每次菜单弹出时问一次 gameApi.status，
- * 判据与 MetaDownloadButton / LibraryHeroCarousel 完全同一套（status.running）。
+ * 判据与 WorkDownloadButton / LibraryHeroCarousel 完全同一套（status.running）。
  *
  * 失败静默：查不到运行状态不该让按钮变灰（那就成了"因为查不到所以不能玩"），
  * 保持 false 即可 —— 与 hero 那边同一口径。

@@ -1,4 +1,4 @@
-<!-- frontend/src/components/TitleBar.vue
+<!-- frontend/src/components/layout/TitleBar.vue
      自定义无边框标题栏：左侧拖拽区 + 右侧最小化 / 最大化 / 关闭。
 
      关闭按钮（2026-12-15 改版）：按 appStore.closeAction 行为：
@@ -129,8 +129,8 @@ import {
   CloseWindow,
   IsWindowMaximised,
   MoveCursorToWindowPoint
-} from '../../bindings/SilverRoom/internal/service/windowservice'
-import { useAppStore, type CloseAction } from '../stores/App'
+} from '../../../bindings/SilverRoom/internal/service/windowservice'
+import { useAppStore, type CloseAction } from '../../stores/App'
 
 const appStore = useAppStore()
 

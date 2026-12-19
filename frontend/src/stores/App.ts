@@ -4,6 +4,12 @@
 // 未来同类偏好也放这里。
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
+import {
+  readStorageJson,
+  readStorageString,
+  writeStorageJson,
+  writeStorageString,
+} from '../utils/storage'
 
 /**
  * 关闭按钮（标题栏 X）的行为：
@@ -85,7 +91,7 @@ export const useAppStore = defineStore('app', () => {
 
   function setCloseAction(value: CloseAction) {
     closeAction.value = value
-    localStorage.setItem(STORAGE_KEY, value)
+    writeStorageString(STORAGE_KEY, value)
   }
 
   function setTagLimit(value: number) {
@@ -117,44 +123,39 @@ export const useAppStore = defineStore('app', () => {
 
   /** 从 localStorage 恢复；值非法时回到默认（ask / 浅色关、深色开） */
   function restoreState() {
-    const saved = localStorage.getItem(STORAGE_KEY) as CloseAction | null
+    const saved = readStorageString(STORAGE_KEY, '') as CloseAction | ''
     closeAction.value = saved && VALID.includes(saved) ? saved : 'ask'
 
-    const savedTagLimit = Number(localStorage.getItem(TAG_LIMIT_KEY))
+    const savedTagLimit = Number(readStorageString(TAG_LIMIT_KEY, ''))
     tagLimit.value = clampTagLimit(savedTagLimit || TAG_LIMIT_DEFAULT)
 
-    let glass: Partial<Record<GlassScheme, unknown>> = {}
-    try {
-      const raw = localStorage.getItem(GLASS_KEY)
-      if (raw) glass = JSON.parse(raw) as Partial<Record<GlassScheme, unknown>>
-    } catch {
-      glass = {}
-    }
+    const glass = readStorageJson<Partial<Record<GlassScheme, unknown>>>(
+      GLASS_KEY,
+      {},
+      (value) =>
+        value && typeof value === 'object' ? (value as Partial<Record<GlassScheme, unknown>>) : undefined,
+    )
     glassLight.value = typeof glass.light === 'boolean' ? glass.light : GLASS_DEFAULT.light
     glassDark.value = typeof glass.dark === 'boolean' ? glass.dark : GLASS_DEFAULT.dark
 
-    let split: { left?: unknown; right?: unknown } = {}
-    try {
-      const raw = localStorage.getItem(WORKS_SPLIT_KEY)
-      if (raw) split = JSON.parse(raw) as { left?: unknown; right?: unknown }
-    } catch {
-      split = {}
-    }
+    const split = readStorageJson<{ left?: unknown; right?: unknown }>(
+      WORKS_SPLIT_KEY,
+      {},
+      (value) =>
+        value && typeof value === 'object' ? (value as { left?: unknown; right?: unknown }) : undefined,
+    )
     worksSplitLeft.value = clampWorksSplit(split.left)
     worksSplitRight.value = clampWorksSplit(split.right)
   }
 
   // 兜底：任何路径改了它都落盘，避免只在 setter 里持久化被绕过
-  watch(closeAction, (v) => localStorage.setItem(STORAGE_KEY, v))
-  watch(tagLimit, (v) => localStorage.setItem(TAG_LIMIT_KEY, String(v)))
+  watch(closeAction, (v) => writeStorageString(STORAGE_KEY, v))
+  watch(tagLimit, (v) => writeStorageString(TAG_LIMIT_KEY, String(v)))
   watch([glassLight, glassDark], () =>
-    localStorage.setItem(GLASS_KEY, JSON.stringify({ light: glassLight.value, dark: glassDark.value })),
+    writeStorageJson(GLASS_KEY, { light: glassLight.value, dark: glassDark.value }),
   )
   watch([worksSplitLeft, worksSplitRight], () =>
-    localStorage.setItem(
-      WORKS_SPLIT_KEY,
-      JSON.stringify({ left: worksSplitLeft.value, right: worksSplitRight.value }),
-    ),
+    writeStorageJson(WORKS_SPLIT_KEY, { left: worksSplitLeft.value, right: worksSplitRight.value }),
   )
 
   return {

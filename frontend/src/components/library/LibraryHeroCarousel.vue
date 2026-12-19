@@ -135,7 +135,7 @@ const launching = ref(false)
  * 当前这张的运行状态（2026-12-10 用户：「library hero的开始游戏检查游戏运行状态
  * 可以复用work界面开始游戏btn逻辑」）。
  *
- * 复用的是什么：MetaDownloadButton 里那三条判据 ——
+ * 复用的是什么：WorkDownloadButton 里那三条判据 ——
  *   · running         → 按钮显示「运行中」并禁用（防重复启动）；
  *   · launchBlocked   → exe 方式且记录了路径、但文件已不在 → 禁用并提示换位置；
  *   · !gamePath       → 不拦（第一次点会弹选择框）。
@@ -159,7 +159,7 @@ const running = computed(() => Boolean(status.value?.running))
 
 /**
  * 已记录位置、但 exe 已经不在（被删除/移走）：exe 方式下不能启动。
- * 判据与 MetaDownloadButton.launchBlocked 完全一致：
+ * 判据与 WorkDownloadButton.launchBlocked 完全一致：
  * Steam 方式不需要本地 exe，所以不受这条限制。
  */
 const launchBlocked = computed(() => {
@@ -178,7 +178,7 @@ const launchText = computed(() =>
   launching.value ? '启动中…' : running.value ? '运行中' : '开始游戏',
 )
 
-/** 按钮图标：运行中换成"活动"图标（与 MetaDownloadButton 同一口径） */
+/** 按钮图标：运行中换成"活动"图标（与 WorkDownloadButton 同一口径） */
 const launchIcon = computed(() => (running.value ? 'i-lucide-activity' : 'i-lucide-play'))
 
 /** 悬停提示：告诉用户这次点下去会用哪个程序 / 为什么点不了 */

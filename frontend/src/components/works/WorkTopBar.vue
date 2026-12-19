@@ -1,6 +1,6 @@
-<!-- frontend/src/components/meta/MetaWorkTopBar.vue
+<!-- frontend/src/components/works/WorkTopBar.vue
      作品详情页 hero 下方的那条动作栏（2026-11-24 按用户给的第一张 Steam 页面截图仿制）：
-       左：入库 / 游戏启动（+ 启动方式下拉）     ← MetaWorkActions，状态判断仍在 store
+       左：入库 / 游戏启动（+ 启动方式下拉）     ← WorkActions，状态判断仍在 store
        中：库状态 / 入库时间 / 启动方式 / 上次启动时间 / 运行总时长   ← 每组「小图标 + 灰标签 + 亮值」，模仿截图里的
                                                   云状态 / 最后运行日期 / 游戏时间
        右：两颗方形（圆角）图标按钮 —— 重新抓取、打开原始作品页（截图右侧的设置/信息图标位）
@@ -8,7 +8,7 @@
 <template>
   <section class="work-topbar">
     <div class="flex items-center gap-x-5 gap-y-2 flex-wrap min-w-0 flex-1">
-      <MetaWorkActions
+      <WorkActions
         :disabled="disabled"
         :downloading="downloading"
         :stored="stored"
@@ -99,7 +99,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { NButton, NTooltip } from 'naive-ui'
-import MetaWorkActions from './MetaWorkActions.vue'
+import WorkActions from './WorkActions.vue'
 
 const props = withDefaults(
   defineProps<{

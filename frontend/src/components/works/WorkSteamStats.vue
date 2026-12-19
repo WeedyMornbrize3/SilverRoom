@@ -1,4 +1,4 @@
-<!-- frontend/src/components/meta/MetaSteamStats.vue
+<!-- frontend/src/components/works/WorkSteamStats.vue
      /works 的「Steam 动态」：评价汇总 + 当前在线人数 + 最近公告。
      数据来自 MetaApiService.FetchSteamStats（GetItems 的 reviews + 在线人数 + ISteamNews），
      由 stores/metaStore.ts 的 loadSteamStats() 读取；只有 Steam 源的作品才由父组件渲染。
@@ -49,7 +49,7 @@
 import { computed } from 'vue'
 import { NButton, NStatistic } from 'naive-ui'
 import { useMetaStore } from '../../stores/metaStore'
-import MetaSection from './MetaSection.vue'
+import MetaSection from '../meta/MetaSection.vue'
 
 const meta = useMetaStore()
 

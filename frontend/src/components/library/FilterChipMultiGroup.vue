@@ -117,42 +117,7 @@ function toggle(value: T) {
   color: var(--color-brand-text);
 }
 
-/* chip 本体：描边胶囊，选中变品牌色描边 + 浅底（与全站 n-tag 选中态同一套语言） */
-.multi-chip {
-  /* 图标 + 文字同一行居中；无图标时与原先的纯文字观感一致 */
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 10px;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--color-text-secondary);
-  background: transparent;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  cursor: pointer;
-  transition:
-    color var(--motion-fast) var(--ease-enter),
-    border-color var(--motion-fast) var(--ease-enter),
-    background-color var(--motion-fast) var(--ease-enter);
-}
-.multi-chip:hover {
-  color: var(--color-text-primary);
-  border-color: var(--color-border-dark);
-}
-.multi-chip--on {
-  color: var(--color-brand-text);
-  background: var(--color-primary-light);
-  border-color: var(--color-primary);
-  font-weight: 500;
-}
-
-.multi-chip--on:hover {
-  color: var(--color-brand-text);
-  background: var(--color-primary-light);
-  border-color: var(--color-primary);
-  font-weight: 500;
-}
+/* chip 本体（.multi-chip / --on）在 global.css（与 LibraryFilterDrawer 共用，2026-12-19 归并）。 */
 
 /* 直接给资源 URL 的选项（icon?: string）：与 SourceIcon 同一套 CSS mask 口径 */
 .multi-chip-icon {

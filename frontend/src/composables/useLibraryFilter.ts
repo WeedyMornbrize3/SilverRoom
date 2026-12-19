@@ -26,6 +26,7 @@
 //   · 网格渲染只依赖 applied，不必担心"边勾边跳"导致卡片连续重排。
 
 import { computed, reactive, ref, watch } from 'vue'
+import { readStorageJson, writeStorageJson } from '../utils/storage'
 import type { LibraryPlayStatus, LibrarySource, LibraryWork } from '../services/libraryService'
 import { normalizePlayStatus } from '../services/libraryService'
 import { LIBRARY_SOURCES } from '../services/sources'
@@ -498,11 +499,8 @@ export function useLibraryFilter() {
   watch(
     applied,
     () => {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(applied))
-      } catch {
-        // 隐私模式/配额满：记不住就算了，绝不能让筛选功能因此报错
-      }
+      // 隐私模式/配额满：writeStorageJson 静默失败，绝不能让筛选功能因此报错
+      writeStorageJson(STORAGE_KEY, applied)
     },
     { deep: true },
   )
@@ -533,19 +531,7 @@ export function useLibraryFilter() {
  */
 function loadState(): LibraryFilterState {
   const fallback = defaultFilterState()
-  let raw = ''
-  try {
-    raw = localStorage.getItem(STORAGE_KEY) ?? ''
-  } catch {
-    return fallback
-  }
-  if (!raw) return fallback
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    return fallback
-  }
+  const parsed = readStorageJson<unknown>(STORAGE_KEY, null)
   if (!parsed || typeof parsed !== 'object') return fallback
   const source = parsed as Record<string, unknown>
 

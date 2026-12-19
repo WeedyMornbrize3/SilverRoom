@@ -1,4 +1,4 @@
-<!-- frontend/src/components/meta/WorkImageConfirmModal.vue
+<!-- frontend/src/components/works/WorkImageConfirmModal.vue
      选完图片后的「是否保存到 covers/？」三选一确认框。
      右键换封面 / 换 hero 与编辑 tab 共用同一套文案与落法口径：
        - 保存到 covers/：复制进 covers/ 并用规范文件名，删掉同作品旧图；
@@ -84,21 +84,3 @@ const selectedName = computed(() => {
   return parts[parts.length - 1] || props.path
 })
 </script>
-
-<style scoped>
-.work-pick-option {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 10px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-}
-
-.work-pick-option-title {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-}
-</style>

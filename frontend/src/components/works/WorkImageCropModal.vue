@@ -1,4 +1,4 @@
-<!-- frontend/src/components/meta/WorkImageCropModal.vue
+<!-- frontend/src/components/works/WorkImageCropModal.vue
      作品图像裁剪弹窗（2026-12-19 用户需求③「hero裁剪功能 添加 对现有hero或cover进行裁剪」）。
 
      三个入口共用这一个弹窗：
@@ -41,9 +41,8 @@
           </div>
           <div v-if="kind === 'hero'" class="crop-control">
             <span class="crop-control-label">比例</span>
-            <n-select
+            <AppSelect
               v-model:value="ratioKey"
-              to="body"
               size="small"
               class="w-[124px]"
               :options="ratioOptions"
@@ -120,7 +119,8 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { NButton, NModal, NSelect } from 'naive-ui'
+import { NButton, NModal } from 'naive-ui'
+import AppSelect from '../ui/AppSelect.vue'
 import { Cropper } from 'vue-advanced-cropper'
 import 'vue-advanced-cropper/dist/style.css'
 import { toastError } from '../../utils/toast'

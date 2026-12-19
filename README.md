@@ -2,9 +2,9 @@
 
 # SilverRoom
 
-**Wails v3 + Vue 3 + UnoCSS + SQLite 桌面应用**
+**Wails v3 + Vue 3 + UnoCSS + naive-ui + SQLite 桌面应用**
 
-想到什么做什么，目前只做了 TODO，当作练手与学习。
+本地优先的个人游戏库 / 游玩时长分析 / 待办工具（练手与学习项目）。
 
 </div>
 
@@ -12,30 +12,33 @@
 
 ## 项目简介
 
-SilverRoom 是一个基于 **Wails v3** 的跨平台桌面应用（当前**只构建 Windows**）。
-后端 Go 直连本地 SQLite（`modernc.org/sqlite`，**纯 Go 实现，无需 CGO**），
-前端 Vue 3 + Pinia + UnoCSS，界面为无边框窗口 + 自绘标题栏。
+SilverRoom 是一个基于 **Wails v3** 的 Windows 桌面应用（原名 WeedyBox）。
+后端 Go 直连本地 SQLite（`SilverRoomDB.db`，位于可执行文件同目录；纯 Go、无需 CGO），
+前端 Vue 3 + Pinia + UnoCSS + naive-ui + ECharts，界面为无边框窗口 + 自绘标题栏。
+
+## 功能
+
+- **游戏库 `/library`**：封面网格 + hero 最近游玩队列；搜索 / 筛选（数据源、游玩状态、标签 AND/OR、添加时间、排序）；批量选择与删除；
+  添加游戏（手动搜索 DLsite/Steam/VNDB、扫描本地文件夹 / Steam 库、拖入 exe）；封面右键菜单（启动 / 状态 / 换图 / 裁剪封面 / 删除）；
+  封面裁剪（2:3）与本地缓存。
+- **作品详情 `/works`**：全幅 hero（动态配色 + 用户/网络评分）、吸顶 tab（作品信息 / 游戏统计 / 编辑）；
+  左栏作品信息 / 库与游玩 / 标签 / 同社团 / VNDB 制作信息；简介与短评；游戏启动（Steam 或 exe）、运行状态 5 秒轮询、启动后自动记录游玩时长；
+  hero 更换与裁剪（原图自动备份）、VNDB 补缺。
+- **数据分析 `/stats`**：本周 / 本月 / 今年 / 全部 / 自定义区间 + 来源过滤；总览五格；单日运行时长（柱状 / 热力图）；
+  标签分布（饼图 / 词云）| 时长占比；时间运行分析（24 小时 / 周一至周日）| 最长游戏时长排名（可拖 split）。
+- **待办 `/todo`**：新增 / 完成 / 删除、描述、整卡拖拽排序、筛选（完成状态 / 时间）、草稿保留、统计。
+- **设置 `/settings`**：明暗模式、四色主题与自定义取色、玻璃效果（明暗开关）、关闭行为、标签显示数量、缓存清理等。
+- **通用交互**：全站按钮 / 下拉点击波纹与按压缩放、滚动边缘渐隐、容器查询响应式、naive-ui 统一主题。
 
 ## 技术栈
 
 | 层 | 技术 |
 | --- | --- |
 | 桌面框架 | Wails v3（`v3.1.0`） |
-| 后端 | Go 1.26+ |
-| 数据库 | SQLite（`modernc.org/sqlite`，无 CGO） |
-| 前端 | Vue 3.5 + Vue Router 4 + Pinia 2 |
-| 样式 | UnoCSS 66（`presetUno` / `presetAttributify` / `presetIcons`） |
-| 构建 | Vite 8 + vue-tsc |
-
-## 功能
-
-- **TODO 管理**：新增 / 完成切换 / 删除，支持描述（可多行）
-- **优先级**：低 / 中 / 高，列表按 优先级 ⭢ 创建时间 排序
-- **筛选栏**：按 完成状态 / 优先级 / 创建时间 过滤，默认只显示**未完成**；横向排列、可横向滚动
-- **统计**：总计 / 已完成 / 待完成 / 完成率
-- **主题**：浅色 / 深色 / 跟随系统，配置持久化到 `localStorage`
-- **侧边栏**：可折叠，宽度带过渡动画
-- **窗口**：无边框 + 自绘标题栏（最小化 / 最大化 / 关闭）
+| 后端 | Go 1.26+、SQLite（Wails 内置 sqlite 服务） |
+| 前端 | Vue 3.5 + Vue Router 4 + Pinia + naive-ui 2.45 + echarts 6 / vue-echarts 8 + vue-advanced-cropper |
+| 样式 | UnoCSS 66（presetUno / presetAttributify / presetIcons） |
+| 构建 | Vite 8（锁 `~8.2.2`）+ vue-tsc |
 
 ## 环境要求
 
@@ -47,198 +50,112 @@ SilverRoom 是一个基于 **Wails v3** 的跨平台桌面应用（当前**只�
 | [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) | — | **仅 Windows 需要**；Win11 通常已内置，可用 `wails3 doctor` 检查 |
 
 > 确保 `%USERPROFILE%\go\bin` 已加入 `PATH`（Wails3 CLI 会安装到那里）。
-> 验证：`$env:PATH -split ';' | Where-Object { $_ -like '*\go\bin' }`
 
 ## 安装
 
-### 1. 安装 Wails3 CLI
-
-```powershell
-go install -v github.com/wailsapp/wails/v3/cmd/wails3@latest
-```
-
-如需与本项目开发环境一致的版本：
-
 ```powershell
 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
-```
-
-安装后**重开终端**，然后检查环境：
-
-```powershell
+# 重开终端后
 wails3 doctor
 ```
-
-### 2. 克隆并安装依赖
 
 ```powershell
 git clone https://github.com/WeedyMornbrize3/WeedyBox.git
 cd WeedyBox
-
-# 前端依赖
 cd frontend
 npm install
 cd ..
 ```
 
-> Go 侧依赖（含 Wails 模块）会在首次构建时由 `go mod tidy` 自动拉取，无需手动执行。
+> Go 侧依赖（含 Wails 模块）会在首次构建时由 `go mod tidy` 自动拉取。
 
 ## 运行
 
-### 开发模式（推荐，前后端热重载）
-
-```powershell
-wails3 dev
-```
-
-会自动完成：装前端依赖 → 生成前后端绑定（bindings）→ 生成图标 → 构建后端 → 启动 Vite 开发服务器（默认端口 **9245**）→ 打开桌面窗口。
-
-### 生产构建
-
-```powershell
-wails3 build
-```
-
-产物：**`bin/SilverRoom.exe`**
-
-### 打包安装程序
-
-```powershell
-wails3 package
-```
-
-产物：`bin/SilverRoom-amd64-installer.exe`（NSIS 安装包）
-
-> Wails 3.1.0 起 CLI 把 `wails3 package` 标为 deprecated，但那套新入口（`wails3 build --formats ...`）只对 `wails.yaml` 项目生效；
-> 本项目是 Taskfile 项目（无 `wails.yaml`），**继续用 `wails3 package` 出安装包**，行为不变。
-
-### 只跑前端（调试 UI 用）
-
-```powershell
-cd frontend
-npm run dev
-```
-
-浏览器打开 `http://127.0.0.1:9245`。
-
-> ⚠️ 此时**没有 Wails 后端**，涉及数据库的请求会失败（列表为空），只能用于调样式与布局。
-
-## 常用命令
-
 | 命令 | 说明 |
 | --- | --- |
-| `wails3 dev` | 开发模式（热重载） |
+| `wails3 dev` | 开发模式（前后端热重载，Vite 端口 9245） |
 | `wails3 build` | 生产构建 → `bin/SilverRoom.exe` |
-| `wails3 package` | 打包 Windows 安装程序 |
-| `wails3 doctor` | 检查环境依赖 |
-| `wails3 task --list` | 列出所有可用任务 |
-| `cd frontend; npm run dev` | 只跑前端 Vite |
+| `wails3 package` | 打包 Windows 安装程序 → `bin/SilverRoom-amd64-installer.exe` |
+| `cd frontend; npm run dev` | 只跑前端 Vite（无后端，只能调样式） |
 | `cd frontend; npm run build` | 前端构建（含 `vue-tsc` 类型检查） |
+| `go test ./internal/...` | Go 单测 |
 
-> 本项目内置了 task 运行器，若本机没装独立 `task` CLI，用 `wails3 task <name>` 即可。
+> 本项目内置 task 运行器，若本机没装独立 `task` CLI，用 `wails3 task <name>` 即可。
+
+### 测试（MCP 实机自测）
+
+```powershell
+$env:WAILS_MCP=1; wails3 dev -config ./build/config.yml -port 9245
+# MCP 端点：http://127.0.0.1:9099/mcp（工具：js_eval / dom_query / mouse_click / keyboard_type / call_bound_method）
+```
+
+改完前端默认用这条命令做实机自测；脚本放 `%TEMP%` 或 `scripts/dev/`（已 gitignore）。若 9245 被占且 9099 未监听，
+可先 `cd frontend && npx vite build --mode production`，再 `go build -tags mcp -o "$env:TEMP\SilverRoom-mcp.exe" .` 另起 MCP 实例（`main.go` 已 embed `frontend/dist`）。
 
 ## 项目结构
 
 ```
 SilverRoom/
-├── main.go                  # 应用入口：注册服务、创建窗口
-├── go.mod / go.sum          # Go 依赖
-├── Taskfile.yml             # 构建任务（已裁剪为仅 Windows）
-├── build/                   # 构建资源与各平台 Taskfile
-│   ├── config.yml           # 应用元信息 / dev 配置
-│   └── windows/             # Windows 图标、manifest、NSIS 脚本
+├── main.go                  应用入口：注册服务、创建窗口、embed frontend/dist
+├── Taskfile.yml / build/    构建任务与资源（只保留 Windows）
 ├── internal/
-│   ├── model/todo.go        # 数据结构（Todo / DTO / Stats）
-│   ├── database/            # SQLite 通用执行层
-│   └── service/             # 业务服务（Todo / Window）
+│   ├── model/               数据结构（Todo / Library / PlayStats）
+│   ├── database/            SQLite（todo、library_works、work_play_time、work_play_sessions、tags…）
+│   └── service/             业务服务：Todo / Window / Library / MetaApi(getMeta) / Scan / Dialog / Game / Stats
 ├── frontend/
 │   ├── src/
-│   │   ├── views/           # 页面（首页 / 设置 / TODO / 测试）
-│   │   ├── components/      # 组件（todo / settings）
-│   │   ├── stores/          # Pinia（todo / sidebar / theme）
-│   │   ├── services/        # Wails 绑定封装
-│   │   ├── layouts/         # 布局骨架
-│   │   ├── router/          # 路由表
-│   │   └── styles/          # CSS 变量主题
-│   ├── bindings/            # ⚠️ 自动生成，勿手改
-│   └── uno.config.ts        # UnoCSS 规则与 shortcuts
-└── doc/                     # 源码文档（函数位置速查）
+│   │   ├── views/           页面（Home / Todo / Setting / Library / Works / Stats）
+│   │   ├── components/      组件（layout / ui / meta / works / library / stats / todo / settings）
+│   │   ├── composables/     复用逻辑（useLibraryFilter / useLibrarySearch / useResizeObserver / useWork* / useGameStatusPolling）
+│   │   ├── stores/          Pinia 状态（唯一状态层）
+│   │   ├── services/        Wails 绑定封装 + sources.ts
+│   │   ├── utils/           工具（storage / ripple / scrollFade / toast / statsChart / chartOptions…）
+│   │   ├── styles/          四色主题 + 推导 + naiveTheme + global.css
+│   │   ├── layouts/ router/ 布局骨架与路由
+│   │   └── assets/sources/  数据源本地图标
+│   ├── bindings/            ⚠️ 自动生成，勿手改
+│   └── uno.config.ts        UnoCSS 规则与 shortcuts
+├── doc/                     模块速查文档（索引见 doc/README.md）
+├── PROJECT_CONTEXT.md       给跨会话 agent 的项目现状速览（接手前先读）
+├── SilverRoomDB.db          运行时数据（不提交）
+└── covers/                  本地封面缓存（不提交）
 ```
-
-数据库文件 `SilverRoomDB.db` 会在首次运行时于**可执行文件同目录**创建，表结构由 `internal/database/sql_service.go` 的 `initAllTables` 自动初始化。
 
 ## 文档
 
-> **[`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md)** —— 给「另一个工作区 / 另一个 agent 会话」用的**跨会话上下文速览**：
-> 现状 + API 契约 + 设计系统 + 工程坑 + 决策日志 + 已知问题。**接手前先读它**，比逐个读源码快得多。
-
-`doc/` 目录下有按模块整理的源码速查文档：
+> **[`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md)** —— 跨会话上下文速览：现状 + 目录结构 + API 契约 + 前端口径 + 工程坑 + 待办。
 
 | 文件 | 内容 |
 | --- | --- |
 | [`doc/README.md`](doc/README.md) | 索引、目录速查、数据流 |
-| [`doc/backend.md`](doc/backend.md) | Go 后端：模型 / 数据库 / 服务函数表 |
-| [`doc/frontend.md`](doc/frontend.md) | 前端：路由 / store / 组件 / API |
-| [`doc/styles.md`](doc/styles.md) | CSS 变量、UnoCSS 规则与 shortcuts |
-| [`doc/conventions.md`](doc/conventions.md) | 构建约定、命名规范、已知问题 |
+| [`doc/backend.md`](doc/backend.md) | Go 后端：模型 / 数据库 / 服务 |
+| [`doc/frontend.md`](doc/frontend.md) | 前端：路由 / store / 组件 / composable / API 封装 |
+| [`doc/styles.md`](doc/styles.md) | 主题系统、UnoCSS 规则与 shortcuts、全局共享类、容器查询 |
+| [`doc/conventions.md`](doc/conventions.md) | 构建约定、依赖版本锁、已知问题 |
+| [`doc/steam-api.md`](doc/steam-api.md) | Steam 公开接口清单 |
 
 ## 已知问题
 
 | 位置 | 说明 |
 | --- | --- |
-| `internal/service/todo_service.go` | `GetStats` 处有 `bug need-fix` 标记 |
-| `frontend/src/components/settings/LanguageSelect.vue` | 语言选择仅占位，未实现 |
-| `frontend/src/components/todo/TodoItem.vue` | 描述只读展示，暂不支持编辑（后端 `Update` 已支持 `description`） |
-| `frontend/src/views/test.vue` | 已不是占位页：DLsite 接口测试卡片（路由 `/testing`） |
-| `main.go` | `Description` 仍为 Wails 模板默认值 |
+| 收藏功能 | 后端 `LibraryService.GetFavorite` / `SetFavorite` 为空接口，前端仅占位按钮（toast 提示） |
+| `components/settings/LanguageSelect.vue` | 语言选择仅占位，未接 i18n |
+| `views/HomePage.vue` | 仍是旧版引导页（未随新导航更新） |
+| `components/meta/` 部分积木 | `MetaRawJson` / `MetaSampleChips` / `MetaCoversPath` 等仅旧调试页引用，当前无入口（保留待复用） |
 
 ## 排错
 
-**`open build/darwin/icon.icns: The system cannot find the path specified`**（或在 `build/darwin/icons.icns`）
+**`open build/darwin/icon.icns: The system cannot find the path specified`**
 
-`wails3 generate icons` **没有「只生成 Windows」的开关**——它总会写一个 mac 图标，区别只在写到哪里：
-
-| 写法 | 实际落点 |
-| --- | --- |
-| 传 `-macfilename darwin/icons.icns` | `build/darwin/icons.icns` ✓ |
-| 不传 `-macfilename` | CLI 内部默认值 `build/darwin/icon.icns`；任务以 `dir: build` 运行，会去找 `build/build/darwin/`，**必然失败** |
-
-而 `generate:icons` 是 `windows:build` 的依赖，所以它一失败，**`wails3 build` 与 `wails3 dev` 全都起不来**。
-
-本仓库已处理：图标任务显式传 `-macfilename darwin/icons.icns` 并先 `mkdir -p darwin`，
-同时用 **`build/darwin/.gitkeep`** 保证该目录在全新 clone 后依然存在。
-
-> 如果你把 `build/darwin/` 整个删掉且没有 `.gitkeep`，构建就会报这个错。
-> 解决：`mkdir build/darwin && touch build/darwin/.gitkeep`，或从仓库恢复该文件。
+`wails3 generate icons` 没有「只生成 Windows」的开关，总会写 mac 图标（默认落到 `build/darwin/icon.icns`）。
+本项目已处理：图标任务显式传 `-macfilename darwin/icons.icns` 并用 `build/darwin/.gitkeep` 保留目录。
+若目录被删，恢复 `build/darwin/.gitkeep` 即可。
 
 **`wails3: command not found`**
 
 Wails3 CLI 装在 `%USERPROFILE%\go\bin`，确认该目录在 `PATH` 中，并**重开终端**。
 
-**首次构建要联网**
+**前端样式在动态路由页丢失**
 
-`go.sum` 被 `.gitignore` 忽略（不在仓库里），首次构建时由 `go mod tidy` 自动重新生成；
-`npm install` 也需要联网下载依赖。之后即可离线构建。
-
-**设置 / TODO 页样式不生效（只有首页正常）**
-
-这是 `vite` 版本漂移导致的 UnoCSS HMR 回归（上游 [unocss#5331](https://github.com/unocss/unocss/issues/5331)）：
-动态导入的路由页新出现的工具类无法送达浏览器（服务端已生成，浏览器拿不到）。
-
-**本项目已修复**：`frontend/package.json` 把 `vite` 锁为 `~8.2.2`，且 **`frontend/package-lock.json` 已纳入 git**，
-正常 `npm install` 会精确装到 8.2.2。
-
-若仍遇到，请核对版本：
-
-```powershell
-node -e "console.log(require('./frontend/node_modules/vite/package.json').version)"
-```
-
-- 若是 **8.3.x** → 删除 `frontend/node_modules` 后重新 `npm install`（lock 已锁版本）。
-- 若已是 **8.2.2** 仍异常 → 完整刷新页面；dev server 有内存缓存，必要时重启 `wails3 dev`。
-
-> 注意：**不要把 `frontend/package-lock.json` 加进 `.gitignore`**，否则版本会漂回 8.3.x 并复现该问题。
-
-**列表能显示但数据为空 / 前端报错**
-
-只跑 `npm run dev` 时没有 Wails 后端，属正常现象，请用 `wails3 dev`。
+核对 `frontend/node_modules/vite/package.json` 是否为 **8.2.x**：vite 8.3.0 有 UnoCSS HMR 回归
+（动态导入的路由页样式不生效），`frontend/package-lock.json` 必须入库。详见 `doc/conventions.md`。

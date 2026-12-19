@@ -1,6 +1,9 @@
 // src/stores/sidebar.ts
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import { readStorageBool, writeStorageString } from '../utils/storage'
+
+const COLLAPSED_KEY = 'sidebar-collapsed'
 
 export const useSidebarStore = defineStore('sidebar', () => {
   // ===== State =====
@@ -19,19 +22,16 @@ export const useSidebarStore = defineStore('sidebar', () => {
   // ===== Actions =====
   const toggleSidebar = () => {
     isCollapsed.value = !isCollapsed.value
-    localStorage.setItem('sidebar-collapsed', String(isCollapsed.value))
+    writeStorageString(COLLAPSED_KEY, String(isCollapsed.value))
   }
   
   const setCollapsed = (value: boolean) => {
     isCollapsed.value = value
-    localStorage.setItem('sidebar-collapsed', String(isCollapsed.value))
+    writeStorageString(COLLAPSED_KEY, String(isCollapsed.value))
   }
   
   const restoreState = () => {
-    const saved = localStorage.getItem('sidebar-collapsed')
-    if (saved !== null) {
-      isCollapsed.value = saved === 'true'
-    }
+    isCollapsed.value = readStorageBool(COLLAPSED_KEY, false)
   }
   
   return {

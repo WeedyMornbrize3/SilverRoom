@@ -678,3 +678,89 @@ a.text-brand:hover {
   transform: scale(0.97);
   transition-duration: 130ms !important;
 }
+
+/* ===== 统一选择控件（components/ui/AppDatePicker.vue、SourceSelect.vue）=====
+   2026-12-19 整理：原来 StatsPage / LibraryPage 各自在 scoped CSS 里重写了两遍
+   「来源下拉选中态里图标与文字垂直居中」「日期区间胶囊圆角」，这里收进全局。
+   · n-select 的胶囊圆角与触发器手感已由上面的 .n-base-selection 规则统一；
+   · SourceSelect 的 render-label 是 inline-flex（图标 + 文字），选中态容器是普通文本容器，
+     行高 1.5 会按图标底边对齐基线、略偏上 —— 改成 flex 居中，与右侧箭头同一水平线；
+   · AppDatePicker 的 capsule 属性给工具条里的大号日期区间用（与下拉同款 999px 圆角），
+     表单里的小号日期输入不传 capsule，保持输入框的 8px 圆角。 */
+.source-select .n-base-selection-input__content {
+  display: flex;
+  align-items: center;
+}
+
+.app-date-picker--capsule .n-input,
+.app-date-picker--capsule .n-input__border,
+.app-date-picker--capsule .n-input__state-border {
+  border-radius: 999px !important;
+}
+
+/* ===== 作品详情页卡片（WorksPage 与子组件 WorkInfoPanel 共用；2026-12-19 整理）=====
+   依赖 WorksPage 根元素上的动态配色变量 --work-dyn-card / --work-dyn-border
+   （由 composables/useWorkPalette.ts 从 hero 平均色与主题色混出）。
+   放全局是因为拆成子组件后，scoped 样式无法命中子组件内部元素。 */
+.work-card {
+  min-width: 0;
+  padding: 20px 22px;
+  border: 1px solid var(--work-dyn-border, var(--color-border-light));
+  border-radius: 16px;
+  background: var(--work-dyn-card, var(--color-bg-card));
+}
+
+@container workpage (max-width: 640px) {
+  .work-card {
+    padding: 16px;
+  }
+}
+
+/* ===== 筛选 chip（FilterChipMultiGroup 与 LibraryFilterDrawer 共用；2026-12-19 归并）=====
+   描边胶囊，选中变品牌色描边 + 浅底（与全站 n-tag 选中态同一套语言）。
+   两处原来各写一份完全相同的规则；抽屉里的「时间档位 / 排序依据」也复用这套外观。 */
+.multi-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease-enter),
+    border-color var(--motion-fast) var(--ease-enter),
+    background-color var(--motion-fast) var(--ease-enter);
+}
+.multi-chip:hover {
+  color: var(--color-text-primary);
+  border-color: var(--color-border-dark);
+}
+.multi-chip--on,
+.multi-chip--on:hover {
+  color: var(--color-brand-text);
+  background: var(--color-primary-light);
+  border-color: var(--color-primary);
+  font-weight: 500;
+}
+
+/* ===== 图片落法选项（WorkEditorForm 与 WorkImageConfirmModal 共用；2026-12-19 归并）===== */
+.work-pick-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.work-pick-option-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}

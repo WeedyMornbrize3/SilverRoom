@@ -1,14 +1,14 @@
-<!-- frontend/src/components/meta/MetaWorkActions.vue
+<!-- frontend/src/components/works/WorkActions.vue
      作品详情页的动作区：**入库 / 游戏启动按钮**（启动方式下拉就挂在「游戏启动」右端，
-     是 MetaDownloadButton 里的分体按钮右段）。
-     从 MetaWorkOverview 里抽出来单独成组件：/works 的新排版（hero 背景 + 左信息栏 + 右主区）
+     是 WorkDownloadButton 里的分体按钮右段）。
+     从 WorkOverview 里抽出来单独成组件：/works 的新排版（hero 背景 + 左信息栏 + 右主区）
      把动作放在主区顶部，调试页（/testing）仍把动作放在概览块里 —— 两处共用同一份，
      避免"按钮长什么样/什么状态"被抄两遍（改一处忘另一处的经典坑）。
-     真正的状态判断在 MetaDownloadButton / MetaLaunchModeMenu 与 stores/metaStore.ts，
+     真正的状态判断在 WorkDownloadButton / MetaLaunchModeMenu 与 stores/metaStore.ts，
      这里只负责把 props 递下去、把 emit 转发给页面。 -->
 <template>
   <div class="flex items-center gap-3 flex-wrap">
-    <MetaDownloadButton
+    <WorkDownloadButton
       :disabled="disabled"
       :loading="downloading"
       :stored="stored"
@@ -27,7 +27,7 @@
 </template>
 
 <script setup lang="ts">
-import MetaDownloadButton from './MetaDownloadButton.vue'
+import WorkDownloadButton from './WorkDownloadButton.vue'
 
 withDefaults(
   defineProps<{

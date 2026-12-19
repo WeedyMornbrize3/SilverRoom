@@ -1,4 +1,4 @@
-<!-- frontend/src/components/meta/MetaWorkEditorForm.vue
+<!-- frontend/src/components/works/WorkEditorForm.vue
      作品详情页「编辑」页里的元数据表单（2026-11-24 用户要求：
      「编辑界面中所有数据库数据都可以改变」「日期选择等信息可以用组件中的日历等组件修改」）。
      覆盖 library_works 里所有**人可读**的元数据字段：名称 / 社团 / 系列 / 形式 / 年龄 /
@@ -93,9 +93,8 @@
 
         <label class="work-field">
           <span class="work-field-label">发售日</span>
-          <n-date-picker
+          <AppDatePicker
             v-model:formatted-value="draft.releaseDate"
-            to="body"
             type="date"
             value-format="yyyy-MM-dd"
             size="small"
@@ -108,9 +107,8 @@
         </label>
         <label class="work-field">
           <span class="work-field-label">价格有效期至</span>
-          <n-date-picker
+          <AppDatePicker
             v-model:formatted-value="draft.priceUntil"
-            to="body"
             type="date"
             value-format="yyyy-MM-dd"
             size="small"
@@ -361,7 +359,8 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { NButton, NDatePicker, NDynamicTags, NInput, NModal } from 'naive-ui'
+import { NButton, NDynamicTags, NInput, NModal } from 'naive-ui'
+import AppDatePicker from '../ui/AppDatePicker.vue'
 import type { WorkMeta } from '../../services/metaService'
 import { libraryApi } from '../../services/libraryService'
 import type { WorkImageKind } from '../../services/libraryService'
@@ -876,20 +875,5 @@ watch(
   gap: 6px;
 }
 
-/* ===== 确认框里的两个落法 ===== */
-.work-pick-option {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 10px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-}
-
-.work-pick-option-title {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-}
+/* 确认框里的两个落法（.work-pick-option / --title）在 global.css（与 WorkImageConfirmModal 共用）。 */
 </style>

@@ -1,11 +1,13 @@
 # 样式系统
 
+> 2026-12-19 更新：Hikarinagi 改版后的圆角 / 控件口径、统一选择器组件、共享全局类已补到 §1、§3.1、§6。
+> 现状总览见 [`PROJECT_CONTEXT.md`](../PROJECT_CONTEXT.md)。
+>
 > ⚠️ **2026-11-25 起主题色不再写在 `global.css`**：一套主题只写四个颜色，放在
 > `frontend/src/styles/themePresets.ts`；其余 `--color-*` 由 `frontend/src/styles/theme.ts`
 > 按对比度目标统一推导，并在启动/换肤时写到 `<html>` 的 inline style。
 > 控件外观仍由 `frontend/src/styles/naiveTheme.ts` 接管（naive-ui），UnoCSS 只负责布局与色值映射。
-> 本文 §1 的色值表、§3 的 `btn-*` / `input-theme` / `chip-*` shortcut **均已过时**；
-> 最新口径以 `PROJECT_CONTEXT.md` §0.1 / §0.6 为准。
+> `btn-*` / `input-theme` / `chip-*` 等旧控件 shortcut 已在 2026-11-24 删除；以当前 `uno.config.ts` 为准。
 
 三层结构：**四色主题（`themePresets.ts` + `theme.ts`）** → **UnoCSS rules 映射变量** → **shortcuts 组合布局**。
 
@@ -45,10 +47,15 @@
 
 **新增主题只改 `themePresets.ts`**，不要再去 `global.css` 手写颜色；设置页「主题配色」会自动出现新选项。
 
-### 卡片形状与间隔（2026-11-25）
+### 卡片形状与间隔（2026-12-19 更新）
 
-- 全站卡片直角：`naiveTheme.ts` 的 `Card.borderRadius: '0'`；`card` shortcut 也是 `rounded-none`。
-  批量浮条也已改方形；弹窗/浮层（modal、popover、dropdown、toast）仍保留圆角，和内容卡片区分。
+- **圆角口径（Hikarinagi 改版，2026-12-19 用户确认）**：naive `Card.borderRadius: '16px'`；
+  按钮 / 下拉（n-select）触发框 999px 胶囊；输入框（含表单内日期输入）8px；
+  library 封面卡片与 work hero 封面 16px 圆角；work 页卡片 16px；stats 卡片在本页覆盖为 10px。
+  批量操作条为 56px 宽胶囊 + 半透明毛玻璃。
+- 动画时长（2026-12-19 放慢约 1.5 倍）：`--motion-fast 240ms` / `--motion-base 320ms` / `--motion-slow 400ms`；
+  按下 130ms、回弹 320ms、水纹 800ms / 波纹 600ms；缓动不变。只改 hover/点击/波纹，不改浮层/弹窗/tab/数字动画。
+- 点击反馈口径：只允许颜色、缩放（scale 0.97）、波纹；不得改变布局宽度；数字用 `tabular-nums`；加载文字固定。
 - 卡片贴边堆叠用 `global.css` 的 `.card-stack`：`gap: 0`，后一张卡片 `border-top-width: 0 !important`，
   相邻卡片之间只保留前一张的下边框；内部共享线用 **2px + `--color-border`**（比 1px 外框更重）。
   **不要用负 margin 叠边框**（DPR 1.25 下容易叠成粗线）。
@@ -93,7 +100,7 @@
 | --- | --- |
 | `flex-center` `flex-col-center` | 布局 |
 | `icon-xs` `icon-sm` `icon-md` `icon-lg` `icon-xl` | 图标尺寸五档 |
-| `card` | 还没有换成 n-card 的容器（1px 边框 + 直角，无投影） |
+| `card` | 还没有换成 n-card 的容器（1px 边框 + 小圆角，无投影） |
 | `titlebar` | 标题栏 |
 | `sidebar` `sidebar-header` `logo-icon` `logo-text` `sidebar-nav-top` `sidebar-nav-bottom` | 侧边栏外壳（**导航项本身是 naive 的 n-menu**，外观在 `naiveTheme.ts` 的 `Menu` 段） |
 | `filter-bar` `filter-group` `filter-label` | 筛选栏骨架（横向排列 + 横向滚动） |
@@ -101,6 +108,27 @@
 | `settings-page` `settings-title` `settings-container` `settings-item` `item-info` `item-label` `item-description` `item-control` | 设置页 |
 
 完整定义见 `uno.config.ts` rules :14-66、shortcuts :68-161。
+
+### 3.1 全局共享类与统一控件（2026-12-19 整理）
+
+跨组件共用的样式放 `styles/global.css`（拆成子组件后 scoped 样式无法命中子组件内部元素）：
+
+| 类 / 组件 | 说明 |
+| --- | --- |
+| `.n-base-selection` / `[data-dropdown-trigger]` / `.n-date-picker .n-input` | 全站下拉触发器统一手感：hover 不变底色/描边，按下 scale .97 + 指针扩散波纹 |
+| `.source-select .n-base-selection-input__content` | 来源下拉选中态里 SourceIcon + 文本垂直居中（SourceSelect 组件用） |
+| `.app-date-picker--capsule` | `AppDatePicker` 的 `capsule` 属性：999px 胶囊圆角（工具条日期区间） |
+| `.multi-chip` / `.multi-chip--on` | 筛选 chip（FilterChipMultiGroup + LibraryFilterDrawer 共用） |
+| `.work-card` | /works 卡片（WorksPage + WorkInfoPanel 共用，依赖 `--work-dyn-*` 动态配色；`@container workpage (max-width: 640px)` 缩内边距） |
+| `.work-pick-option` / `.work-pick-option-title` | 图片落法选项（WorkEditorForm + WorkImageConfirmModal 共用） |
+
+选择器封装在 `components/ui/`：`AppSelect.vue`、`AppDatePicker.vue`、`SourceSelect.vue`（见 `doc/frontend.md`）。
+
+## 6. 响应式：容器查询，不用 @media
+
+项目统一用容器查询（`@container`）而不是 `@media`：本机 DPR 1.25，`@media` 量的是视口；侧栏折叠（72↔250）改内容区宽度 178px，`@media` 看不见。
+现有命名容器：`lib-body`（LibraryPage `.lib-body`）、`workpage`（WorksPage `.work-scroll`）、`stats-body`（StatsPage `.stats-body`）、`wpstats`（WorkPlayStats 根）、`stats-pie-row` 等。
+新增页面/组件时：祖先元素设置 `container-type: inline-size; container-name: xxx;`，子组件（含拆分后的组件）在各自 CSS 里直接用 `@container xxx (…)` 即可。
 
 ## 4. 用法示例
 

@@ -1,4 +1,4 @@
-<!-- frontend/src/components/meta/MetaWorkDetails.vue
+<!-- frontend/src/components/works/WorkDetails.vue
      作品明细：简介（summary）+ 信息表（outline）。
      两块都可能很长，所以各自限高自己滚；哪个没有就不渲染，不留空壳。
      showSummary / showOutline 供页面按需裁剪（作品库想收着看时可以只留简介）。 -->
@@ -21,9 +21,9 @@
 
 <script setup lang="ts">
 import type { WorkMeta } from '../../services/metaService'
-import MetaKeyValueList from './MetaKeyValueList.vue'
-import MetaSubsection from './MetaSubsection.vue'
-import MetaTextBlock from './MetaTextBlock.vue'
+import MetaKeyValueList from '../meta/MetaKeyValueList.vue'
+import MetaSubsection from '../meta/MetaSubsection.vue'
+import MetaTextBlock from '../meta/MetaTextBlock.vue'
 
 withDefaults(
   defineProps<{ work: WorkMeta; showSummary?: boolean; showOutline?: boolean }>(),

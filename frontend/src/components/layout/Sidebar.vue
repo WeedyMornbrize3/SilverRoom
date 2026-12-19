@@ -67,7 +67,7 @@
 import { computed, h } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { NCollapseTransition, NButton, NMenu, type MenuNodeProps, type MenuOption } from 'naive-ui'
-import { useSidebarStore } from '../stores/Sidebar'
+import { useSidebarStore } from '../../stores/Sidebar'
 import SidebarBrand from './SidebarBrand.vue'
 
 const sidebarStore = useSidebarStore()

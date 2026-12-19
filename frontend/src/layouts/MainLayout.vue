@@ -29,8 +29,8 @@
 import { onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useSidebarStore } from '../stores/Sidebar'
-import Sidebar from '../components/Sidebar.vue'
-import TitleBar from '../components/TitleBar.vue'
+import Sidebar from '../components/layout/Sidebar.vue'
+import TitleBar from '../components/layout/TitleBar.vue'
 
 const sidebarStore = useSidebarStore()
 const route = useRoute()

@@ -11,6 +11,7 @@ import {
 } from '../styles/themePresets'
 import { applyThemeVars } from '../styles/theme'
 import { normalizeHex } from '../utils/color'
+import { readStorageJson, readStorageString, writeStorageJson, writeStorageString } from '../utils/storage'
 
 export type ThemeMode = 'light' | 'dark' | 'system'
 /** 四色的四个槽位（与 ThemePalette 的字段一一对应） */
@@ -44,13 +45,12 @@ function sanitizePalette(raw: unknown, fallback: ThemePalette): ThemePalette {
 /** 读一份自定义四色；缺项用内置默认主题的四色补（保证任何情况下都能渲染） */
 function readCustomPalette(): CustomThemePalette {
   const base = getThemePreset(DEFAULT_THEME_ID)
-  let raw: Partial<Record<'light' | 'dark', unknown>> = {}
-  try {
-    const saved = localStorage.getItem(CUSTOM_KEY)
-    if (saved) raw = JSON.parse(saved) as Partial<Record<'light' | 'dark', unknown>>
-  } catch {
-    raw = {}
-  }
+  const raw = readStorageJson<Partial<Record<'light' | 'dark', unknown>>>(
+    CUSTOM_KEY,
+    {},
+    (value) =>
+      value && typeof value === 'object' ? (value as Partial<Record<'light' | 'dark', unknown>>) : undefined,
+  )
   return {
     light: sanitizePalette(raw.light, base.light),
     dark: sanitizePalette(raw.dark, base.dark),
@@ -120,11 +120,11 @@ export const useThemeStore = defineStore('theme', () => {
   const setMode = (newMode: ThemeMode) => {
     mode.value = newMode
     applyTheme()
-    localStorage.setItem(MODE_KEY, newMode)
+    writeStorageString(MODE_KEY, newMode)
   }
 
   const persistCustom = () => {
-    localStorage.setItem(CUSTOM_KEY, JSON.stringify(customPalette.value))
+    writeStorageJson(CUSTOM_KEY, customPalette.value)
   }
 
   /** 换一套四色主题（设置页的「主题配色」；可以是内置 id，也可以是 CUSTOM_THEME_ID） */
@@ -133,7 +133,7 @@ export const useThemeStore = defineStore('theme', () => {
     if (next === themeId.value) return
     themeId.value = next
     applyTheme()
-    localStorage.setItem(PRESET_KEY, next)
+    writeStorageString(PRESET_KEY, next)
   }
 
   /**
@@ -154,7 +154,7 @@ export const useThemeStore = defineStore('theme', () => {
       const seed = getThemePreset(themeId.value)
       customPalette.value = { light: { ...seed.light }, dark: { ...seed.dark } }
       themeId.value = CUSTOM_THEME_ID
-      localStorage.setItem(PRESET_KEY, CUSTOM_THEME_ID)
+      writeStorageString(PRESET_KEY, CUSTOM_THEME_ID)
     }
 
     const current = customPalette.value[scheme]
@@ -193,14 +193,14 @@ export const useThemeStore = defineStore('theme', () => {
 
   // 恢复保存的主题模式与四色主题
   const restoreState = () => {
-    const savedMode = localStorage.getItem(MODE_KEY) as ThemeMode | null
+    const savedMode = readStorageString(MODE_KEY, '') as ThemeMode | ''
     if (savedMode && ['light', 'dark', 'system'].includes(savedMode)) {
       mode.value = savedMode
     } else {
       mode.value = 'system'
     }
     customPalette.value = readCustomPalette()
-    const savedId = localStorage.getItem(PRESET_KEY)
+    const savedId = readStorageString(PRESET_KEY, '') || null
     themeId.value = savedId === CUSTOM_THEME_ID ? CUSTOM_THEME_ID : getThemePreset(savedId).id
     systemDark.value = window.matchMedia(MEDIA_QUERY).matches
     applyTheme()

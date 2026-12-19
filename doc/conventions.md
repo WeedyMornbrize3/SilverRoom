@@ -124,14 +124,14 @@ SQLite 实际走 **Wails 内置 `github.com/wailsapp/wails/v3/pkg/services/sqlit
 
 ## 已知待办
 
+> 2026-12-19 更新：`README.md` / `PROJECT_CONTEXT.md` / `doc/frontend.md` / `doc/styles.md` 已重写；旧调试页 `/testing` 已移除。
+
 | 位置 | 问题 |
 | --- | --- |
-| `internal/service/todo_service.go:284` | 注释标记 `bug need-fix`（`GetStats`） |
-| `frontend/src/components/settings/LanguageSelect.vue` | 仅占位，未实现 |
-| `frontend/src/components/todo/TodoItem.vue` | 描述只读展示，**尚不能编辑**（后端 `Update` 已支持 `description`） |
-| `frontend/src/views/test.vue` | 已不是占位页：DLsite 接口测试卡片（路由 `/testing`） |
-| `README.md` | 仍为 Wails 模板原文，未更新为项目说明 |
-| `main.go:56` | `Description` 仍是 `"A demo of using raw HTML & CSS"` |
-| `doc/styles.md` | 「无效工具类」表里 `top-50%` / `right-2` 两行是错的（实际合法生成）；`doc/frontend.md` 提到的 `desc-hint` 在模板里不存在 |
-| `doc/frontend.md` | 窗口服务行号未含新增的 `HideWindow` / `ShowWindow` / `IsWindowVisible` |
-| `global.css:29` | **已澄清**：`html,body,#app` 的 `#101418` 是「启动底色」（与窗口 `BackgroundColour` 一致，避免启动闪白），两套主题下都保持深色，不是缺陷 |
+| 收藏功能 | 后端 `LibraryService.GetFavorite` / `SetFavorite` 为空接口，前端仅占位按钮 |
+| `frontend/src/components/settings/LanguageSelect.vue` | 仅占位，未接 i18n |
+| `frontend/src/views/HomePage.vue` | 仍是旧版引导页（只引导去 /todo） |
+| `main.go` | `Description` 仍是 Wails 模板默认值 |
+| `components/meta/` 部分积木 | `MetaRawJson` / `MetaSampleChips` / `MetaCoversPath` 等仅旧调试页引用，当前无入口（保留待复用） |
+| `doc/backend.md` / `doc/styles.md` 残留行号 | 源码重构后部分行号会滞后，以源码为准 |
+| `global.css` 启动底色 | `html,body,#app` 的深色底是「启动底色」（与窗口 `BackgroundColour` 一致，避免启动闪白），两套主题下都保持深色，不是缺陷 |

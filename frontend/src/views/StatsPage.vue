@@ -48,7 +48,7 @@
   >
     <div class="stats-body flex flex-col gap-4 pb-2 pr-2">
         <!-- ① 工具条：标题 + 区间（块状三档 + 全部 + 自定义日历）+ 来源过滤 + 刷新 -->
-        <MetaSection icon="i-lucide-chart-column" title="游玩统计" class="stats-toolbar-card">
+        <StatsCard icon="i-lucide-chart-column" title="游玩统计" class="stats-toolbar-card">
         <template #actions>
           <!-- 区间选择（2026-12-10 用户要求「游玩选择日期统计改为 naive ui 选择器」，
                问清后定为：「第一个选项当前周 第二个当前月 第三个当前年 块状选择参考 todo
@@ -70,14 +70,13 @@
 
           <!-- 自定义区间：n-date-picker 的 range 模式（与 /works 编辑页同一套日历控件）。
                选完之后三档块会自动退出选中态（rangeMode → custom）。 -->
-          <n-date-picker
+          <AppDatePicker
             v-model:formatted-value="rangeValue"
-            to="body"
             type="daterange"
             value-format="yyyy-MM-dd"
-            size="large"
             clearable
-            class="stats-range-picker w-[250px]"
+            capsule
+            class="w-[250px]"
             :disabled="stats.loading"
             @update:formatted-value="handleRangeChange"
           />
@@ -85,13 +84,10 @@
           <!-- 来源过滤：全部来源 / DLsite / Steam / VNDB（顺序取自 services/sources.ts 的 LIBRARY_SOURCES）。
                2026-12-17：选项前带本地打包的数据源图标 —— render-label 同时作用于「选中显示」与
                「下拉选项」，所以两处都会是 [图标 + 名称]；「全部来源」用 i-lucide-layers 占位保持对齐。 -->
-          <n-select
-            to="body"
+          <SourceSelect
+            include-all
             :value="stats.source"
-            :options="sourceOptions"
-            :render-label="renderSourceLabel"
-            size="large"
-            class="source-select stats-source-select w-[140px]"
+            class="w-[140px]"
             :disabled="stats.loading"
             @update:value="handleSourceChange"
           />
@@ -127,69 +123,7 @@
                  n-number-animation，谁跳谁的，不再是一个"12.3 小时"的合并数字。 -->
         <n-grid :cols="'1 480:2 900:5'" :x-gap="12" :y-gap="12">
           <n-gi v-for="stat in overviewCards" :key="stat.key">
-            <div class="stat-cell">
-              <div class="flex items-center gap-1.5">
-                <span :class="stat.icon" class="icon-xs text-tertiary" aria-hidden="true" />
-                <span class="text-[11px] text-tertiary truncate">{{ stat.label }}</span>
-              </div>
-              <!-- 加载中：数字位铺骨架（与真实数字同高，避免加载完跳一下） -->
-              <n-skeleton v-if="stats.loading && !stats.loaded" text style="width: 70%; height: 26px" />
-              <!-- 时长格全为 0（这段区间一次都没玩）：直接说人话，不画一个"0 h 0 min"，
-                   也不画「—」（「—」是"没有这一项"，这里要表达"没有游玩记录"） -->
-              <span v-else-if="stat.emptyText" class="stat-empty text-tertiary">{{ stat.emptyText }}</span>
-              <!-- 无数据占位：次数 / 活跃天数 / 作品数为 0 时显示「—」不动画；
-                   时长格为 0 且确实是"没玩过"时不走这里（上面那条先命中）。 -->
-              <span v-else-if="stat.isDash" class="stat-value text-primary">—</span>
-              <!-- 时长类：h 与 min 两个数字各自做一次数字动画（两个独立组件，各跳各的）。
-                   哪一段为 0 就整段不画：hour 为 0 时只 display min（"37 min"），
-                   min 为 0 时只 display h（"2 h"）—— 用户 2026-12-05「hour为零只显示min」，
-                   反过来 0 min 同理（"2 h 0 min" 里的 0 是噪音）。 -->
-              <span
-                v-else-if="stat.split && (stat.split.hours > 0 || stat.split.minutes > 0)"
-                class="stat-value text-primary stat-value--split"
-              >
-                <template v-if="stat.split.hours > 0">
-                  <n-number-animation
-                    :from="0"
-                    :to="stat.split.hours"
-                    :duration="800"
-                    :active="stats.loaded && !stats.loading"
-                  >
-                    <template #default="{ value }">{{ Math.round(value) }}</template>
-                  </n-number-animation>
-                  <span class="stat-unit">h</span>
-                </template>
-                <template v-if="stat.split.minutes > 0">
-                  <n-number-animation
-                    class="stat-value--minutes"
-                    :from="0"
-                    :to="stat.split.minutes"
-                    :duration="800"
-                    :active="stats.loaded && !stats.loading"
-                  >
-                    <template #default="{ value }">{{ Math.round(value) }}</template>
-                  </n-number-animation>
-                  <span class="stat-unit">min</span>
-                </template>
-              </span>
-              <!-- 第三种零：有记录但不足一分钟（秒数 > 0，却四舍五入到 0 min）——
-                   两段都是 0 却说"没玩过"是错的，写 "0 min" 又像没记录，所以单独一句。 -->
-              <span v-else-if="stat.subMinuteText" class="stat-value text-primary">{{ stat.subMinuteText }}</span>
-              <!-- 其余格子：一个整数动画 + 后缀（NNumberAnimation 的默认插槽自定义格式化） -->
-              <n-number-animation
-                v-else
-                class="stat-value text-primary"
-                :from="0"
-                :to="stat.animationValue"
-                :duration="800"
-                :active="stats.loaded && !stats.loading"
-              >
-                <template #default="{ value }">
-                  {{ stat.format(value) }}
-                </template>
-              </n-number-animation>
-              <span v-if="stat.hint" class="text-[11px] text-tertiary">{{ stat.hint }}</span>
-            </div>
+            <StatsStatCell :stat="stat" :loading="stats.loading" :loaded="stats.loaded" />
           </n-gi>
         </n-grid>
 
@@ -199,32 +133,17 @@
           有 {{ stats.legacyDayCount }} 天的时长是早期记录（只有总时长、没有次数与时段）。
           {{ sessionsSinceText }}
         </p>
-      </MetaSection>
+      </StatsCard>
 
-      <!-- ② 单日运行时长：柱状图 -->
-      <MetaSection icon="i-lucide-calendar-days" title="单日运行时长">
-        <template #actions>
-          <span v-if="daysSummary" class="text-xs text-tertiary whitespace-nowrap">{{ daysSummary }}</span>
-          <!-- 柱状图 / 热力图切换（用户 2026-11-28「通过selector(在单日运行时长界面卡片内)
-               可切换柱状图还是热力图 Heatmap naive ui」） -->
-          <n-select
-            to="body"
-            :value="dayView"
-            :options="dayViewOptions"
-            size="small"
-            class="w-[104px]"
-            @update:value="setDayView"
-          />
-        </template>
-        <!-- 出错：显示这一块的错误文案（不是骨架屏——骨架屏表示"还在加载"，会让人一直等） -->
-        <p v-if="stats.daysError" class="m-0 py-8 text-center text-xs text-tertiary">{{ stats.daysError }}</p>
-        <!-- 空态：加载完成后才出现；此时不画空图表（会显得"图挂了"） -->
-        <p v-else-if="stats.loaded && !stats.days.length" class="m-0 py-8 text-center text-xs text-tertiary">
-          这段时间还没有游玩记录。
-        </p>
-        <DayDurationChart v-else-if="dayView === 'bar'" :days="stats.days" :loading="stats.loading && !stats.loaded" />
-        <DayHeatmapChart v-else :days="stats.days" />
-      </MetaSection>
+      <!-- ② 单日运行时长：柱状图 / 热力图（卡片与切换逻辑在 StatsDayDurationCard） -->
+      <StatsDayDurationCard
+        :days="stats.days"
+        :loading="stats.loading && !stats.loaded"
+        :loaded="stats.loaded"
+        :error="stats.daysError"
+        :summary="daysSummary"
+        empty-text="这段时间还没有游玩记录。"
+      />
 
       <!-- ③ 两张饼图：标签分布 | 时长占比（2026-12-10 加的标签分布，2026-12-13 用户重新排布：
              「时长占比和标签分布 使用与单日运行时长一样大的新卡片 排布在单日运行时长卡片
@@ -258,7 +177,7 @@
         >
           <template #1>
             <div class="stats-pie-pane stats-pie-pane--left">
-              <MetaSection icon="i-lucide-tags" title="标签分布" class="stats-pie-card">
+              <StatsCard icon="i-lucide-tags" title="标签分布" fill>
                 <template #actions>
                   <span v-if="tagSummary" class="text-xs text-tertiary whitespace-nowrap">{{ tagSummary }}</span>
                   <!-- 饼图 / 词云切换（2026-12-17 用户要求「保留现有标签分布饼图，新增词云视图，两者可切换」）：
@@ -298,7 +217,7 @@
                     加上你<b class="text-secondary font-medium">手动整理过</b>的标签。
                   </p>
                 </div>
-              </MetaSection>
+              </StatsCard>
             </div>
           </template>
 
@@ -308,7 +227,7 @@
 
           <template #2>
             <div class="stats-pie-pane stats-pie-pane--right">
-              <MetaSection icon="i-lucide-pie-chart" title="时长占比" class="stats-pie-card">
+              <StatsCard icon="i-lucide-pie-chart" title="时长占比" fill>
                 <template #actions>
                   <span class="text-xs text-tertiary whitespace-nowrap">前 {{ RANK_LIMIT }} 名</span>
                 </template>
@@ -318,7 +237,7 @@
                 </div>
                 <!-- 没有数据时不画空环图（只会让人以为加载失败），直接说一句 -->
                 <p v-else class="stats-pie-empty">这段时间还没有游玩记录。</p>
-              </MetaSection>
+              </StatsCard>
             </div>
           </template>
         </n-split>
@@ -356,35 +275,14 @@
                配合右栏那 8px，中间那条 1px 分割条两侧各有固定间隔，
                两卡片不会紧贴在一起（与上面两张饼图的口径一致）。 -->
           <div class="stats-pane stats-pane--left flex flex-col min-h-0">
-            <MetaSection icon="i-lucide-clock" title="时间运行分析" class="stats-fill-card" body-class="stats-body-fill">
-              <template #actions>
-                <span class="text-xs text-tertiary whitespace-nowrap">按小时 · 本地时间</span>
-              </template>
-
-              <!-- 上半：24 小时时段分布 -->
-              <div class="stats-chart-half stats-chart-half--hours">
-                <p v-if="stats.hoursError" class="m-0 text-xs text-tertiary">{{ stats.hoursError }}</p>
-                <!-- 时段分布只能来自会话表：一条会话都没有时，24 个 0 的图没有意义 -->
-                <div v-else-if="!stats.hasSessionData" class="stats-empty-chart">
-                  <span class="i-lucide-clock icon-lg text-tertiary" aria-hidden="true" />
-                  <p class="m-0 text-xs text-tertiary text-center leading-relaxed">
-                    还没有时段数据。<br />
-                    从这一版开始会记录每次启动的时间区间，玩过一次之后这里就有分布了。
-                  </p>
-                </div>
-                <HourDistributionChart v-else :hours="stats.hours" :loading="stats.loading && !stats.loaded" />
-              </div>
-
-              <!-- 下半：周一到周日（同一张卡片里，无 split、无标题文字） -->
-              <div class="stats-chart-half stats-chart-half--weekday">
-                <p v-if="stats.daysError" class="m-0 text-xs text-tertiary">{{ stats.daysError }}</p>
-                <WeekdayDurationChart
-                  v-else
-                  :days="stats.days"
-                  :loading="stats.loading && !stats.loaded"
-                />
-              </div>
-            </MetaSection>
+            <StatsTimeAnalysisCard
+              :hours="stats.hours"
+              :days="stats.days"
+              :has-session-data="stats.hasSessionData"
+              :loading="stats.loading && !stats.loaded"
+              :hours-error="stats.hoursError"
+              :days-error="stats.daysError"
+            />
           </div>
         </template>
 
@@ -397,7 +295,7 @@
                完整的按时长排序（饼图只截前 5 + 其他，这里仍是完整前 10）
                左侧 8px 内边距：与左栏那 8px 一起构成中间那条固定间隔。 -->
           <div class="stats-pane stats-pane--right flex flex-col min-h-0">
-            <MetaSection icon="i-lucide-trophy" title="最长游戏时长排名" class="stats-fill-card" body-class="stats-body-fill">
+            <StatsCard icon="i-lucide-trophy" title="最长游戏时长排名" fill>
               <template #actions>
                 <span class="text-xs text-tertiary whitespace-nowrap">按时长 · 前 {{ RANK_LIMIT }} 名</span>
               </template>
@@ -409,7 +307,7 @@
                   @select="openRankWork"
                 />
               </n-scrollbar>
-            </MetaSection>
+            </StatsCard>
           </div>
         </template>
       </n-split>
@@ -419,29 +317,34 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, nextTick, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { NButton, NDatePicker, NGi, NGrid, NNumberAnimation, NScrollbar, NSelect, NSkeleton, NSplit, NTooltip } from 'naive-ui'
-import type { SelectRenderLabel } from 'naive-ui'
-import MetaSection from '../components/meta/MetaSection.vue'
-import DayDurationChart from '../components/stats/DayDurationChart.vue'
-import DayHeatmapChart from '../components/stats/DayHeatmapChart.vue'
-import HourDistributionChart from '../components/stats/HourDistributionChart.vue'
+import { NButton, NGi, NGrid, NScrollbar, NSplit, NTooltip } from 'naive-ui'
+import { useStatsSplit } from '../composables/useStatsSplit'
+import AppDatePicker from '../components/ui/AppDatePicker.vue'
+import SourceSelect from '../components/ui/SourceSelect.vue'
+import StatsCard from '../components/stats/StatsCard.vue'
+import StatsDayDurationCard from '../components/stats/StatsDayDurationCard.vue'
+import StatsStatCell from '../components/stats/StatsStatCell.vue'
+import StatsTimeAnalysisCard from '../components/stats/StatsTimeAnalysisCard.vue'
 import StatsSplitBar from '../components/stats/StatsSplitBar.vue'
 import TagSharePieChart from '../components/stats/TagSharePieChart.vue'
 import TagWordCloud from '../components/stats/TagWordCloud.vue'
-import WeekdayDurationChart from '../components/stats/WeekdayDurationChart.vue'
 import WorkRankList from '../components/stats/WorkRankList.vue'
 import WorkSharePieChart from '../components/stats/WorkSharePieChart.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
-import SourceIcon from '../components/ui/SourceIcon.vue'
-import { LIBRARY_SOURCES } from '../services/sources'
 import { RANK_LIMIT, useStatsStore } from '../stores/statsStore'
 import type { LibrarySource } from '../services/libraryService'
 import type { PlayWorkRank, StatsSource } from '../services/statsService'
 import { useMetaStore } from '../stores/metaStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { formatDuration } from '../utils/statsChart'
+import {
+  EMPTY_PLAY_TEXT,
+  SUB_MINUTE_TEXT,
+  splitHoursMinutes,
+  type StatsOverviewItem,
+} from '../utils/statsFormat'
 
 const stats = useStatsStore()
 const router = useRouter()
@@ -454,14 +357,7 @@ async function openRankWork(item: PlayWorkRank) {
   if (meta.work) await router.push('/works')
 }
 
-// ===== 单日运行时长：柱状图 / 热力图切换 =====
-
-type DayView = 'bar' | 'heatmap'
-const dayView = ref<DayView>('bar')
-const dayViewOptions = [
-  { label: '柱状图', value: 'bar' },
-  { label: '热力图', value: 'heatmap' },
-]
+// 单日运行时长的柱状图 / 热力图切换与卡片壳已收进 components/stats/StatsDayDurationCard.vue。
 
 /** 区间档位：分段滑块（dsh-ui-design 分段控件，2026-12-17 用户「年月选择使用 skill 滑块样式」） */
 const RANGE_MODE_OPTIONS = [
@@ -490,10 +386,6 @@ const statsToolButtonStyle: Record<string, string> = {
   '--n-border-hover': '1px solid var(--color-border)',
   '--n-border-pressed': '1px solid var(--color-border)',
   '--n-border-focus': '1px solid var(--color-border)',
-}
-
-function setDayView(value: string | number) {
-  dayView.value = value === 'heatmap' ? 'heatmap' : 'bar'
 }
 
 // ===== 标签分布：饼图 / 词云切换（2026-12-17 用户要求保留饼图 + 新增词云） =====
@@ -567,32 +459,7 @@ function toLocalDay(date: Date): string {
 }
 
 // ===== 来源过滤 =====
-
-// 来源名称与顺序统一从 services/sources.ts 的 LIBRARY_SOURCES 取（以后加来源只改那一处）
-const sourceOptions = [
-  { label: '全部来源', value: '' },
-  ...LIBRARY_SOURCES.map((item) => ({ label: item.label, value: item.value })),
-]
-
-/**
- * 来源下拉的 label 渲染（2026-12-17）：n-select 的 render-label 同时用于
- * 「选中态显示」与「下拉选项」，所以两处都会带上数据源图标。
- * 图标用本地打包的 SourceIcon（CSS mask + currentColor 跟随文字颜色与明暗主题）；
- * 「全部来源」没有来源，用 i-lucide-layers 占位，保持各选项文字左对齐。
- * ⚠️ 这里的 VNode 由 n-select 渲染，拿到的是全局作用域，所以样式用 UnoCSS 工具类而不是 scoped CSS。
- */
-const renderSourceLabel: SelectRenderLabel = (option) => {
-  const raw = option as { value?: string | number; label?: unknown }
-  const value = raw.value == null ? '' : String(raw.value)
-  const label = typeof raw.label === 'string' ? raw.label : value
-  return h('span', { class: 'inline-flex items-center gap-1.5 min-w-0' }, [
-    value
-      ? h(SourceIcon, { source: value, size: 14 })
-      : h('span', { class: 'i-lucide-layers icon-xs shrink-0', 'aria-hidden': 'true' }),
-    h('span', { class: 'truncate min-w-0' }, label),
-  ])
-}
-
+// 选项与 label 渲染（SourceIcon + 名称 / 全部来源占位）统一在 components/ui/SourceSelect.vue。
 function handleSourceChange(value: string) {
   void stats.setSource(value as StatsSource)
 }
@@ -613,46 +480,9 @@ function handleSourceChange(value: string) {
 // 为什么用 split 而不是一个 "12 h 34 min" 的字符串：用户要求两个数字**分别**做动画，
 // 一个组件只能产出一个动画值。
 
-/** 秒 → { hours, minutes }：先归到分钟，再整除 60 与取模 */
-function splitHoursMinutes(seconds: number): { hours: number; minutes: number } {
-  const totalMinutes = Math.max(0, Math.round((seconds || 0) / 60))
-  return { hours: Math.floor(totalMinutes / 60), minutes: totalMinutes % 60 }
-}
-
-/**
- * 时长格的两条边界文案（用户 2026-12-05：
- * 「考虑时长为零和hour为零的情况 全为零显示暂时没有游玩记录 hour为零只显示min」）。
- *
- * · 全为零 = 这段区间一次都没玩 → 不画 "0 h 0 min"，直接说「暂时没有游玩记录」；
- * · hour 为 0 但 min 不为 0 → 只画 min 那一段（"37 min"，不写 "0 h"）；
- * · 还有第三种零：秒数 > 0 但四舍五入到 0 分钟（不足 30 秒那种）——
- *   两段都是 0 却不是"没玩过"，写 "0 min" 会像没记录，所以显示「不到 1 分」。
- */
-const EMPTY_PLAY_TEXT = '暂时没有游玩记录'
-const SUB_MINUTE_TEXT = '不到 1 分'
-
-/**
- * 总览一格的形状。刻意把 split / animationValue / format 都**始终存在**
- * （不用的那一套填空值），这样模板里不必依赖"可选属性"的窄化，
- * vue-tsc 也就不用为 `stat.split?.hours` 这类写法做额外断言。
- */
-interface OverviewCard {
-  key: string
-  icon: string
-  label: string
-  isDash: boolean
-  hint: string
-  /** 时长类：h 与 min 两段各自动画；非时长类为 null */
-  split: { hours: number; minutes: number } | null
-  /** 整段区间一次都没玩：时长格不画 "0 h 0 min"、也不画「—」，直接说这句话 */
-  emptyText: string
-  /** 有记录但不足一分钟（四舍五入到 0 min）：显示这个而不是 "0 min" */
-  subMinuteText: string
-  /** 非时长类的动画终值（时长类填 0，模板走另一支） */
-  animationValue: number
-  /** 非时长类的格式化（时长类填空实现，模板走另一支） */
-  format: (v: number) => string
-}
+// 时长格的两条边界文案与 splitHoursMinutes / 总览格子类型统一在 utils/statsFormat.ts
+// （用户 2026-12-05 口径：全为零显示「暂时没有游玩记录」、hour 为零只显示 min、
+//  秒数 > 0 但不足 1 分钟显示「不到 1 分」）。模板渲染在 components/stats/StatsStatCell.vue。
 
 /**
  * 这段区间是不是"一次都没玩"：时长、次数全为 0。
@@ -677,7 +507,7 @@ function emptyHint(text: string): string {
   return noPlayAtAll.value || stats.overviewError ? '' : text
 }
 
-const overviewCards = computed<OverviewCard[]>(() => {
+const overviewCards = computed<StatsOverviewItem[]>(() => {
   const o = stats.overview
   return [
     {
@@ -796,165 +626,19 @@ const sessionsSinceText = computed(() => {
   return `${day} 起才有"次数"与"时段分布"。`
 })
 
-// ===== 两处可拖的 split（用户 2026-11-28：「可以通过split调整排布
-//          每一张卡片的间隔都可以用split调整布局」）=====
-//
-// 结构（2026-12-13 定稿）：
-//   A. 两张饼图之间：横向 split，左「标签分布」/ 右「时长占比」；
-//   B. 下半区：横向 split，左「时间运行分析」/ 右「最长游戏时长排名」。
-// 两处都是 px 口径（用户 2026-12-13「split隔开两卡片一定px」）：
-// 拖出来的宽度是固定的那个量，窗口变大变小不该把两张卡片一起拉宽拉窄。
-//
-// 与 /works 那套同源：分割条 1px + hover 才亮（StatsSplitBar）。
-// 这里**不往 localStorage 存**：分析页每次进来都该是完整可见的默认布局，
-// 用户临时调一下版式不必跨会话保留。
-
-/** 左栏宽度 A（运行分析）；0 = 还没拖过，用默认 */
-const chartsSplitPx = ref(0)
-/** 左栏宽度 B（标签分布那张饼图）；0 = 还没拖过，用默认 */
-const pieSplitPx = ref(0)
-
-/**
- * 两行 split 的默认左栏宽度：**可用宽度的一半**（2026-12-13 用户
- * 「初始卡片左右排布与上方一致」+「宽度」）。
- *
- * 为什么不再写死 480 / 460：两行各自写死一个数，实际渲染会被 pane2 的最小内容宽度
- * 挤掉一点（实测底部那行 flex-basis 480px 被压成 456px），于是上下两行的
- * 分割条与卡片边界差几个像素 —— 用户一眼就看出来了。改成同一个公式后，
- * 两行的默认位置在数学上完全相等，分割条上下对齐。
- *
- * `- 1` 是那 1px 分割条本身：可用宽度是 hostWidth - triggerSize，
- * 两栏各要一半，所以左栏 = (hostWidth - 1) / 2。
- * 量不到宽度时（首帧）退回 460 这个经验值，随后 nextTick 就会校正。
- */
-function defaultSplitPx(hostWidth: number): number {
-  if (!Number.isFinite(hostWidth) || hostWidth <= 0) return 460
-  return Math.floor((hostWidth - SPLIT_TRIGGER_SIZE) / 2)
-}
-
-/** 分割条宽度（与模板里 :resize-trigger-size 必须一致） */
-const SPLIT_TRIGGER_SIZE = 1
-
-/** 运行分析左栏最小宽度 */
-const CHARTS_SPLIT_MIN = 280
-/** 运行分析左栏最大宽度（写死，不随宿主宽度漂移） */
-const CHARTS_SPLIT_MAX = 820
-
-/** 饼图行左栏最小宽度：再窄环就成了一个点、图例也放不下 */
-const PIE_SPLIT_MIN = 260
-/** 饼图行左栏最大宽度 */
-const PIE_SPLIT_MAX = 900
-
-/**
- * 两处的 min / max 都写死固定 px（用户 2026-11-28「下边界确定 写死 防止split拉伸异常」）：
- * 之前 max 是 computed（依赖 ResizeObserver 量到的宿主尺寸），首帧宿主宽度=0
- * → max 塌成与 min 相同 → 默认尺寸被钳到下限 → 量到宿主后跳一下。
- * 写死后 n-split 的拖拽边界不再随窗口/侧栏变化而漂移，也不会首帧闪烁。
- *
- * ⚠️ 但纯 px 在**极窄窗口**会死锁：可用宽度小于 min 时，naive 会把尺寸夹到
- * containerUsableSize，pane 挤成一条。所以下面每次换算时再用
- * [15%, 85%] 的可用宽度二次夹一遍 —— px 是主口径，比例只是窄窗兜底。
- */
-const chartsSplitMinStr = `${CHARTS_SPLIT_MIN}px`
-const chartsSplitMaxStr = `${CHARTS_SPLIT_MAX}px`
-const pieSplitMinStr = `${PIE_SPLIT_MIN}px`
-const pieSplitMaxStr = `${PIE_SPLIT_MAX}px`
-
-/** 可用宽度里留给"另一栏"的最低比例（窄窗兜底用） */
-const SPLIT_MIN_RATIO = 0.15
-const SPLIT_MAX_RATIO = 0.85
-
-/** 主栏可用宽度的测量值（px，0 = 还没量到） */
-const chartsSplitHostWidth = ref(0)
-const pieSplitHostWidth = ref(0)
-
-/** 一个 pane 的实际宽度：优先用户拖的值，否则默认值，再被 px 上下限与比例上下限夹住 */
-function clampSplitPx(value: number, fallback: number, min: number, max: number, hostWidth: number): number {
-  const target = value > 0 ? value : fallback
-  let low = min
-  let high = max
-  if (hostWidth > 0) {
-    // 比例兜底只用来**放宽**边界（窄窗时把 min 压下去），不会把正常窗口的 px 边界收紧
-    low = Math.min(min, hostWidth * SPLIT_MIN_RATIO)
-    high = Math.max(low, Math.min(max, hostWidth * SPLIT_MAX_RATIO))
-  }
-  return Math.max(low, Math.min(target, high))
-}
-
-const splitMeasured = ref(false)
-
-/**
- * 传给横向 n-split 的 size（时段图宽度，px 口径）。
- * 首帧没量到宽度时用 '100%' 兜底（否则 max 会塌到 min，默认尺寸被钳住）。
- */
-const chartsSplitSize = computed(() => {
-  if (!splitMeasured.value) return '100%'
-  return `${clampedChartsPx.value}px`
-})
-
-const clampedChartsPx = computed(() =>
-  clampSplitPx(
-    chartsSplitPx.value,
-    defaultSplitPx(chartsSplitHostWidth.value),
-    CHARTS_SPLIT_MIN,
-    CHARTS_SPLIT_MAX,
-    chartsSplitHostWidth.value,
-  ),
-)
-
-/** 拖动 A：时段图宽度 */
-function onChartsSplitSize(size: string | number) {
-  const px = typeof size === 'number' ? size : Number.parseFloat(size)
-  if (!Number.isFinite(px)) return
-  chartsSplitPx.value = Math.round(px)
-}
-
-/**
- * 传给饼图行 n-split 的 size（标签分布那张的宽度，px 口径）。
- *
- * 与 A **共用同一个默认公式**（可用宽度的一半）：这样上下两行的分割条在初始状态
- * 严丝合缝地对齐（用户 2026-12-13「初始卡片左右排布与上方一致」）。
- * 拖动仍然各自独立 —— 两行是两个独立的 split，各拖各的。
- */
-const pieSplitSize = computed(() => {
-  if (!splitMeasured.value) return '100%'
-  return `${clampedPiePx.value}px`
-})
-
-const clampedPiePx = computed(() =>
-  clampSplitPx(
-    pieSplitPx.value,
-    defaultSplitPx(pieSplitHostWidth.value),
-    PIE_SPLIT_MIN,
-    PIE_SPLIT_MAX,
-    pieSplitHostWidth.value,
-  ),
-)
-
-/** 拖动 B：两张饼图之间的宽度 */
-function onPieSplitSize(size: string | number) {
-  const px = typeof size === 'number' ? size : Number.parseFloat(size)
-  if (!Number.isFinite(px)) return
-  pieSplitPx.value = Math.round(px)
-}
-
-/** 两个宿主容器：量可用宽度（只用于窄窗兜底与首帧判断） */
-const chartsSplitEl = ref<HTMLElement | null>(null)
-const pieSplitEl = ref<HTMLElement | null>(null)
-
-/**
- * 量两个 split 宿主的可用宽度。
- *
- * 为什么要量：px 上下限是主口径，但窄窗口下「min > 可用宽度」会让 pane 挤成一条，
- * 那时必须用比例放宽边界。窗口缩放、侧栏折叠都会改可用宽度，所以 resize 与
- * ResizeObserver 两条都挂（侧栏折叠不改窗口尺寸，单靠 resize 会漏）。
- */
-function measureSplitHosts() {
-  chartsSplitHostWidth.value = chartsSplitEl.value?.getBoundingClientRect().width ?? 0
-  pieSplitHostWidth.value = pieSplitEl.value?.getBoundingClientRect().width ?? 0
-}
-
-let splitHostObserver: ResizeObserver | null = null
+// ===== 两处可拖的 split（宽度与测量逻辑在 composables/useStatsSplit.ts）=====
+const {
+  chartsSplitEl,
+  pieSplitEl,
+  chartsSplitMinStr,
+  chartsSplitMaxStr,
+  pieSplitMinStr,
+  pieSplitMaxStr,
+  chartsSplitSize,
+  pieSplitSize,
+  onChartsSplitSize,
+  onPieSplitSize,
+} = useStatsSplit()
 
 // 每次进入页面都自动刷新（用户 2026-11-28「每次进入stats界面自动刷新」）：
 // onMounted 覆盖首次进入，onActivated 覆盖 keep-alive 缓存页面被重新激活。
@@ -963,22 +647,6 @@ onMounted(() => {
   void stats.load()
   // 排名行的 2:3 小封面复用游戏库本地封面缓存（libraryStore.coverFor）
   void library.load()
-  window.addEventListener('resize', measureSplitHosts)
-  if (typeof ResizeObserver !== 'undefined') {
-    if (!splitHostObserver) splitHostObserver = new ResizeObserver(() => measureSplitHosts())
-    if (chartsSplitEl.value) splitHostObserver.observe(chartsSplitEl.value)
-    if (pieSplitEl.value) splitHostObserver.observe(pieSplitEl.value)
-  }
-  void nextTick().then(() => {
-    measureSplitHosts()
-    splitMeasured.value = true
-  })
-})
-
-onUnmounted(() => {
-  window.removeEventListener('resize', measureSplitHosts)
-  splitHostObserver?.disconnect()
-  splitHostObserver = null
 })
 
 onActivated(() => {
@@ -1011,16 +679,7 @@ onActivated(() => {
   right: 1px;
 }
 
-/* ===== 来源筛选下拉：选中态里图标与名称垂直居中（2026-12-17）=====
-   n-select 的 render-label 在两处渲染：下拉选项（naive 本身是 flex 居中，没问题）与
-   选中态显示（.n-base-selection-input__content 是普通文本容器，行高 1.5）。
-   把含图标（14px）的 inline-flex 放进文本容器会按图标底边对齐基线、略偏上；
-   这里把选中文本容器改成 flex 居中，图标 + 文字与右侧下拉箭头同一水平线。 */
-.source-select :deep(.n-base-selection-input__content) {
-  display: flex;
-  align-items: center;
-}
-
+/* 来源筛选下拉的选中态垂直居中在 global.css 的 .source-select 规则里（随 SourceSelect 组件统一）。 */
 /* ===== 两张饼图那一行（2026-12-13）=====
    用户要求「使用与单日运行时长一样大的新卡片 排布在单日运行时长卡片下方 左右排布」，
    随后定「把两张卡片换过来：时长占比改到右边」—— 即 **左标签分布、右时长占比**；
@@ -1071,21 +730,7 @@ onActivated(() => {
   padding-left: 8px;
 }
 
-/* 卡片撑满 pane（高度由 pane 决定，两张因此等高） */
-.stats-pie-card {
-  height: 100%;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.stats-pie-card :deep(.n-card-content) {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
+/* 卡片撑满 pane（高度由 pane 决定，两张因此等高）的样式在 StatsCard(fill) 里。 */
 /* 单列：拖拽没有意义了，直接隐藏分割条、内边距归零，视觉上回到两张独立卡片 */
 @container stats-body (max-width: 720px) {
   .stats-pie-split :deep(.n-split__resize-trigger-wrapper) {
@@ -1117,54 +762,7 @@ onActivated(() => {
   gap: 8px;
 }
 
-/* 总览小格：不加边框/底色（它就在卡片 body 里），靠留白与标签层级区分 */
-.stat-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-/* 数字：大一号、等宽数字（tabular-nums 让"12 h"与"3 min"纵向对齐） */
-.stat-value {
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 1.25;
-  font-variant-numeric: tabular-nums;
-}
-
-/* 时长类（h + min 两段）：两个数字共享同一行字号，单位 / 间隔用小一号的灰字。
-   两段各自是独立的 n-number-animation —— 用户 2026-12-02 要求"分别应用数字动画"。
-   .stat-value--minutes 只是给第二段一点视觉区分（同字号、同字重，靠单位标签分开）。 */
-.stat-value--split {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 2px;
-}
-
-.stat-unit {
-  margin-right: 6px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--color-text-tertiary);
-  font-variant-numeric: normal;
-}
-
-.stat-unit:last-child {
-  margin-right: 0;
-}
-
-/* 时长格"暂时没有游玩记录"：这句是话不是数字，字号降一档、不参与等宽数字对齐；
-   min-height 与 .stat-value 的一行同高（17px × 1.25），避免下面 hint 的位置跳一下。 */
-.stat-empty {
-  display: flex;
-  align-items: center;
-  min-height: 21px;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.3;
-}
-
+/* 总览小格的样式在 components/stats/StatsStatCell.vue 里（两个页面共用）。 */
 /* 页面宽度：与 library 页统一为 1280px（2026-12-17 用户「stats 相关 css 统一 library 界面」） */
 .stats-page {
   max-width: 1280px;
@@ -1178,17 +776,7 @@ onActivated(() => {
   min-height: 50px;
 }
 
-/* 日期区间 / 来源下拉：与 library 工具条同款胶囊形（999px 圆角、40px 高） */
-.stats-range-picker :deep(.n-input),
-.stats-range-picker :deep(.n-input__border),
-.stats-range-picker :deep(.n-input__state-border),
-.stats-source-select :deep(.n-base-selection),
-.stats-source-select :deep(.n-base-selection-label),
-.stats-source-select :deep(.n-base-selection__border),
-.stats-source-select :deep(.n-base-selection__state-border) {
-  border-radius: 999px !important;
-}
-
+/* 日期区间 / 来源下拉的胶囊圆角由 AppDatePicker(capsule) 与 global.css 的 .n-base-selection 统一提供。 */
 /* 卡片间隔：用户 2026-12-03「游戏统计页面各个卡片间没有间隔」——
    左右两栏直接贴齐（中间只用 n-split 自带的 1px 分割线），
    右栏上下两张也用同一根 1px 线分隔，不再额外留白。 */
@@ -1233,65 +821,8 @@ onActivated(() => {
   padding-left: 8px;
 }
 
-/* 占满整块 pane 的卡片：header + body 都撑开，图表自适应剩余高度 */
-.stats-fill-card {
-  height: 100%;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/* naive-ui 实际类名是 .n-card-content（不是 BEM 风的双下划线 .n-card__content）。 */
-.stats-fill-card :deep(.n-card-content) {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/* 标签分布卡片（2026-12-10）：高度写死 320px —— 饼图需要确定高度才能算出半径，
-   用 flex-1 的话它会跟着整页内容多少伸缩，切片大小不一致会让人误读占比。 */
-/* 标签分布原来是「独占一整行、高度写死 320px」的 .stats-tags-card（2026-12-10）。
-   2026-12-13 它并进 .stats-pie-row 之后那套样式整体删掉了 ——
-   现在的高度由 .stats-pie-chart 的 240px 决定，宽度由 grid 的两列决定。 */
-
-/* split 卡片的 body 也要是 flex 列：MetaSection 的 body 是普通块，
-   不撑开的话 n-scrollbar / 图表的 flex-1 拿不到高度（会被 overflow:hidden 的 content 裁掉）。
-   ⚠️ 必须写 :deep()：bodyClass 是字符串 prop，那个 div 不是子组件根元素，
-   拿不到本组件的 data-v 属性（直接写 .stats-body-fill 永远匹配不上）。 */
-.stats-fill-card :deep(.stats-body-fill) {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-}
-
-/* 同一张卡片里上下两张图（用户 2026-12-03：「周一到周日 时间运行分析
-   在同一张卡片上 不需要 split」）：各占一半（flex-1），中间一条极淡的虚线台阶。 */
-.stats-chart-half {
-  flex: 1 1 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.stats-chart-half--weekday {
-  border-top: 1px dashed var(--color-border-light);
-  padding-top: 6px;
-  margin-top: 2px;
-}
-
-/* 时段图的文字空态：居中占位，别让卡片塌下去 */
-.stats-empty-chart {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-
+/* 占满 pane 的卡片（.stats-fill-card）、上下两图（.stats-chart-half）与文字空态
+   （.stats-empty-chart）已分别收进 StatsCard / StatsTimeAnalysisCard 组件。 */
 /* 名次列表滚动区：被 split 拖小之后列表自己滚（naive n-scrollbar，与整页同一口径）。 */
 .stats-ranks-scroll {
   min-height: 0;

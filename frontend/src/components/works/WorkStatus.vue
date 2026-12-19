@@ -1,4 +1,4 @@
-<!-- frontend/src/components/meta/MetaWorkStatus.vue
+<!-- frontend/src/components/works/WorkStatus.vue
      作品详情 hero 右上角的「游玩状态」胶囊（2026-12-03 用户要求）：
        想玩 / 在玩 / 玩过 / 搁置 / 弃坑
 

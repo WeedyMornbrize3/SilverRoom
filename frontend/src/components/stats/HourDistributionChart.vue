@@ -21,13 +21,8 @@
 import { computed } from 'vue'
 import StatsChart from './StatsChart.vue'
 import type { StatsChartOption } from '../../utils/echartsSetup'
-import {
-  chartPalette,
-  chartTooltip,
-  formatAxisDuration,
-  formatDuration,
-  verticalAreaGradient,
-} from '../../utils/statsChart'
+import { axisLabel, axisTooltip, valueAxis } from '../../utils/chartOptions'
+import { chartPalette, formatDuration, verticalAreaGradient } from '../../utils/statsChart'
 import { useThemeStore } from '../../stores/Theme'
 import type { PlayHourBucket } from '../../services/statsService'
 
@@ -56,11 +51,9 @@ const option = computed<StatsChartOption>(() => {
   })
 
   return {
-    tooltip: {
-      ...chartTooltip(),
-      trigger: 'axis',
-      axisPointer: { type: 'line', lineStyle: { color: palette.axis } },
-      formatter: (params: unknown) => {
+    tooltip: axisTooltip(
+      palette,
+      (params: unknown) => {
         const list = Array.isArray(params) ? params : [params]
         const first = list[0] as { dataIndex?: number } | undefined
         const item = items[first?.dataIndex ?? 0]
@@ -68,15 +61,15 @@ const option = computed<StatsChartOption>(() => {
         const sessions = item.sessions > 0 ? `<br/>这个点开始玩了 ${item.sessions} 次` : ''
         return `${hourLabel(item.hour)} – ${hourLabel((item.hour + 1) % 24)}<br/><b>${formatDuration(item.seconds)}</b>${sessions}`
       },
-    },
+      'line',
+    ),
     grid: { left: 8, right: 12, top: 16, bottom: 4, containLabel: true },
     xAxis: {
       type: 'category',
       boundaryGap: false,
       data: items.map((item) => hourLabel(item.hour)),
       axisLabel: {
-        color: palette.textTertiary,
-        fontSize: 11,
+        ...axisLabel(palette),
         // 24 个标签太密：每 3 小时显示一个（00 / 03 / 06 …）
         interval: 2,
         hideOverlap: true,
@@ -93,16 +86,8 @@ const option = computed<StatsChartOption>(() => {
         lineStyle: { color: palette.gridStrong, width: 1, type: 'solid' },
       },
     },
-    yAxis: {
-      type: 'value',
-      axisLabel: {
-        color: palette.textTertiary,
-        fontSize: 11,
-        formatter: (value: number) => formatAxisDuration(value),
-      },
-      // 横向网格线：原来只有极淡的 palette.grid，2026-12-10 要求"加浓"→ 用 gridStrong
-      splitLine: { lineStyle: { color: palette.gridStrong, width: 1 } },
-    },
+    // 横向网格线：2026-12-10 要求"加浓"→ 用 gridStrong（valueAxis 默认）
+    yAxis: valueAxis(palette),
     series: [
       {
         name: '游玩时长',

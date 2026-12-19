@@ -1,4 +1,4 @@
-<!-- frontend/src/components/SidebarBrand.vue
+<!-- frontend/src/components/layout/SidebarBrand.vue
     侧边栏的品牌区（用户 2026-11-28 定稿）：
       · **只在展开态显示** logo + 名称（折叠后收起，见 Sidebar.vue 的 n-collapse-transition）；
       · logo 图形来自 config/brand.ts 的接口：LOGO_SRC（图片，可为空）优先，
@@ -29,7 +29,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { APP_NAME, LOGO_ICON, LOGO_SIZE, LOGO_SRC } from '../config/brand'
+import { APP_NAME, LOGO_ICON, LOGO_SIZE, LOGO_SRC } from '../../config/brand'
 
 /** logo 盒子尺寸由 config/brand.ts 的 LOGO_SIZE 决定（换图/换尺寸不用改样式） */
 const markStyle = computed(() => ({
