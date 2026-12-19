@@ -58,7 +58,6 @@ func initAllTables(ctx context.Context, s *SQLiteService) error {
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			title TEXT NOT NULL,
 			description TEXT,
-			priority INTEGER DEFAULT 1,
 			completed INTEGER DEFAULT 0,  -- 0=false, 1=true
 			sort_order INTEGER DEFAULT 0, -- 自定义排序：越小越靠前
 			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -77,8 +76,12 @@ func initAllTables(ctx context.Context, s *SQLiteService) error {
 			return err
 		}
 	}
-	// 老库的 todos 表没有 sort_order 列：补列并按旧展示顺序回填（幂等）
-	return ensureTodoSortOrderColumn(ctx, s)
+	// 老库的 todos 表没有 sort_order 列：补列并按旧展示顺序回填（幂等）；
+	// 随后把已下线的 priority 列从老库里移除（2026-12-19 用户「连后端字段一起删」）。
+	if err := ensureTodoSortOrderColumn(ctx, s); err != nil {
+		return err
+	}
+	return ensureTodoPriorityColumnRemoved(ctx, s)
 }
 
 // ensureTodoSortOrderColumn 确保 todos 表有 sort_order 列（幂等迁移）。
@@ -102,10 +105,13 @@ func ensureTodoSortOrderColumn(ctx context.Context, s *SQLiteService) error {
 		return fmt.Errorf("读取 todos 表结构失败: %w", err)
 	}
 	hasSortOrder := false
+	hasPriority := false
 	for _, row := range rows {
-		if textOf(row["name"]) == "sort_order" {
+		switch textOf(row["name"]) {
+		case "sort_order":
 			hasSortOrder = true
-			break
+		case "priority":
+			hasPriority = true
 		}
 	}
 	if !hasSortOrder {
@@ -129,7 +135,12 @@ func ensureTodoSortOrderColumn(ctx context.Context, s *SQLiteService) error {
 	}
 
 	// 老库回填：按升级前的展示顺序取 id，再在事务里写 0,1,2...
-	ordered, err := s.Query(ctx, `SELECT id FROM todos ORDER BY completed ASC, priority DESC, created_at DESC`)
+	// priority 列若已经不在（新库或被先移除的库），退回按完成状态 + 创建时间排。
+	orderBy := `completed ASC, created_at DESC`
+	if hasPriority {
+		orderBy = `completed ASC, priority DESC, created_at DESC`
+	}
+	ordered, err := s.Query(ctx, `SELECT id FROM todos ORDER BY `+orderBy)
 	if err != nil {
 		return fmt.Errorf("读取 todos 旧顺序失败: %w", err)
 	}
@@ -141,6 +152,39 @@ func ensureTodoSortOrderColumn(ctx context.Context, s *SQLiteService) error {
 		}
 		return nil
 	})
+}
+
+// ensureTodoPriorityColumnRemoved 把已下线的 todos.priority 列从老库移除（幂等）。
+//
+// 2026-12-19 用户「todo 去除优先级 改为序号标记」+「连后端字段一起删」：
+// 新库的 CREATE TABLE 已不再建这一列；老库在这里 ALTER TABLE ... DROP COLUMN。
+// SQLite 的 DROP COLUMN 要求列上没有索引/视图/触发器引用（todos 没有），
+// 并发初始化导致的 "no such column" 按已移除处理。
+func ensureTodoPriorityColumnRemoved(ctx context.Context, s *SQLiteService) error {
+	if s == nil || s.DB == nil {
+		return fmt.Errorf("数据库未就绪")
+	}
+	rows, err := s.Query(ctx, `PRAGMA table_info(todos)`)
+	if err != nil {
+		return fmt.Errorf("读取 todos 表结构失败: %w", err)
+	}
+	hasPriority := false
+	for _, row := range rows {
+		if textOf(row["name"]) == "priority" {
+			hasPriority = true
+			break
+		}
+	}
+	if !hasPriority {
+		return nil
+	}
+	if err := s.Execute(ctx, `ALTER TABLE todos DROP COLUMN priority`); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "no such column") {
+			return nil
+		}
+		return fmt.Errorf("移除 todos.priority 列失败: %w", err)
+	}
+	return nil
 }
 
 // ===== 通用执行方法 =====

@@ -34,9 +34,9 @@ import (
 // ===== 常量 =====
 
 const (
-	dlsiteBaseURL      = "https://www.dlsite.com"
-	dlsiteManiaxWork   = dlsiteBaseURL + "/maniax/work/=/product_id/%s.html"
-	dlsiteProWork      = dlsiteBaseURL + "/pro/work/=/product_id/%s.html"
+	dlsiteBaseURL    = "https://www.dlsite.com"
+	dlsiteManiaxWork = dlsiteBaseURL + "/maniax/work/=/product_id/%s.html"
+	dlsiteProWork    = dlsiteBaseURL + "/pro/work/=/product_id/%s.html"
 	// 搜索页模板：per_page 固定 30 —— DLsite 对 per_page 有硬上限（实测传 60/120 也只回 30 条），
 	// 想要更多结果只能翻页，因此后端按 page 逐页取（见 SearchWorks / parseSearchPageCount）。
 	dlsiteSearchManiax = dlsiteBaseURL + "/maniax/fsr/=/language/jp/keyword/%s/work_type_category/game/per_page/%d/page/%d/"
@@ -97,25 +97,25 @@ var previewImageRegex = regexp.MustCompile(`(?i)_img_(main|smp)(\d*)\.[a-z0-9]+$
 // 价格与评分在页面里是 <meta itemprop="…" content="…">，**值在 content 属性上**，
 // 取 .Text() 只会得到空串——这是实测踩过的坑。
 type DLsiteWork struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	AlternateID string    `json:"alternateId,omitempty"` // itemprop="alternateName" 的拼音 slug
-	Maker       string    `json:"maker"`
-	MakerID     string    `json:"makerId,omitempty"`
-	Series      string    `json:"series,omitempty"`
-	SeriesID    string    `json:"seriesId,omitempty"`    // 页面内嵌 JSON 的 series_id，如 SRI0000043774
-	WorkType    string    `json:"workType,omitempty"`    // 作品形式，如「ボイス・ASMR」
-	AgeRating   string    `json:"ageRating,omitempty"`   // 年龄指定，如 R18 / 全年齢
-	FileFormats []string  `json:"fileFormats,omitempty"` // 文件格式，如 WAV / MP3
-	FileSize    string    `json:"fileSize,omitempty"`    // 文件容量，如 16.83GB
-	ReleaseDate string    `json:"releaseDate,omitempty"` // 归一化为 2006-01-02
-	Price       string    `json:"price,omitempty"`       // 现金价格，如 1540
-	Currency    string    `json:"currency,omitempty"`    // 币种，如 JPY
-	PriceUntil  string    `json:"priceUntil,omitempty"`  // 价格有效期（ISO8601）
-	Rating      string    `json:"rating,omitempty"`      // 平均分，如 5
-	RatingCount string    `json:"ratingCount,omitempty"`
-	CoverURL    string    `json:"coverUrl,omitempty"`
-	Summary     string    `json:"summary,omitempty"` // 作品内容（简介）
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	AlternateID string   `json:"alternateId,omitempty"` // itemprop="alternateName" 的拼音 slug
+	Maker       string   `json:"maker"`
+	MakerID     string   `json:"makerId,omitempty"`
+	Series      string   `json:"series,omitempty"`
+	SeriesID    string   `json:"seriesId,omitempty"`    // 页面内嵌 JSON 的 series_id，如 SRI0000043774
+	WorkType    string   `json:"workType,omitempty"`    // 作品形式，如「ボイス・ASMR」
+	AgeRating   string   `json:"ageRating,omitempty"`   // 年龄指定，如 R18 / 全年齢
+	FileFormats []string `json:"fileFormats,omitempty"` // 文件格式，如 WAV / MP3
+	FileSize    string   `json:"fileSize,omitempty"`    // 文件容量，如 16.83GB
+	ReleaseDate string   `json:"releaseDate,omitempty"` // 归一化为 2006-01-02
+	Price       string   `json:"price,omitempty"`       // 现金价格，如 1540
+	Currency    string   `json:"currency,omitempty"`    // 币种，如 JPY
+	PriceUntil  string   `json:"priceUntil,omitempty"`  // 价格有效期（ISO8601）
+	Rating      string   `json:"rating,omitempty"`      // 平均分，如 5
+	RatingCount string   `json:"ratingCount,omitempty"`
+	CoverURL    string   `json:"coverUrl,omitempty"`
+	Summary     string   `json:"summary,omitempty"` // 作品内容（简介）
 	// PreviewImages 是作品页画廊里的大图（第一张是封面 _img_main，之后是 _img_smp1、_img_smp2…）。
 	// 用途：作品详情页的大背景图取第二张（用户 2026-11-23 要求），游戏库卡片仍用第一张封面。
 	PreviewImages []string  `json:"previewImages,omitempty"`
@@ -721,6 +721,11 @@ func extractPreviewImages(doc *goquery.Document) []string {
 		if u, ok := samples[i]; ok {
 			out = append(out, u)
 		}
+	}
+	// 2026-12-19 用户「work界面hero不抓取多余轮播图 取第一张 去除轮播」：
+	// 只保留封面（第 1 张，库卡片用）+ 第一张预览图（第 2 张，hero 用）；其余轮播图不再保留。
+	if len(out) > 2 {
+		out = out[:2]
 	}
 	return out
 }

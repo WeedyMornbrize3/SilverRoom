@@ -158,7 +158,12 @@
           :render-label="renderRichDropdownRow"
           @select="handleAddGameMenuSelect"
         >
-          <n-button :style="addGameButtonStyle" aria-label="添加游戏">
+          <n-button
+            :style="addGameButtonStyle"
+            class="dropdown-trigger"
+            data-dropdown-trigger
+            aria-label="添加游戏"
+          >
             <template #icon>
               <span class="i-lucide-plus icon-sm" aria-hidden="true" />
             </template>
@@ -206,7 +211,7 @@
             <div v-for="item in visibleWorks" :key="itemKey(item)" class="group relative">
               <button
                 type="button"
-                class="lib-card relative block w-full overflow-hidden rounded-none bg-secondary cursor-pointer p-0"
+                class="lib-card relative block w-full overflow-hidden rounded-[16px] bg-secondary cursor-pointer p-0"
                 :class="{ 'lib-selected': isSelected(item) }"
                 :aria-label="
                   batchMode
@@ -602,6 +607,8 @@ const addGameButtonStyle: Record<string, string> = {
   padding: '0 14px',
   fontSize: '13px',
   fontWeight: '500',
+  // 下拉触发器与 stats 的 n-select 对齐：hover/pressed/focus 不改变底色与描边，
+  // 反馈只由「按下缩放 + 波纹」给出 —— 统一由 global.css 的 [data-dropdown-trigger] 变量锁回静息值。
 }
 
 /** 下拉菜单开合状态：控制「添加游戏」箭头上下旋转（2026-12-17 用户第 1 条） */
@@ -667,10 +674,16 @@ const {
 } = useLibraryFilter()
 
 /**
- * 搜索框的**实时输入值**（与已生效的搜索词是两回事：用户要求回车才搜）。
- * 提交时才通过 filterSetQuery 落到已应用条件里，所以打字期间网格不会跳。
+ * 搜索框的**实时输入值**与已生效的搜索词是两回事：
+ *   · 连续打字时网格不跟着每个字符跳 —— 停手 1500ms 后自动生效；
+ *   · 回车 / 点清除按钮立即生效（用户 2026-12-18 口径「回车与清空都立即生效」）。
+ * 提交时通过 filterSetQuery 落到已应用条件里（同时同步抽屉草稿与 localStorage）。
  */
 const searchText = ref(filterApplied.query)
+/** 搜索防抖计时器；回车/清空时先清掉它，避免 1.5 秒后又提交一次旧词 */
+let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined
+/** 上一次真正提交的词：避免「提交后同步输入框」再次触发防抖提交同一句 */
+let lastSubmittedQuery = filterApplied.query
 
 /**
  * 网格真正渲染的列表：搜索 + 各维筛选 + 排序之后的结果。
@@ -697,10 +710,37 @@ const tagOptions = computed(() => buildTagOptions(library.works))
  * （见下面那段）。
  */
 function submitLibrarySearch() {
+  if (searchDebounceTimer !== undefined) {
+    clearTimeout(searchDebounceTimer)
+    searchDebounceTimer = undefined
+  }
   filterSetQuery(searchText.value)
+  lastSubmittedQuery = filterApplied.query
   // 提交后立刻同步一次：setQuery 会 trim，输入框里的前后空格顺手削掉
   searchText.value = filterApplied.query
 }
+
+/**
+ * 输入停止 1500ms 后自动提交（2026-12-18 用户「改为停止输入后1.5秒」）。
+ * 这里只监听**输入框自己的值**，不监听 applied.query —— 后者被提交/抽屉/清空改回时
+ * 已有下面的反向 watch 同步，再走一次防抖只会制造一次多余的提交。
+ */
+watch(searchText, (value) => {
+  if (searchDebounceTimer !== undefined) clearTimeout(searchDebounceTimer)
+  // 清空立即生效（点 ✕ 走 @clear；键盘删空走这里），不等 1.5 秒
+  if (!value.trim()) {
+    submitLibrarySearch()
+    return
+  }
+  searchDebounceTimer = setTimeout(() => {
+    searchDebounceTimer = undefined
+    if (searchText.value === value && value.trim() !== lastSubmittedQuery) submitLibrarySearch()
+  }, 1500)
+})
+
+onUnmounted(() => {
+  if (searchDebounceTimer !== undefined) clearTimeout(searchDebounceTimer)
+})
 
 /**
  * 抽屉里改了条件（含「清除全部」把搜索词清掉）之后，把搜索框的值跟回来。
@@ -981,7 +1021,7 @@ function spawnRipple(card: HTMLElement, event: MouseEvent) {
   // animationend 为主（动画放完立刻收）；再挂一个兜底定时器：
   // 窗口被遮挡/动画被节流时 animationend 可能迟迟不来，不能把水纹节点留在 DOM 里。
   ripple.addEventListener('animationend', () => ripple.remove(), { once: true })
-  window.setTimeout(() => ripple.remove(), 800)
+  window.setTimeout(() => ripple.remove(), 1100)
 }
 
 /** 点卡片：批量模式下只切换选中；平时进作品详情。两种情况都先扩散一圈水纹。 */
@@ -1222,11 +1262,14 @@ onUnmounted(() => {
 .lib-skeleton {
   width: 100%;
   aspect-ratio: 2 / 3;
+  /* 2026-12-19 用户：library 封面与 work 界面封面同圆角（16px） */
+  border-radius: 16px;
+  overflow: hidden;
 }
 
 .lib-skeleton :deep(.n-skeleton) {
   height: 100%;
-  border-radius: 0;
+  border-radius: inherit;
 }
 
 /* ===== 封面卡片（仿 Steam 库卡片，2026-11-25；hover 效果 2026-12-14 换成参考 CSS）=====
@@ -1243,10 +1286,12 @@ onUnmounted(() => {
    浏览器会把 preserve-3d 降级成 flat，这里不影响观感，留着是为了将来去掉 overflow 时不返工。
    半透明色一律 color-mix（UnoCSS 规则是精确匹配，不能写 bg-secondary/50）。 */
 .lib-card {
+  /* 2026-12-19 用户：「library界面cover与work界面cover同圆角数值 变为圆角」：
+     与 .work-hero-cover 同值 16px（覆盖此前 library 卡片容器的方角口径）。 */
+  border-radius: 16px;
   border: 1px solid var(--color-border);
   box-shadow: var(--color-shadow);
-  transform-origin: center top;
-  transform-style: preserve-3d;
+  transform-origin: center;
   transform: translateZ(0);
   transition:
     border-color var(--motion-fast) var(--ease-enter),
@@ -1258,7 +1303,8 @@ onUnmounted(() => {
 
 .lib-card:hover {
   z-index: 2;
-  transform: translateY(-3px) scale(1.05) rotateX(15deg);
+  /* 2026-12-19 改参考风格：去掉 3D 后仰，改为干净的上浮 + 轻微放大 */
+  transform: translateY(-4px) scale(1.03);
   box-shadow: var(--color-shadow-heavy);
 }
 
@@ -1299,11 +1345,11 @@ onUnmounted(() => {
    图跟着卡片一起放大；再叠一层内部缩放会变成 1.05 × 1.045 ≈ 1.1 的两段放大，
    边缘会明显发虚、也和参考不一致。要恢复内部微放大，把下面这条 scale 放回去即可。 */
 .lib-card-img {
-  transition: transform var(--motion-slow) var(--ease-enter);
+  transition: transform var(--motion-base) var(--ease-enter);
 }
 
 .lib-card:hover .lib-card-img {
-  transform: none;
+  transform: scale(1.04);
 }
 
 /* 名称浮层：平时在封面下沿外、透明，hover / 键盘聚焦时淡入。
@@ -1354,7 +1400,7 @@ onUnmounted(() => {
   );
   transform: translate(-50%, -50%) scale(0);
   pointer-events: none;
-  animation: lib-ripple-spread 560ms var(--ease-enter) forwards;
+  animation: lib-ripple-spread 800ms var(--ease-enter) forwards;
 }
 
 @keyframes lib-ripple-spread {

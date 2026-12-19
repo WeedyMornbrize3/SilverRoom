@@ -59,6 +59,22 @@ export const scanApi = {
     return (await ScanService.ScanSubfolders(root)) ?? []
   },
 
+  /**
+   * 按指定子文件夹级数扫 .exe（2026-12-18 用户要求）。
+   * depth >= 1 = 严格取第 N 层；depth <= 0 = 无限递归。
+   * 层级超过目录实际深度时后端直接报错（碰底返回 err），前端照常 toast 提示。
+   */
+  async executablesAtDepth(root: string, depth: number): Promise<GameScanResult> {
+    const result = await ScanService.ScanExecutablesAtDepth(root, depth)
+    if (!result) throw new Error('扫描没有返回结果')
+    return result as GameScanResult
+  },
+
+  /** 按指定子文件夹级数取文件夹名（depth >= 1 = 第 N 层；<= 0 = 递归全部） */
+  async subfoldersAtDepth(root: string, depth: number): Promise<Subfolder[]> {
+    return (await ScanService.ScanSubfoldersAtDepth(root, depth)) ?? []
+  },
+
   /** 系统「选择文件夹」对话框；用户取消返回空串（不是错误） */
   async pickDirectory(title = '选择游戏文件夹'): Promise<string> {
     return (await DialogService.PickDirectory(title)) ?? ''

@@ -268,7 +268,8 @@ export function buildThemeOverrides(t: DesignTokens): GlobalThemeOverrides {
   const selectionLike = {
     heightMedium: '35.2px',
     heightSmall: '28px',
-    borderRadius: '8px',
+    // 2026-12-19 Hikarinagi 改版口径：下拉选择器触发框改胶囊
+    borderRadius: '999px',
     fontSizeMedium: '14px',
     fontWeight: '400',
     textColor: t.textPrimary,
@@ -317,9 +318,10 @@ export function buildThemeOverrides(t: DesignTokens): GlobalThemeOverrides {
     heightSmall: '28px',
     heightTiny: '22px',
     heightLarge: '40px',
-    borderRadiusMedium: '6px',
-    borderRadiusSmall: '4px',
-    borderRadiusLarge: '8px',
+    // 2026-12-19 Hikarinagi 改版口径：按钮改胶囊（圆角 999px），与参考页的胶囊按钮一致
+    borderRadiusMedium: '999px',
+    borderRadiusSmall: '999px',
+    borderRadiusLarge: '999px',
     fontSizeMedium: '14px',
     fontSizeSmall: '12px',
     fontSizeTiny: '12px',
@@ -511,9 +513,8 @@ export function buildThemeOverrides(t: DesignTokens): GlobalThemeOverrides {
       titleTextColor: t.textPrimary,
       borderColor: t.border,
       actionColor: t.bgSecondary,
-      // 2026-12-17 用户第 7 条：大部分卡片改圆角 10px（work 页卡片与 library 页卡片容器
-      // 在各自页面里单独覆盖回方角）。此前全站方形（2026-11-25 定）。
-      borderRadius: '10px',
+      // 2026-12-19 Hikarinagi 改版口径：卡片圆角按参考改为 16px（覆盖此前 10px / 方角口径）。
+      borderRadius: '16px',
       paddingMedium: '16px',
       paddingSmall: '12px',
       titleFontSizeMedium: '15px',

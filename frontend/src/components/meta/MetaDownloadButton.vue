@@ -44,6 +44,7 @@
         >
           <n-button
             type="primary"
+            data-dropdown-trigger
             :disabled="launching || running"
             :title="`启动方式：${modeLabel}`"
             :aria-label="`启动方式：${modeLabel}，点击切换`"

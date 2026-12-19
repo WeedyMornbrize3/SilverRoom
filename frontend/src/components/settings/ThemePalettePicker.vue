@@ -29,6 +29,7 @@
         <button
           type="button"
           class="palette-disc"
+          data-dropdown-trigger
           :style="{ background: quadrantBg }"
           :title="`主题配色：${presetName}`"
           :aria-label="`主题配色：${presetName}，点击选择配色`"
@@ -73,7 +74,14 @@
           placement="bottom-start"
           @update:value="themeStore.setThemeId"
         >
-          <button type="button" class="palette-hub" title="选择配色" aria-label="选择配色" :aria-expanded="presetOpen">
+          <button
+            type="button"
+            class="palette-hub"
+            data-dropdown-trigger
+            title="选择配色"
+            aria-label="选择配色"
+            :aria-expanded="presetOpen"
+          >
             <span
               class="i-lucide-chevron-down icon-xs palette-hub-arrow"
               :class="{ 'palette-hub-arrow--open': presetOpen }"
@@ -181,12 +189,6 @@ const presetOptions = computed(() => [
   transition: box-shadow var(--motion-fast) var(--ease-enter);
 }
 
-.palette-disc:hover {
-  box-shadow:
-    0 0 0 1px var(--color-brand-text),
-    inset 0 0 0 1px color-mix(in srgb, var(--color-text-on-image) 22%, transparent);
-}
-
 /* 四个象限 hit-area：透明、覆盖圆的一半，只在自定义态渲染 */
 .palette-quadrant {
   position: absolute;
@@ -231,9 +233,9 @@ const presetOptions = computed(() => [
     box-shadow var(--motion-fast) var(--ease-enter);
 }
 
-.palette-hub:hover {
-  color: var(--color-brand-text);
-  box-shadow: 0 0 0 1px var(--color-brand-text);
+/* hub 用 translate 居中，按下时不能丢掉它（全局的 scale(.97) 会覆盖 transform） */
+.palette-hub[data-dropdown-trigger]:active:not(:disabled) {
+  transform: translate(-50%, -50%) scale(0.97);
 }
 
 /* 下拉箭头：展开时旋转 180°（2026-12-17 用户「所有下拉框的箭头添加旋转css」） */

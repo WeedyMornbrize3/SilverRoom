@@ -85,6 +85,50 @@
         />
         <p class="m-0 text-xs text-tertiary leading-relaxed">{{ modeHint }}</p>
       </div>
+
+      <!-- 子文件夹级数（2026-12-18 用户要求）：三档用滑块，按层时再填正整数；
+           层数超过目录实际深度后端直接报错，前端 toast 显示，不静默返回空列表。
+           刻意不写 localStorage —— 用户明确「不记住上次值」。 -->
+      <div class="flex flex-col gap-3">
+        <span class="text-sm text-secondary">扫描级数</span>
+        <SegmentedControl
+          :model-value="scan.depthMode"
+          :options="DEPTH_OPTIONS"
+          aria-label="扫描级数"
+          block
+          :disabled="scan.scanning"
+          @update:model-value="onDepthModeChange"
+        />
+        <!-- 2026-12-19 用户「按层查找 exe N 中间与周围选项间隔调大」：
+             行内「第 / 步进器 / 层（提示）」间距 20px，步进器内 −、N、+ 之间 8px。 -->
+        <div v-if="scan.depthMode === 'level'" class="flex items-center gap-5">
+          <span class="text-xs text-tertiary shrink-0">第</span>
+          <!-- 层数选择：左减 / 右加，淡色背景（2026-12-18 用户「N选择左-右+单色背景按钮」） -->
+          <div class="depth-stepper" role="group" aria-label="扫描层数">
+            <n-button
+              size="large"
+              class="depth-stepper-btn"
+              :disabled="scan.scanning || scan.depth <= 1"
+              aria-label="减少一层"
+              @click="stepDepth(-1)"
+            >
+              <span class="i-lucide-minus icon-sm" aria-hidden="true" />
+            </n-button>
+            <span class="depth-stepper-value tabular-nums" aria-live="polite">{{ scan.depth }}</span>
+            <n-button
+              size="large"
+              class="depth-stepper-btn"
+              :disabled="scan.scanning"
+              aria-label="增加一层"
+              @click="stepDepth(1)"
+            >
+              <span class="i-lucide-plus icon-sm" aria-hidden="true" />
+            </n-button>
+          </div>
+          <span class="text-xs text-tertiary shrink-0">层（超过目录深度会报错）</span>
+        </div>
+        <p class="m-0 text-xs text-tertiary leading-relaxed">{{ depthHint }}</p>
+      </div>
     </template>
 
     <p v-else class="m-0 text-sm text-tertiary leading-relaxed">
@@ -304,7 +348,7 @@
 import { computed, ref } from 'vue'
 import { NButton, NCheckbox, NInput, NModal, NSpin, NTag } from 'naive-ui'
 import { useScanStore } from '../../stores/scanStore'
-import type { FolderScanMode, ScanMatch, ScanStoreResult } from '../../stores/scanStore'
+import type { FolderScanDepthMode, FolderScanMode, ScanMatch, ScanStoreResult } from '../../stores/scanStore'
 import { toastError } from '../../utils/toast'
 import type { LibrarySource } from '../../services/libraryService'
 import { LIBRARY_SOURCES, sourceLabelOf } from '../../services/sources'
@@ -327,8 +371,24 @@ const MODE_OPTIONS = [
   { value: 'folder', label: '按文件夹名' },
 ]
 
+/** 三档级数：一级（原行为）/ 按层（严格第 N 层）/ 无限递归 */
+const DEPTH_OPTIONS = [
+  { value: 'one', label: '一级' },
+  { value: 'level', label: '按层' },
+  { value: 'recursive', label: '无限递归' },
+]
+
 function onModeChange(value: string | number | boolean) {
   scan.setMode(value as FolderScanMode)
+}
+
+function onDepthModeChange(value: string | number | boolean) {
+  scan.setDepthMode(value as FolderScanDepthMode)
+}
+
+/** 左右按钮调层数：下限 1，上限不设（超深由后端「碰底报错」告诉用户） */
+function stepDepth(delta: number) {
+  scan.setDepth(scan.depth + delta)
 }
 
 /** 两种识别方式的差别（多源匹配 + 主源在扫描前弹窗里选） */
@@ -337,6 +397,23 @@ const modeHint = computed(() =>
     ? '扫描每个一级子文件夹里的 .exe，用 exe 文件名当游戏名；不递归，也不含根目录自己的 .exe。扫描前会让你选择主数据源，默认查询全部数据源。'
     : '只读目录第一层，直接用子文件夹名当游戏名。扫描前会让你选择主数据源，默认查询全部数据源；其他来源的结果只用来补缺。',
 )
+
+/** 级数说明：按层严格只取第 N 层，递归会钻到底（找到 exe 的文件夹不再往下钻） */
+const depthHint = computed(() => {
+  if (scan.depthMode === 'recursive') {
+    return scan.mode === 'exe'
+      ? '无限递归：任何一层直接含 .exe 的文件夹都算一个游戏；找到 exe 后不再往它的子目录找。'
+      : '无限递归：列出所有层级的文件夹，用文件夹名当游戏名。'
+  }
+  if (scan.depthMode === 'level') {
+    return scan.mode === 'exe'
+      ? `严格取第 ${scan.depth} 层文件夹里的 .exe；中间层的 exe 不算。层数超过目录深度会报错。`
+      : `严格取第 ${scan.depth} 层的文件夹名当游戏名；层数超过目录深度会报错。`
+  }
+  return scan.mode === 'exe'
+    ? '只扫描一级子文件夹里的 .exe（原有行为）。'
+    : '只读一级子文件夹名（原有行为）。'
+})
 
 const emptyHint = computed(() => {
   if (scan.source === 'steam') {
@@ -424,6 +501,41 @@ async function storeSelected() {
 </script>
 
 <style scoped>
+/* ===== 层数选择：左减 / 右加 + 淡色单色背景（2026-12-18 用户） ===== */
+.depth-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--color-bg-secondary);
+}
+
+.depth-stepper-btn {
+  --n-width: 36px;
+  --n-height: 36px;
+  --n-color: var(--color-bg-secondary);
+  --n-color-hover: var(--color-bg-tertiary);
+  --n-color-pressed: var(--color-bg-tertiary);
+  --n-color-focus: var(--color-bg-secondary);
+  --n-text-color: var(--color-text-primary);
+  --n-text-color-hover: var(--color-text-primary);
+  --n-text-color-pressed: var(--color-text-primary);
+  --n-text-color-focus: var(--color-text-primary);
+  --n-border: none;
+  --n-border-hover: none;
+  --n-border-pressed: none;
+  --n-border-focus: none;
+}
+
+.depth-stepper-value {
+  min-width: 34px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
 /* 来源文字：图标 + 名称同一行，和行内编号一样是辅助信息 */
 .src-label {
   display: inline-flex;

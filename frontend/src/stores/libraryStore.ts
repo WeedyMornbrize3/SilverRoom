@@ -96,6 +96,8 @@ export const useLibraryStore = defineStore('library', () => {
       works.value = await libraryApi.list()
       loaded.value = true
       await loadCovers()
+      // 封面补缺后台跑，不阻塞首屏；失败静默，下次进入再试
+      void backfillMissingCovers()
       return true
     } catch (err) {
       error.value = `读取游戏库失败：${toMessage(err)}`
@@ -122,12 +124,12 @@ export const useLibraryStore = defineStore('library', () => {
   }
 
   /** 只取封面（新入库的作品、或封面刚下载完时单独调） */
-  async function loadCovers() {
+  async function loadCovers(force = false) {
     // 逐条 await 会串行几十次 IPC；这里一次性并发，失败了那条就先留空
     const entries = await Promise.all(
       works.value.map(async (work) => {
         const key = coverKey(work)
-        if (covers.value[key]) return [key, covers.value[key]] as const
+        if (!force && covers.value[key]) return [key, covers.value[key]] as const
         try {
           const url = await libraryApi.coverDataUrl(work.workId, work.source as LibrarySource)
           return [key, url] as const
@@ -233,6 +235,28 @@ export const useLibraryStore = defineStore('library', () => {
     }
   }
 
+  /**
+   * 给缺本地封面的作品补封面（2026-12-18 用户要求「下次进入重新抓取」）。
+   * 库页 load() 成功之后自动调一次；失败不写任何状态，下次进入自然会再试。
+   * 模块级 promise 防止多个页面/多次 load 同时发起同一批补图。
+   */
+  let backfillPromise: Promise<void> | null = null
+  function backfillMissingCovers(): Promise<void> {
+    if (backfillPromise) return backfillPromise
+    backfillPromise = (async () => {
+      if (!works.value.some((work) => !work.coverAbsPath)) return
+      try {
+        const result = await libraryApi.ensureWorkImages()
+        if (result.filled > 0) await loadCovers(true)
+      } catch {
+        // 自动补图失败不打扰用户：显示层还有 hero 裁切兜底，下次进入再试
+      }
+    })().finally(() => {
+      backfillPromise = null
+    })
+    return backfillPromise
+  }
+
   /** 判断某个作品是否已在库里（作品库详情用） */
   function has(workId: string, source?: string): boolean {
     return works.value.some(
@@ -261,6 +285,7 @@ export const useLibraryStore = defineStore('library', () => {
     heroFor,
     removeMany,
     refreshCover,
+    backfillMissingCovers,
     has,
   }
 })

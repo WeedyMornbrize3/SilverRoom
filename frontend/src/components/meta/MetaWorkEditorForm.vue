@@ -194,6 +194,13 @@
                 <n-button size="tiny" :loading="meta.imageSaving" @click="pick('cover')">
                   选择图片…
                 </n-button>
+                <n-button
+                  size="tiny"
+                  :disabled="meta.imageSaving || !coverPreview"
+                  @click="startCrop('cover')"
+                >
+                  裁剪
+                </n-button>
                 <!-- 手填/粘贴路径之后要有个明确的提交口：系统文件框是可选路径，不是唯一路径
                      （用户要求「或者直接使用绝对路径获得图像」）。
                      这一路默认按「只记路径」走，不复制 —— 用户既然手输了外部路径，
@@ -230,6 +237,13 @@
               <div class="work-image-actions">
                 <n-button size="tiny" :loading="meta.imageSaving" @click="pick('hero')">
                   选择图片…
+                </n-button>
+                <n-button
+                  size="tiny"
+                  :disabled="meta.imageSaving || !meta.heroSrc"
+                  @click="startCrop('hero')"
+                >
+                  裁剪
                 </n-button>
                 <n-button
                   size="tiny"
@@ -332,6 +346,16 @@
         </div>
       </div>
     </n-modal>
+
+    <!-- 裁剪当前封面 / hero（2026-12-19 需求③）：与 hero 右键、游戏库封面右键共用弹窗 -->
+    <WorkImageCropModal
+      v-model:show="cropOpen"
+      :kind="cropKind"
+      :src="cropSrc"
+      :saving="meta.imageSaving"
+      :original-src="cropOriginalSrc"
+      @confirm="applyCrop"
+    />
   </div>
 </template>
 
@@ -344,6 +368,7 @@ import type { WorkImageKind } from '../../services/libraryService'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { useMetaStore } from '../../stores/metaStore'
 import { toastError } from '../../utils/toast'
+import WorkImageCropModal from './WorkImageCropModal.vue'
 
 const meta = useMetaStore()
 const library = useLibraryStore()
@@ -574,6 +599,11 @@ const confirmOpen = ref(false)
 const pendingKind = ref<WorkImageKind>('cover')
 /** 这次选中的文件（选完先记着，等用户在确认框里拍板再动作） */
 const pendingPath = ref('')
+/** 裁剪当前图：弹窗开关 / 裁的是哪张 / 原图 data URL */
+const cropOpen = ref(false)
+const cropKind = ref<WorkImageKind>('cover')
+const cropSrc = ref('')
+const cropOriginalSrc = ref('')
 
 /** 封面缩略图：优先后端刚返回的那张（metaStore.workCoverSrc），
     其次游戏库缓存的封面，最后退回元数据里的远程封面 URL */
@@ -683,6 +713,45 @@ async function submitManual(kind: WorkImageKind) {
   await applyPick(false)
 }
 
+/**
+ * 点「裁剪」：优先向后端要原图备份（.orig，裁剪前的版本）作为裁剪源
+ * （2026-12-19 用户「裁剪添加使用原图裁剪」），没有备份时用当前显示的图兜底。
+ */
+async function startCrop(kind: WorkImageKind) {
+  if (!canEdit.value || meta.imageSaving) return
+  const current = meta.work
+  if (!current) return
+  let currentSrc = kind === 'hero' ? meta.heroSrc : coverPreview.value
+  let originalSrc = ''
+  try {
+    const source = await libraryApi.workImageCropSource(current.id, kind, meta.source)
+    if (source.currentUrl) currentSrc = source.currentUrl
+    originalSrc = source.originalUrl
+  } catch {
+    // 取原图失败就退回当前显示图
+  }
+  if (!currentSrc && !originalSrc) {
+    toastError(kind === 'hero' ? '当前没有可裁剪的 hero 图像' : '当前没有可裁剪的封面')
+    return
+  }
+  if (meta.work?.id !== current.id) return
+  cropKind.value = kind
+  cropSrc.value = currentSrc
+  cropOriginalSrc.value = originalSrc
+  cropOpen.value = true
+}
+
+/** 裁剪确认：写入 covers/ 并替换指针；封面成功后同步游戏库卡片缓存 */
+async function applyCrop(dataUrl: string) {
+  const kind = cropKind.value
+  const ok = await meta.setWorkImageData(kind, dataUrl)
+  if (!ok) return
+  cropOpen.value = false
+  if (kind === 'cover' && meta.work) {
+    void library.refreshCover(meta.work.id, meta.source)
+  }
+}
+
 // 换作品后清掉待确认状态：上一个作品的路径绝不能被带到下一个作品上。
 // 注意这里与下面那个「回填」watch 监听的是同一个来源，Vue 按创建顺序执行，
 // 先清空、再由下面那个按新作品填回来，所以顺序不能调换。
@@ -690,6 +759,9 @@ watch(
   () => meta.work?.id,
   () => {
     confirmOpen.value = false
+    cropOpen.value = false
+    cropSrc.value = ''
+    cropOriginalSrc.value = ''
     pendingPath.value = ''
     coverPath.value = ''
     heroPath.value = ''

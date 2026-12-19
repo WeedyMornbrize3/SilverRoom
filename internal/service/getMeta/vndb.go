@@ -402,6 +402,11 @@ func (s *MetaService) fetchVndbWork(ctx context.Context, rawID string) (map[stri
 		return nil, fmt.Errorf("VNDB 上找不到编号 %s 的作品", id)
 	}
 	vn := vnResp.Results[0]
+	// 2026-12-19 用户「work界面hero不抓取多余轮播图 取第一张 去除轮播」：
+	// hero 只用第一张截图；多余的截图不再保留到下游（previewImages / raw_json 都只留这一张）。
+	if len(vn.Screenshots) > 1 {
+		vn.Screenshots = vn.Screenshots[:1]
+	}
 
 	// releases / characters 各自独立容错：核心 VN 已经拿到了，附加数据失败不该让整条详情失败。
 	releases := make([]vndbRelease, 0)

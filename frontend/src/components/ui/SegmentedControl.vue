@@ -2,7 +2,7 @@
      分段控件（互斥选项的胶囊滑块）—— 参考 dsh-ui-design 知识库「分段控件」：
        · 2~5 个互斥选项的胶囊轨道（padding 3px、圆角 999px）；
        · 选中项背后一块实心指示块，切换时按 left / width 以
-         0.32s cubic-bezier(.2,.8,.25,1) 平滑滑到目标项（不是每个按钮各亮一次）；
+         0.48s cubic-bezier(.2,.8,.25,1) 平滑滑到目标项（不是每个按钮各亮一次）；
        · 轨道底色用 color-mix(text 9% + card) + inset 描边，浅色主题下不会和背景融在一起；
        · 指示块 = 品牌色，选中文字 = on-brand（深色主题的 brand 是浅色，写死白字会消失）；
        · ← / → 方向键移动选中并 focus；每个按钮 aria-pressed；容器 role="group"。
@@ -207,8 +207,8 @@ watch(
   border-radius: 999px;
   background: var(--color-primary);
   transition:
-    left 0.32s cubic-bezier(0.2, 0.8, 0.25, 1),
-    width 0.32s cubic-bezier(0.2, 0.8, 0.25, 1);
+    left 0.48s cubic-bezier(0.2, 0.8, 0.25, 1),
+    width 0.48s cubic-bezier(0.2, 0.8, 0.25, 1);
   will-change: left, width;
   pointer-events: none;
 }
@@ -231,7 +231,7 @@ watch(
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: color 0.24s cubic-bezier(0.2, 0.8, 0.25, 1);
+  transition: color 0.36s cubic-bezier(0.2, 0.8, 0.25, 1);
 }
 
 .seg-opt:disabled {

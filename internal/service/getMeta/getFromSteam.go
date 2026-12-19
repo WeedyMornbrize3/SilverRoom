@@ -236,6 +236,11 @@ func buildSteamWork(appID string, raw json.RawMessage) (map[string]any, error) {
 	// 原始数据整份留着：作品信息界面以后要改，到时直接读这里，不用重新抓
 	rawMap := map[string]any{}
 	_ = json.Unmarshal(raw, &rawMap)
+	// 2026-12-19 用户「work界面hero不抓取多余轮播图 取第一张 去除轮播」：
+	// Steam 截图只留第一张作为 hero 候选，其余轮播截图不再存进 raw_json。
+	if shots, ok := rawMap["screenshots"].([]any); ok && len(shots) > 1 {
+		rawMap["screenshots"] = shots[:1]
+	}
 
 	developers := trimList(data.Developers)
 	publishers := trimList(data.Publishers)

@@ -199,6 +199,15 @@ export interface WorkImageResult {
   heroDataUrl?: string
 }
 
+/** setWorkImageData 的入参（对应后端 WorkImageDataRequest）：前端裁剪导出的 data URL */
+export interface SetWorkImageDataOptions {
+  workId: string
+  kind: WorkImageKind
+  /** data:image/webp;base64,...（canvas.toDataURL 的结果） */
+  dataUrl: string
+  source?: LibrarySource
+}
+
 export const libraryApi = {
   /**
    * 取一个作品：**缓存优先**（只读）。
@@ -269,6 +278,26 @@ export const libraryApi = {
     return ensure<LibraryMeta>(result as LibraryMeta | null, '保存失败：后端未返回作品数据')
   },
 
+  /**
+   * 给缺封面的作品补封面（2026-12-18）。
+   * workId 为空 = 全库扫一遍；force=true = 强制联网重抓元数据（右键「重新获取封面」）。
+   * 已有本地封面的作品绝不会被覆盖（用户手动换过的图优先）。
+   */
+  async ensureWorkImages(
+    workId = '',
+    source: LibrarySource = LIBRARY_SOURCE_DLSITE,
+    force = false,
+  ): Promise<{ checked: number; filled: number; skipped: number; failed: number; details: string }> {
+    const result = await LibraryService.EnsureWorkImages(workId, source, force)
+    return (result ?? { checked: 0, filled: 0, skipped: 0, failed: 0, details: '' }) as {
+      checked: number
+      filled: number
+      skipped: number
+      failed: number
+      details: string
+    }
+  },
+
   /** 从游戏库删掉一条记录（磁盘上的图片不动） */
   async remove(workId: string, source: LibrarySource = LIBRARY_SOURCE_DLSITE): Promise<void> {
     await LibraryService.Remove(workId, source)
@@ -304,6 +333,39 @@ export const libraryApi = {
       copyInto: options.copyInto ?? false,
     })
     return ensure<WorkImageResult>(result as WorkImageResult | null, '换图失败：后端未返回结果')
+  },
+
+  /**
+   * 保存裁剪后的图片（2026-12-19 裁剪功能）：后端会把当前图备份成 covers/ 下的
+   * `.orig` 副本，再把裁剪结果写入规范文件名并替换指针（外部原图不删）。
+   */
+  async setWorkImageData(options: SetWorkImageDataOptions): Promise<WorkImageResult> {
+    const result = await LibraryService.SetWorkImageData({
+      workId: options.workId,
+      source: options.source ?? LIBRARY_SOURCE_DLSITE,
+      kind: options.kind,
+      dataUrl: options.dataUrl,
+    })
+    return ensure<WorkImageResult>(result as WorkImageResult | null, '保存裁剪图片失败：后端未返回结果')
+  },
+
+  /**
+   * 裁剪弹窗的源图（2026-12-19 用户「裁剪添加使用原图裁剪」+「没有在前端看到接口」）：
+   * 同时返回 originalUrl（.orig 原图备份，没有备份时为空串）与 currentUrl（当前图中的
+   * 本地文件，裁剪后就是裁剪结果），前端弹窗里让用户显式选「原图 / 当前图」。
+   */
+  async workImageCropSource(
+    workId: string,
+    kind: WorkImageKind,
+    source: LibrarySource = LIBRARY_SOURCE_DLSITE,
+  ): Promise<{ originalUrl: string; currentUrl: string }> {
+    const result = (await LibraryService.WorkImageCropSource(workId, source, kind)) as
+      | { originalUrl?: string; currentUrl?: string }
+      | null
+    return {
+      originalUrl: typeof result?.originalUrl === 'string' ? result.originalUrl : '',
+      currentUrl: typeof result?.currentUrl === 'string' ? result.currentUrl : '',
+    }
   },
 
   /**
@@ -400,5 +462,24 @@ export const libraryApi = {
   ): Promise<number> {
     const result = await LibraryService.SetUserRating(workId, source, rating)
     return typeof result === 'number' && Number.isFinite(result) ? result : 0
+  },
+
+  // ===== 收藏（预留接口，2026-12-19 用户「收藏功能未来会加 留下 api 空接口 未来实现」）=====
+  // 后端 LibraryService.GetFavorite 目前恒返回 false，SetFavorite 返回「收藏功能尚未实现」。
+  // 界面上的收藏按钮当前是占位（点击 toast「收藏功能开发中」）；以后实现时替换后端方法体即可。
+  async getFavorite(
+    workId: string,
+    source: LibrarySource = LIBRARY_SOURCE_DLSITE,
+  ): Promise<boolean> {
+    const result = await LibraryService.GetFavorite(source, workId)
+    return result === true
+  },
+
+  async setFavorite(
+    workId: string,
+    favorite: boolean,
+    source: LibrarySource = LIBRARY_SOURCE_DLSITE,
+  ): Promise<void> {
+    await LibraryService.SetFavorite(source, workId, favorite)
   },
 }

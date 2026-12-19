@@ -14,11 +14,10 @@
       <h2 class="text-xl font-semibold text-primary m-0">TODO 列表</h2>
     </header>
 
-    <!-- 统计 + 新建优先级（有数据时才出现） -->
+    <!-- 统计（有数据时才出现）；新建优先级 2026-12-19 随优先级功能移除 -->
     <Transition name="fade-rise">
       <div v-if="hasTodos" class="flex items-center gap-3 flex-shrink-0">
         <TodoStats :todos="todoStore.filteredTodos" class="flex-1 min-w-0" />
-        <TodoPrioritySelector class="flex-shrink-0" />
       </div>
     </Transition>
 
@@ -156,9 +155,10 @@
            但列表行需要可点的呼吸感，不做「只靠 1px 边框」的贴边堆叠。 -->
       <TransitionGroup v-else name="list" tag="div" class="relative flex flex-col gap-2">
         <TodoItem
-          v-for="todo in todoStore.filteredTodos"
+          v-for="(todo, index) in todoStore.filteredTodos"
           :key="todo.id"
           :todo="todo"
+          :sequence="index + 1"
           :selected="selectedIds.includes(todo.id)"
           :is-updating="busyIds.has(todo.id)"
           :is-deleting="busyIds.has(todo.id)"
@@ -184,7 +184,6 @@ import { toastError, toastSuccess } from '../../utils/toast'
 import TodoInput from './TodoInput.vue'
 import TodoItem from './TodoItem.vue'
 import TodoStats from './TodoStats.vue'
-import TodoPrioritySelector from './TodoPrioritySelector.vue'
 import FilterBar from './FilterBar.vue'
 
 const todoStore = useTodoStore()
@@ -211,7 +210,6 @@ function toggleFilterPanel() {
 const activeFilterCount = computed(() => {
   const f = todoStore.filters
   let n = 0
-  if (f.priority !== null) n++
   if (f.time !== 'all') n++
   return n
 })
@@ -255,7 +253,7 @@ const deleting = ref(false)
 // 理由：筛选会换掉列表里可见的条目，留着旧选择会造成
 // 「看不见的选中项被批量删除带上」，极易误操作。
 watch(
-  () => [todoStore.filters.priority, todoStore.filters.time],
+  () => todoStore.filters.time,
   () => {
     clearSelection()
   }

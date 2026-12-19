@@ -3,7 +3,7 @@
 // TODO 自定义排序（sort_order）测试：
 //  1. Create 新条目置顶：sort_order = 当前最小值 - 1，GetAll / GetByStatus 都按它排在前面；
 //  2. Reorder 按给定 id 顺序持久化 0,1,2...，GetAll 与 GetByStatus 都按自定义顺序返回
-//     （不再受 priority / created_at 影响）；
+//     （不再受 created_at 影响；priority 字段已于 2026-12-19 按用户要求整个移除）；
 //  3. Reorder 空数组是安全的 no-op。
 //
 // 复用 library_remove_test.go 里的 newTestDB（真实临时 SQLite 文件）。
@@ -25,7 +25,6 @@ func newTodoTestService(t *testing.T) (*TodoService, context.Context) {
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		title TEXT NOT NULL,
 		description TEXT,
-		priority INTEGER DEFAULT 1,
 		completed INTEGER DEFAULT 0,
 		sort_order INTEGER DEFAULT 0,
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -36,9 +35,9 @@ func newTodoTestService(t *testing.T) (*TodoService, context.Context) {
 	return &TodoService{DB: db}, ctx
 }
 
-func createTodoForTest(t *testing.T, svc *TodoService, ctx context.Context, title string, priority int) *model.Todo {
+func createTodoForTest(t *testing.T, svc *TodoService, ctx context.Context, title string) *model.Todo {
 	t.Helper()
-	todo, err := svc.Create(ctx, model.CreateTodoDTO{Title: title, Priority: priority})
+	todo, err := svc.Create(ctx, model.CreateTodoDTO{Title: title})
 	if err != nil {
 		t.Fatalf("创建 TODO %q 失败: %v", title, err)
 	}
@@ -68,9 +67,9 @@ func sameIDs(a, b []int64) bool {
 func TestTodoCreatePlacesNewItemOnTop(t *testing.T) {
 	svc, ctx := newTodoTestService(t)
 
-	first := createTodoForTest(t, svc, ctx, "第一条", 0)
-	second := createTodoForTest(t, svc, ctx, "第二条", 1)
-	third := createTodoForTest(t, svc, ctx, "第三条", 2)
+	first := createTodoForTest(t, svc, ctx, "第一条")
+	second := createTodoForTest(t, svc, ctx, "第二条")
+	third := createTodoForTest(t, svc, ctx, "第三条")
 
 	if first.SortOrder != -1 || second.SortOrder != -2 || third.SortOrder != -3 {
 		t.Fatalf("新条目 sort_order 应依次为 -1,-2,-3，实际 %d,%d,%d",
@@ -83,7 +82,7 @@ func TestTodoCreatePlacesNewItemOnTop(t *testing.T) {
 	}
 	want := []int64{third.ID, second.ID, first.ID}
 	if got := todoIDs(all); !sameIDs(got, want) {
-		t.Errorf("GetAll 顺序 = %v，期望 %v（新条目在最上面，不按优先级重排）", got, want)
+		t.Errorf("GetAll 顺序 = %v，期望 %v（新条目在最上面）", got, want)
 	}
 
 	pending, err := svc.GetByStatus(ctx, false)
@@ -98,9 +97,9 @@ func TestTodoCreatePlacesNewItemOnTop(t *testing.T) {
 func TestTodoReorderPersistsAndGetAllFollowsOrder(t *testing.T) {
 	svc, ctx := newTodoTestService(t)
 
-	low := createTodoForTest(t, svc, ctx, "低优", 0)
-	mid := createTodoForTest(t, svc, ctx, "中优", 1)
-	high := createTodoForTest(t, svc, ctx, "高优", 2)
+	low := createTodoForTest(t, svc, ctx, "低优")
+	mid := createTodoForTest(t, svc, ctx, "中优")
+	high := createTodoForTest(t, svc, ctx, "高优")
 
 	// 把低优拖到最前，高优拖到最后：顺序必须完全由 sort_order 决定
 	newOrder := []int64{low.ID, mid.ID, high.ID}
@@ -166,9 +165,9 @@ func TestTodoReorderPersistsAndGetAllFollowsOrder(t *testing.T) {
 func TestTodoReorderUnknownIDIsIgnored(t *testing.T) {
 	svc, ctx := newTodoTestService(t)
 
-	a := createTodoForTest(t, svc, ctx, "A", 1)
-	b := createTodoForTest(t, svc, ctx, "B", 1)
-	c := createTodoForTest(t, svc, ctx, "C", 1) // 不在 ids 里：保持原 sort_order(-3) 不变，仍在最前
+	a := createTodoForTest(t, svc, ctx, "A")
+	b := createTodoForTest(t, svc, ctx, "B")
+	c := createTodoForTest(t, svc, ctx, "C") // 不在 ids 里：保持原 sort_order(-3) 不变，仍在最前
 
 	// 含一个不存在的 id：不应报错；UPDATE 影响 0 行而已
 	if err := svc.Reorder(ctx, []int64{b.ID, 999999, a.ID}); err != nil {

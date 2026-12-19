@@ -7,7 +7,7 @@
      原始数据都在 raw_json 的 vndb / vndbReleases / vndbCharacters 里。 -->
 <template>
   <div class="vndb-extra">
-    <section v-if="releases.length" class="vndb-block">
+    <section v-if="show('releases') && releases.length" class="vndb-block">
       <h3 class="vndb-block-title">
         发行信息 <span class="vndb-count">{{ releases.length }}</span>
       </h3>
@@ -33,7 +33,7 @@
       </div>
     </section>
 
-    <section v-if="characters.length" class="vndb-block">
+    <section v-if="show('characters') && characters.length" class="vndb-block">
       <h3 class="vndb-block-title">
         角色 <span class="vndb-count">{{ characters.length }}</span>
       </h3>
@@ -62,7 +62,7 @@
       </ul>
     </section>
 
-    <section v-if="staffGroups.length" class="vndb-block">
+    <section v-if="show('staff') && staffGroups.length" class="vndb-block">
       <h3 class="vndb-block-title">制作人员</h3>
       <dl class="vndb-staff">
         <template v-for="group in staffGroups" :key="group.role">
@@ -72,7 +72,7 @@
       </dl>
     </section>
 
-    <section v-if="vn.relations?.length" class="vndb-block">
+    <section v-if="show('relations') && vn.relations?.length" class="vndb-block">
       <h3 class="vndb-block-title">
         关联作品 <span class="vndb-count">{{ vn.relations.length }}</span>
       </h3>
@@ -99,11 +99,19 @@ const props = withDefaults(
     vn: VndbVn
     releases?: VndbRelease[]
     characters?: VndbCharacter[]
+    /** 只渲染指定区块（2026-12-19 work 改版：角色放主栏、发行/制作/关联放左窄栏）；
+       不传 = 全部渲染（兼容旧调用） */
+    sections?: Array<'releases' | 'characters' | 'staff' | 'relations'>
   }>(),
-  { releases: () => [], characters: () => [] },
+  { releases: () => [], characters: () => [], sections: undefined },
 )
 
 const emit = defineEmits<{ open: [id: string] }>()
+
+function show(name: 'releases' | 'characters' | 'staff' | 'relations'): boolean {
+  if (!props.sections) return true
+  return props.sections.includes(name)
+}
 
 const releases = computed(() => props.releases ?? [])
 const characters = computed(() => props.characters ?? [])
@@ -298,22 +306,19 @@ function relationLabel(relation: string): string {
 
 <style scoped>
 .vndb-extra {
-  margin-top: 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 18px;
 }
 
 .vndb-block {
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  padding: 12px 14px;
-  background: color-mix(in srgb, var(--color-bg-card) 75%, transparent);
+  /* 2026-12-19 work 改版：区块本身不再套第二层卡片（外层已有卡片），只做标题 + 内容 */
+  min-width: 0;
 }
 
 .vndb-block-title {
-  margin: 0 0 10px;
-  font-size: 13px;
+  margin: 0 0 12px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--color-text-primary);
 }
@@ -417,9 +422,9 @@ function relationLabel(relation: string): string {
 .vndb-char {
   display: flex;
   gap: 10px;
-  padding: 8px;
+  padding: 10px;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: 12px;
   background: color-mix(in srgb, var(--color-bg-secondary) 55%, transparent);
 }
 
@@ -427,7 +432,7 @@ function relationLabel(relation: string): string {
   width: 52px;
   height: 66px;
   flex-shrink: 0;
-  border-radius: 4px;
+  border-radius: 8px;
   overflow: hidden;
   background: var(--color-bg-tertiary);
   display: flex;

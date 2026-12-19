@@ -27,6 +27,13 @@ import { toastError } from '../utils/toast'
 
 export type ScanSource = 'steam' | 'folder'
 export type FolderScanMode = 'exe' | 'folder'
+/**
+ * 本地文件夹扫描的层级模式（2026-12-18 用户要求「子文件夹级数可控」）：
+ *   · one       = 只看一级子文件夹（原有行为，默认）；
+ *   · level     = 严格取第 depth 层（层数由用户输入，不记住上次值）；
+ *   · recursive = 无限递归找 exe / 文件夹。
+ */
+export type FolderScanDepthMode = 'one' | 'level' | 'recursive'
 /** 一行匹配的状态：待搜 / 搜索中 / 有匹配 / 无匹配 / 出错 / 被停止 */
 export type MatchState = 'pending' | 'searching' | 'matched' | 'empty' | 'error' | 'stopped'
 
@@ -74,6 +81,10 @@ export const useScanStore = defineStore('scan', () => {
   // ===== State =====
   const source = ref<ScanSource>('steam')
   const mode = ref<FolderScanMode>('exe')
+  /** 层级模式：默认一级；刻意不写 localStorage（用户要求「不记住上次值」） */
+  const depthMode = ref<FolderScanDepthMode>('one')
+  /** 按层扫描时的层数：默认 1；没有范围限制，层数超过目录深度由后端报错 */
+  const depth = ref(1)
   const folderPath = ref('')
   /**
    * 主数据源（2026-12-17 用户第 3 / 6 条）：
@@ -551,6 +562,27 @@ export const useScanStore = defineStore('scan', () => {
     resetResults()
   }
 
+  /** 层级模式切换：即使相同也重置结果（与 setSource 同一口径，避免残留） */
+  function setDepthMode(next: FolderScanDepthMode) {
+    depthMode.value = next
+    resetResults()
+  }
+
+  /** 层数变化：重置结果；只接受正整数，后端会校验是否碰底 */
+  function setDepth(next: number) {
+    const value = Math.floor(Number(next))
+    if (!Number.isFinite(value) || value < 1) return
+    depth.value = value
+    resetResults()
+  }
+
+  /** 传给后端扫描接口的 depth：one=1、level=用户输入、recursive=0（无限） */
+  function effectiveDepth(): number {
+    if (depthMode.value === 'recursive') return 0
+    if (depthMode.value === 'level') return depth.value
+    return 1
+  }
+
   /** 扫描前弹窗里选的主数据源（不重置已有结果：弹窗确认后马上重新扫描） */
   function setMainSource(next: LibrarySource) {
     if (LIBRARY_SOURCE_VALUES.includes(next)) mainSource.value = next
@@ -655,8 +687,12 @@ export const useScanStore = defineStore('scan', () => {
           toastError(error.value)
           return
         }
+        const wantedDepth = effectiveDepth()
         if (mode.value === 'exe') {
-          const result = await scanApi.executables(root)
+          const result =
+            depthMode.value === 'one'
+              ? await scanApi.executables(root)
+              : await scanApi.executablesAtDepth(root, wantedDepth)
           const list: ScannedGame[] = []
           for (const folder of result.folders ?? []) {
             for (const exe of folder.executables ?? []) {
@@ -678,7 +714,10 @@ export const useScanStore = defineStore('scan', () => {
             status.value = `已跳过 ${skipped} 个读不动的子文件夹`
           }
         } else {
-          const folders = await scanApi.subfolders(root)
+          const folders =
+            depthMode.value === 'one'
+              ? await scanApi.subfolders(root)
+              : await scanApi.subfoldersAtDepth(root, wantedDepth)
           // 按文件夹名扫到：入库时后端进这个文件夹挑主程序
           entries.value = folders.map((folder) => ({
             name: folder.name,
@@ -703,6 +742,8 @@ export const useScanStore = defineStore('scan', () => {
     // State
     source,
     mode,
+    depthMode,
+    depth,
     folderPath,
     mainSource,
     querySources,
@@ -733,6 +774,8 @@ export const useScanStore = defineStore('scan', () => {
     // Actions
     setSource,
     setMode,
+    setDepthMode,
+    setDepth,
     setMainSource,
     setQuerySources,
     loadDroppedExes,

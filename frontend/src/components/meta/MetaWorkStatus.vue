@@ -42,6 +42,7 @@
       <button
         type="button"
         class="work-status"
+        data-dropdown-trigger
         :class="{ 'work-status--open': menuOpen }"
         :disabled="disabled || saving"
         :title="triggerHint"
@@ -158,14 +159,9 @@ watch(
   box-shadow: var(--color-shadow);
   cursor: pointer;
   transition:
-    background-color 0.16s ease,
-    border-color 0.16s ease,
-    opacity 0.16s ease;
-}
-
-.work-status:hover:not(:disabled) {
-  background: var(--color-bg-hover);
-  border-color: var(--color-border);
+    background-color var(--motion-fast) var(--ease-enter),
+    border-color var(--motion-fast) var(--ease-enter),
+    opacity var(--motion-fast) var(--ease-enter);
 }
 
 .work-status:focus-visible {
@@ -178,11 +174,8 @@ watch(
   opacity: 0.55;
 }
 
-/* 面板打开时保持"按下"底色，让按钮与浮层在视觉上连成一体 */
-.work-status--open {
-  background: var(--color-bg-hover);
-  border-color: var(--color-border);
-}
+/* 面板打开时不再改变底色/描边：与 stats 的 n-select 同口径
+   （2026-12-19 用户「所有下拉框与 stats 的下拉框点击 css 对齐」：hover/open 只靠按下缩放 + 波纹反馈）。 */
 
 /* 写库时的转圈：慢速旋转，别抢眼 */
 .work-status-spin {

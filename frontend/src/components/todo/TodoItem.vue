@@ -32,15 +32,11 @@
     <!-- 主内容区：标题主行 + 描述块 -->
     <div class="flex-1 min-w-0 flex flex-col gap-0.5">
       <div class="flex items-center gap-2 w-full">
-        <!-- 优先级：图标 + 文本标签（不靠颜色单独表意，色盲用户也能区分） -->
+        <!-- 序号：当前显示顺序（1、2、3…，随拖拽排序与筛选后的可见顺序重排），放原优先级位置 -->
         <span
-          class="flex items-center gap-1 flex-shrink-0 text-[11px] font-medium whitespace-nowrap"
-          :class="priorityClass"
-          :title="`优先级：${priorityLabel}`"
-        >
-          <span :class="[priorityIcon, 'icon-xs']" aria-hidden="true" />
-          {{ priorityLabel }}
-        </span>
+          class="todo-seq flex-shrink-0 tabular-nums"
+          :title="`第 ${sequence} 项`"
+        >{{ sequence }}</span>
 
         <span class="flex-1 min-w-0 truncate text-sm font-medium text-primary" :title="todo.title">
           {{ todo.title }}
@@ -103,6 +99,8 @@ import type { Todo } from '../../../bindings/SilverRoom/internal/model'
 
 const props = defineProps<{
   todo: Todo
+  /** 当前显示顺序（1 起）：TodoList 按筛选后的可见顺序传入 */
+  sequence: number
   isUpdating?: boolean
   isDeleting?: boolean
   /** 是否已被选中（选中只用于批量删除） */
@@ -132,18 +130,6 @@ function handleCopy() {
   emit('copy', text)
 }
 
-// 优先级 0 低 / 1 中 / 2 高：颜色 + 图标 + 文字三重编码
-const PRIORITY_MAP: Record<number, { label: string; icon: string; className: string }> = {
-  0: { label: '低', icon: 'i-lucide-signal-low', className: 'text-priority-low' },
-  1: { label: '中', icon: 'i-lucide-signal-medium', className: 'text-priority-medium' },
-  2: { label: '高', icon: 'i-lucide-signal-high', className: 'text-priority-high' },
-}
-
-const meta = computed(() => PRIORITY_MAP[props.todo.priority] ?? PRIORITY_MAP[1])
-const priorityLabel = computed(() => meta.value.label)
-const priorityIcon = computed(() => meta.value.icon)
-const priorityClass = computed(() => meta.value.className)
-
 const isDeleting = computed(() => props.isDeleting)
 
 const fullDate = computed(() => new Date(props.todo.createdAt).toLocaleString('zh-CN'))
@@ -167,6 +153,20 @@ function formatDate(dateStr: string): string {
 </script>
 
 <style scoped>
+/* 序号标记（2026-12-19 用户「todo 去除优先级 改为序号标记」）：
+   标题前的固定宽度、右对齐、等宽数字、淡色 —— 不抢标题的视觉重心。 */
+.todo-seq {
+  display: inline-block;
+  min-width: 22px;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
 /* hover 特效统一（2026-11-28 用户「hover特效统一」）：
    原来模板上挂的是 UnoCSS 的 `transition-colors duration-200` —— 它一次展开
    color/background-color/border-color/text-decoration-color/fill/stroke/

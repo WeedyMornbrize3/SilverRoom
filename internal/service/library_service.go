@@ -306,8 +306,11 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 				backfillSteamWebRating(ctx, s.DB, s.ensureMeta(), workID)
 			}
 			if strings.TrimSpace(row.CoverAbsPath) == "" {
+				// 2026-12-18：封面失败不再让「已入库」变成「入库失败」。
+				// 否则下次扫描会把它当成新作品反复入库，而库里其实已经有完整元数据。
+				// 补封面交给 EnsureWorkImages（库页自动 + 右键手动）重试。
 				if cerr := s.ensureSourceCover(ctx, source, workID, work); cerr != nil {
-					return nil, fmt.Errorf("封面处理失败: %w", cerr)
+					fmt.Printf("封面处理失败（元数据已入库，稍后可重试）: %v\n", cerr)
 				}
 			}
 			saved, ferr := s.DB.FindLibraryWork(ctx, source, workID)
@@ -359,7 +362,9 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 	// ③ 封面：Steam 从本机 librarycache 导入；其他来源下载 coverUrl 到 covers/。
 	//    （文本已入库，这里失败时前端会提示重试）
 	if cerr := s.ensureSourceCover(ctx, source, workID, work); cerr != nil {
-		return nil, fmt.Errorf("元数据已入库，但封面处理失败: %w", cerr)
+		// 同上：文本与游戏位置已经写库，封面失败只记日志、返回成功。
+		// 用户能在库页看到作品，封面由自动补缺/右键「重新获取封面」再补。
+		fmt.Printf("封面处理失败（元数据已入库，稍后可重试）: %v\n", cerr)
 	}
 
 	if saved, ferr := s.DB.FindLibraryWork(ctx, source, workID); ferr == nil && saved != nil {
@@ -440,6 +445,26 @@ func (s *LibraryService) fillMissingFromSupplements(ctx context.Context, primary
 				work["webRating"] = rating
 				work["webRatingCount"] = count
 				filled["webRating"] = src
+			}
+		}
+		// VNDB 附加区块（角色 / 发行版本 / 制作人员 / 截图）：2026-12-19 用户口径
+		// 「缺失信息优先使用别的数据源查找能不能补全」——主记录本身不是 VNDB（Steam /
+		// DLsite）时，只要补缺来源是 VNDB，也把这几个区块补进 raw_json（只补空）。
+		// 键名与 VNDB 主源完全一致（vndb / vndbReleases / vndbCharacters），前端统一读。
+		if src == "vndb" {
+			for _, field := range []string{"vndb", "vndbReleases", "vndbCharacters"} {
+				if existing, has := work[field]; has && !isEmptyFieldValue(existing) {
+					continue
+				}
+				value, has := supWork[field]
+				if !has || value == nil {
+					continue
+				}
+				if existing, ok := value.([]any); ok && len(existing) == 0 {
+					continue
+				}
+				work[field] = value
+				filled[field] = src
 			}
 		}
 	}
@@ -742,6 +767,8 @@ func (s *LibraryService) Remove(ctx context.Context, workID, source string) erro
 			return fmt.Errorf("删除封面图片 %s 失败: %w", path, err)
 		}
 	}
+	// 裁剪留下的封面 .orig 备份也随作品删除一并清掉
+	removeWorkImageBackups(s.ensureMeta().CoversDir(), imageKindCover, source, workID)
 	// hero 原图与模糊图都是可再生成的缓存，删不掉也不该阻止移除作品
 	s.removeHeroCache(workID, source)
 	return s.DB.DeleteLibraryWork(ctx, source, workID)
@@ -1016,12 +1043,17 @@ func (s *LibraryService) CoverDataURL(ctx context.Context, workID, source string
 		source = database.SourceDLsite
 	}
 	row, err := s.DB.FindLibraryWork(ctx, source, workID)
-	if err != nil || row == nil || strings.TrimSpace(row.CoverAbsPath) == "" {
+	if err != nil || row == nil {
 		return "", nil
 	}
 
-	data, err := os.ReadFile(row.CoverAbsPath)
+	data, err := os.ReadFile(strings.TrimSpace(row.CoverAbsPath))
 	if err != nil || len(data) == 0 {
+		// 2026-12-18 双向兜底：本地封面没下下来 / 文件被删了，就用本地 hero
+		// （VNDB/Steam 的数据源截图）居中裁成 2:3 顶上。真封面补下来后这里自动回到真封面。
+		if fallback := s.heroCoverDataURL(source, workID); fallback != "" {
+			return fallback, nil
+		}
 		return "", nil
 	}
 
@@ -1274,6 +1306,22 @@ func strOf(v any) string {
 		return s
 	}
 	return fmt.Sprint(v)
+}
+
+// ===== 收藏（预留接口，2026-12-19 用户「收藏功能未来会加 留下 api 空接口 未来实现」）=====
+//
+// 目前只占位、不读写数据库：GetFavorite 恒返回未收藏，SetFavorite 返回未实现错误。
+// 前端 service 已封装并留了 hero 区的占位按钮（点击 toast「收藏功能开发中」），
+// 以后实现时只需替换这两个方法的方法体（可能还会新增 favorites 表），接口签名保持不变。
+
+// GetFavorite 查询作品是否已收藏（占位：恒为 false）。
+func (s *LibraryService) GetFavorite(ctx context.Context, source, workID string) (bool, error) {
+	return false, nil
+}
+
+// SetFavorite 设置/取消收藏（占位：返回未实现错误）。
+func (s *LibraryService) SetFavorite(ctx context.Context, source, workID string, favorite bool) error {
+	return errors.New("收藏功能尚未实现")
 }
 
 func jsonOf(work map[string]any) string {

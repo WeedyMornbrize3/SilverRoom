@@ -18,7 +18,7 @@
      两边共用会把 /stats 页的筛选条件互相污染）。
 -->
 <template>
-  <div class="wp-stats flex flex-col h-full min-h-0">
+  <div class="wp-stats flex flex-col">
     <!-- ① 总览：四个数字。与 /stats 相同的 NNumberAnimation 口径：
             时长类拆成「h」与「min」两个独立动画（用户 2026-12-02：「分别应用数字动画」），
             天数 / 次数是一个整数动画 + 后缀。 -->
@@ -97,7 +97,7 @@
       这个作品还没有游玩记录。从动作栏启动一次游戏后，这里会出现运行分析。
     </p>
 
-    <div v-else class="wp-split-host flex-1">
+    <div v-else class="wp-split-host">
       <n-split
         direction="horizontal"
         class="wp-split"
@@ -113,7 +113,7 @@
                上面「时间运行分析」（0-23 点），下面「周一到周日」（横条）。
                两者共用同一个卡片 body 的 flex 列，各占一半（各自己 flex-1），
                中间没有分割条、也没有额外卡片间距。 -->
-          <div class="wp-pane flex flex-col min-h-0">
+          <div class="wp-pane wp-pane--left flex flex-col min-h-0">
             <MetaSection
               icon="i-lucide-clock"
               title="时间运行分析"
@@ -160,7 +160,7 @@
 
         <template #2>
           <!-- 右栏：单日运行时长，占满全高（柱状图 / 热力图切换与 /stats 一致） -->
-          <div class="wp-pane flex flex-col min-h-0">
+          <div class="wp-pane wp-pane--right flex flex-col min-h-0">
             <MetaSection
               icon="i-lucide-calendar-days"
               title="单日运行时长"
@@ -400,25 +400,17 @@ function onLeftSize(size: string | number) {
 </script>
 
 <style scoped>
-/* 根：作品页给 tab 的高度 = 窗口高 − hero(344) − 动作栏(57) − tab 条，实测只有 279px。
-   把总览与三张图硬塞进这 279px 会把图表压成一条（实测 147px，ECharts 只剩坐标线）。
-   所以这里改成**整块自己滚**：图表区保底 520px（三张图各自可读的高度），
-   窗口 / hero 足够高时 split 仍会吃掉剩余高度铺满，不够高才滚动。
-   滚动条隐藏，与 work 页其它滚动区同一口径。 */
+/* 根：2026-12-19 用户「游戏统计tab不内置滑动条 直接全屏显示公用一个容器 和其他tab显示一样」——
+   不再自己开滚动条，内容自然撑开，统一由外层 .work-scroll 整页滚动。
+   container-type 只服务于总览四格的容器查询（按内容区真实宽度折行）。 */
 .wp-stats {
   min-width: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: none;
+  /* 卡片间隔参考 /stats：总览卡与下方图表卡之间留 16px（原先是贴齐的） */
+  gap: 16px;
   /* 容器查询的锚点：总览四格按这一页内容区的真实宽度折行（不走 naive n-grid，
      那套读的是视口宽度，本机 DPR=1.25 + 侧栏折叠改的 178px 它看不见）。 */
   container-type: inline-size;
   container-name: wpstats;
-}
-
-.wp-stats::-webkit-scrollbar {
-  display: none !important;
-  width: 0 !important;
 }
 
 /* 总览四格：默认一列（极窄），按容器宽度折成 2 列 / 4 列 */
@@ -485,10 +477,12 @@ function onLeftSize(size: string | number) {
   line-height: 1.3;
 }
 
-/* split 宿主：吃掉总览之外的全部高度，但不低于三张图各自可读的高度。
-   flex-shrink 保持 1 → 窗口拉开时它长胖、变矮时开始滚（而不是把图表压扁）。 */
+/* split 宿主：高度随视口铺满剩余区域（用户选定：clamp(520px, 100vh − 360px, 760px)），
+   大屏尽量占满、小屏保底 520px；不再依赖固定高度的父面板，超出由整页滚动。 */
 .wp-split-host {
   min-width: 0;
+  flex: 0 0 auto;
+  height: clamp(520px, calc(100vh - 360px), 760px);
   min-height: 520px;
 }
 
@@ -502,8 +496,15 @@ function onLeftSize(size: string | number) {
   min-height: 0;
 }
 
-/* 卡片间隔：用户 2026-12-03「work 界面没有间隙」——
-   左右两栏直接贴齐（中间只用 n-split 自带的 1px 分割线），不再加内缩。 */
+/* 左右两栏之间的间隔参考 /stats 下半区：分割条 1px + 两侧各 8px 内边距 = 16px 视觉间隔
+   （2026-12-19 用户「work界面相关表格卡片保持一定间隔 参考stats界面」）。 */
+.wp-pane--left {
+  padding-right: 8px;
+}
+
+.wp-pane--right {
+  padding-left: 8px;
+}
 
 /* 占满整块 pane 的卡片：header + body 都撑开，图表自适应剩余高度 */
 .wp-fill-card {

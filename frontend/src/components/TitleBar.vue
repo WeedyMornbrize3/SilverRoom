@@ -346,9 +346,9 @@ onBeforeUnmount(() => {
   cursor: pointer;
   user-select: none;
   transition:
-    background-color 0.16s ease,
-    border-color 0.16s ease,
-    color 0.16s ease;
+    background-color var(--motion-fast) var(--ease-enter),
+    border-color var(--motion-fast) var(--ease-enter),
+    color var(--motion-fast) var(--ease-enter);
 }
 
 .exit-oval:hover {

@@ -337,7 +337,8 @@ func findHeroImageFile(dir, source, workID string) (string, bool) {
 		return "", false
 	}
 	for _, path := range matches {
-		if strings.HasSuffix(strings.ToLower(path), ".tmp") {
+		// .tmp 是写入中的临时文件；.orig.* 是裁剪前保留的原图备份（不是当前 hero）
+		if strings.HasSuffix(strings.ToLower(path), ".tmp") || isWorkImageBackupName(path) {
 			continue
 		}
 		return path, true
@@ -354,7 +355,8 @@ func pruneHeroImageFiles(dir, source, workID, keepPath string) {
 		return
 	}
 	for _, path := range matches {
-		if strings.HasSuffix(strings.ToLower(path), ".tmp") {
+		// .tmp 是写入中的临时文件；.orig.* 是裁剪前保留的原图备份，换图/裁剪都不能删掉它
+		if strings.HasSuffix(strings.ToLower(path), ".tmp") || isWorkImageBackupName(path) {
 			continue
 		}
 		if keepPath != "" && filepath.Clean(path) == filepath.Clean(keepPath) {
@@ -373,6 +375,8 @@ func (s *LibraryService) removeHeroCache(workID, source string) {
 	}
 	dir := s.ensureMeta().CoversDir()
 	pruneHeroImageFiles(dir, source, workID, "")
+	// 作品被删除时 .orig 备份也一起清掉（pruneHeroImageFiles 本身跳过备份）
+	removeWorkImageBackups(dir, imageKindHero, source, workID)
 	s.pruneHeroBlurCache(workID, source, "")
 }
 

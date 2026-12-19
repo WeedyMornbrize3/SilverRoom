@@ -15,6 +15,7 @@ package service
 
 import (
 	"context"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -395,5 +396,229 @@ func TestSetWorkImage_RelativePathBecomesAbsolute(t *testing.T) {
 	}
 	if row.CoverSuffix != ".webp" {
 		t.Fatalf("webp 的后缀应识别成 .webp，实际 %q", row.CoverSuffix)
+	}
+}
+
+// dataURLOf 把图片字节包成前端 canvas.toDataURL 的形状。
+func dataURLOf(mime string, data []byte) string {
+	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
+}
+
+// 裁剪保存（2026-12-19 需求③）：
+//   - 当前 hero 先备份成 covers/ 下的 .orig（内容必须是裁剪前的原图）；
+//   - 裁剪结果按规范名写盘并替换指针，旧的裁剪产物被清掉、.orig 备份不被清；
+//   - 再裁一次不覆盖最初的 .orig 备份；
+//   - 之后用户主动「更换图片」，旧备份作废被删（下次裁剪再按新原图备份）。
+func TestSetWorkImageData_HeroCropKeepsOriginalBackup(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	db := newTestDB(t)
+	svc := &LibraryService{DB: db}
+	ctx := context.Background()
+	const workID = "RJ05550001"
+	seedImageWork(t, db, workID)
+	coversDir := svc.ensureMeta().CoversDir()
+
+	// ① 先设一张原图 hero（JPEG，复制进 covers/）
+	original := tinyJPEG(t)
+	originalPath := writeSampleImage(t, t.TempDir(), "original.jpg")
+	if _, err := svc.SetWorkImage(ctx, WorkImageRequest{
+		WorkID: workID, Source: database.SourceDLsite, Kind: imageKindHero,
+		AbsPath: originalPath, CopyInto: true,
+	}); err != nil {
+		t.Fatalf("设原始 hero 失败: %v", err)
+	}
+
+	// ② 裁剪结果（WebP data URL）保存
+	cropped := tinyWebP(t)
+	result, err := svc.SetWorkImageData(ctx, WorkImageDataRequest{
+		WorkID: workID, Source: database.SourceDLsite, Kind: imageKindHero,
+		DataURL: dataURLOf("image/webp", cropped),
+	})
+	if err != nil {
+		t.Fatalf("保存裁剪 hero 失败: %v", err)
+	}
+	mustDataURL(t, result["heroDataUrl"], "image/webp")
+
+	// 原图备份：hero_dlsite_<id>.orig.jpg，内容 = 原 JPEG
+	backup := filepath.Join(coversDir, "hero_dlsite_"+workID+".orig.jpg")
+	gotBackup, err := os.ReadFile(backup)
+	if err != nil || string(gotBackup) != string(original) {
+		t.Fatalf("裁剪前原图应备份到 %s 且内容不变: err=%v", backup, err)
+	}
+	// 新裁剪图：hero_dlsite_<id>.webp，旧 jpg 被删
+	newPath := filepath.Join(coversDir, "hero_dlsite_"+workID+".webp")
+	gotNew, err := os.ReadFile(newPath)
+	if err != nil || string(gotNew) != string(cropped) {
+		t.Fatalf("裁剪结果应写到 %s: err=%v", newPath, err)
+	}
+	if _, err := os.Stat(filepath.Join(coversDir, "hero_dlsite_"+workID+".jpg")); !os.IsNotExist(err) {
+		t.Fatalf("旧 hero 文件应被替换删除: %v", err)
+	}
+	row, _ := db.FindLibraryWork(ctx, database.SourceDLsite, workID)
+	if row.HeroAbsPath != newPath {
+		t.Fatalf("hero_abs_path 应指向裁剪结果 %q，实际 %q", newPath, row.HeroAbsPath)
+	}
+
+	// ③ 再裁一次（JPEG）：最初的 .orig 备份必须保留原样，不被上一张裁剪图覆盖
+	cropped2 := tinyJPEG(t)
+	if _, err := svc.SetWorkImageData(ctx, WorkImageDataRequest{
+		WorkID: workID, Source: database.SourceDLsite, Kind: imageKindHero,
+		DataURL: dataURLOf("image/jpeg", cropped2),
+	}); err != nil {
+		t.Fatalf("第二次裁剪失败: %v", err)
+	}
+	gotBackup, err = os.ReadFile(backup)
+	if err != nil || string(gotBackup) != string(original) {
+		t.Fatalf("第二次裁剪不应覆盖最初的 .orig 备份: err=%v", err)
+	}
+	if _, err := os.Stat(newPath); !os.IsNotExist(err) {
+		t.Fatalf("上一张裁剪产物应被清理: %v", err)
+	}
+
+	// ④ 主动换图之后，旧 .orig 备份作废被删
+	if _, err := svc.SetWorkImage(ctx, WorkImageRequest{
+		WorkID: workID, Source: database.SourceDLsite, Kind: imageKindHero,
+		AbsPath: writeSampleImage(t, t.TempDir(), "new.jpg"), CopyInto: true,
+	}); err != nil {
+		t.Fatalf("更换 hero 失败: %v", err)
+	}
+	if _, err := os.Stat(backup); !os.IsNotExist(err) {
+		t.Fatalf("主动换图后旧 .orig 备份应被删除: %v", err)
+	}
+}
+
+// 封面裁剪：外部指针的图也会备份进 covers/（原外部文件不动），新封面替换指针；
+// 删除作品时 .orig 备份一并清掉。
+func TestSetWorkImageData_CoverCropBacksUpExternalOriginal(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	db := newTestDB(t)
+	svc := &LibraryService{DB: db}
+	ctx := context.Background()
+	const workID = "RJ05550002"
+	seedImageWork(t, db, workID)
+	coversDir := svc.ensureMeta().CoversDir()
+
+	external := writeSampleImage(t, t.TempDir(), "external-cover.jpg")
+	if _, err := svc.SetWorkImage(ctx, WorkImageRequest{
+		WorkID: workID, Source: database.SourceDLsite, Kind: imageKindCover,
+		AbsPath: external, CopyInto: false,
+	}); err != nil {
+		t.Fatalf("先设外部封面失败: %v", err)
+	}
+
+	cropped := tinyWebP(t)
+	if _, err := svc.SetWorkImageData(ctx, WorkImageDataRequest{
+		WorkID: workID, Source: database.SourceDLsite, Kind: imageKindCover,
+		DataURL: dataURLOf("image/webp", cropped),
+	}); err != nil {
+		t.Fatalf("保存裁剪封面失败: %v", err)
+	}
+
+	// 原外部文件仍然在原处
+	if _, err := os.Stat(external); err != nil {
+		t.Fatalf("外部原图不该被删除: %v", err)
+	}
+	// covers/ 里有 .orig 备份和新的规范封面
+	backup := filepath.Join(coversDir, workID+"_cover.orig.jpg")
+	if _, err := os.Stat(backup); err != nil {
+		t.Fatalf("外部封面也应备份到 %s: %v", backup, err)
+	}
+	newPath := filepath.Join(coversDir, workID+"_cover.webp")
+	if got, err := os.ReadFile(newPath); err != nil || string(got) != string(cropped) {
+		t.Fatalf("裁剪封面应写到 %s: err=%v", newPath, err)
+	}
+	row, _ := db.FindLibraryWork(ctx, database.SourceDLsite, workID)
+	if row.CoverAbsPath != newPath {
+		t.Fatalf("cover_abs_path 应指向裁剪结果 %q，实际 %q", newPath, row.CoverAbsPath)
+	}
+
+	// 删除作品：封面与 .orig 备份一起清掉
+	if err := svc.Remove(ctx, workID, database.SourceDLsite); err != nil {
+		t.Fatalf("删除作品失败: %v", err)
+	}
+	if _, err := os.Stat(backup); !os.IsNotExist(err) {
+		t.Fatalf("删除作品应清掉 .orig 备份: %v", err)
+	}
+}
+
+// 裁剪保存的校验：不是 data URL / 不是图片 / 未入库作品都必须报错。
+func TestSetWorkImageData_Validation(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	db := newTestDB(t)
+	svc := &LibraryService{DB: db}
+	ctx := context.Background()
+	const workID = "RJ05550003"
+	seedImageWork(t, db, workID)
+
+	cases := []struct {
+		name string
+		req  WorkImageDataRequest
+	}{
+		{"不是 data URL", WorkImageDataRequest{WorkID: workID, Kind: imageKindCover, DataURL: "hello"}},
+		{"不是图片", WorkImageDataRequest{WorkID: workID, Kind: imageKindCover, DataURL: dataURLOf("text/plain", []byte("not an image"))}},
+		{"未入库作品", WorkImageDataRequest{WorkID: "RJ00009999", Kind: imageKindCover, DataURL: dataURLOf("image/jpeg", tinyJPEG(t))}},
+		{"未知位置", WorkImageDataRequest{WorkID: workID, Kind: "avatar", DataURL: dataURLOf("image/jpeg", tinyJPEG(t))}},
+	}
+	for _, tc := range cases {
+		if _, err := svc.SetWorkImageData(ctx, tc.req); err == nil {
+			t.Errorf("%s: 应该报错", tc.name)
+		}
+	}
+}
+
+// 「裁剪添加使用原图裁剪」：同时返回原图（originalUrl，只有 .orig 备份存在时才有）与
+// 当前图（currentUrl，裁剪后是裁剪结果）；前端弹窗里显式选择用哪一份。
+func TestWorkImageCropSource_UsesOriginalBackupAfterCrop(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	db := newTestDB(t)
+	svc := &LibraryService{DB: db}
+	ctx := context.Background()
+	const workID = "RJ05550004"
+	seedImageWork(t, db, workID)
+
+	original := tinyJPEG(t)
+	if _, err := svc.SetWorkImage(ctx, WorkImageRequest{
+		WorkID: workID, Source: database.SourceDLsite, Kind: imageKindHero,
+		AbsPath: writeSampleImage(t, t.TempDir(), "original.jpg"), CopyInto: true,
+	}); err != nil {
+		t.Fatalf("设原始 hero 失败: %v", err)
+	}
+
+	// ① 还没裁剪过：只有当前图，没有原图备份
+	res, err := svc.WorkImageCropSource(ctx, workID, database.SourceDLsite, imageKindHero)
+	if err != nil {
+		t.Fatalf("取裁剪源失败: %v", err)
+	}
+	if res["originalUrl"] != "" {
+		t.Fatalf("首次裁剪前不该有原图备份，实际 %#v", res["originalUrl"])
+	}
+	mustDataURL(t, res["currentUrl"], "image/jpeg")
+
+	// ② 裁剪一次（换成 webp 结果）
+	cropped := tinyWebP(t)
+	if _, err := svc.SetWorkImageData(ctx, WorkImageDataRequest{
+		WorkID: workID, Source: database.SourceDLsite, Kind: imageKindHero,
+		DataURL: dataURLOf("image/webp", cropped),
+	}); err != nil {
+		t.Fatalf("裁剪失败: %v", err)
+	}
+
+	// ③ 再取裁剪源：originalUrl 是最初的原图（JPEG 备份），currentUrl 是裁剪后的 webp
+	res, err = svc.WorkImageCropSource(ctx, workID, database.SourceDLsite, imageKindHero)
+	if err != nil {
+		t.Fatalf("裁剪后取裁剪源失败: %v", err)
+	}
+	originalURL := mustDataURL(t, res["originalUrl"], "image/jpeg")
+	wantPayload := base64.StdEncoding.EncodeToString(original)
+	if !strings.HasSuffix(originalURL, wantPayload) {
+		t.Fatalf("originalUrl 应是裁剪前的原图字节（JPEG），而不是裁剪结果")
+	}
+	currentURL := mustDataURL(t, res["currentUrl"], "image/webp")
+	if !strings.HasSuffix(currentURL, base64.StdEncoding.EncodeToString(cropped)) {
+		t.Fatalf("currentUrl 应是裁剪结果（webp）")
 	}
 }

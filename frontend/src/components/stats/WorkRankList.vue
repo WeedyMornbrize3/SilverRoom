@@ -21,9 +21,29 @@
     </template>
 
     <template v-else-if="ranks.length">
-      <div v-for="(item, index) in ranks" :key="`${item.source}:${item.workId}`" class="rank-row">
+      <button
+        v-for="(item, index) in ranks"
+        :key="`${item.source}:${item.workId}`"
+        type="button"
+        class="rank-row rank-row--link"
+        :aria-label="`查看 ${item.name} 的作品详情`"
+        @click="emit('select', item)"
+      >
         <!-- 名次徽章：1-3 名给金/银/铜，其余是灰色序号 -->
         <span class="rank-badge" :class="rankClass(index)" aria-hidden="true">{{ index + 1 }}</span>
+
+        <!-- 2:3 小封面：从吸顶 tab 条左侧移到排名行（2026-12-19 用户要求），
+             数据复用游戏库本地封面缓存；拿不到就显示占位图标。 -->
+        <span class="rank-cover" aria-hidden="true">
+          <img
+            v-if="coverOf(item)"
+            :src="coverOf(item)"
+            alt=""
+            loading="lazy"
+            referrerpolicy="no-referrer"
+          />
+          <span v-else class="i-lucide-image-off icon-sm text-tertiary" />
+        </span>
 
         <div class="flex flex-col min-w-0 flex-1">
           <!-- 作品名：太长的用 ellipsis（全站统一截断方式），完整名字进 title -->
@@ -50,7 +70,7 @@
             :style="{ width: `${barWidth(item.seconds)}%`, backgroundColor: barColor(index) }"
           />
         </div>
-      </div>
+      </button>
     </template>
 
     <!-- 空态：只在**加载完成后**才出现（用户口径） -->
@@ -65,6 +85,7 @@ import { formatDuration } from '../../utils/statsChart'
 import { chartSeriesColors } from '../../utils/chartColors'
 import { sourceLabelOf } from '../../services/sources'
 import { useThemeStore } from '../../stores/Theme'
+import { useLibraryStore } from '../../stores/libraryStore'
 import SourceIcon from '../ui/SourceIcon.vue'
 import type { PlayWorkRank } from '../../services/statsService'
 
@@ -77,6 +98,17 @@ const props = withDefaults(
 )
 
 const theme = useThemeStore()
+const library = useLibraryStore()
+
+const emit = defineEmits<{
+  /** 点整行：跳到该作品的 /works 详情（由 StatsPage 负责 loadById + 路由跳转） */
+  select: [item: PlayWorkRank]
+}>()
+
+/** 排名行用的本地封面：与游戏库卡片同源（libraryStore.coverFor 的缓存） */
+function coverOf(item: PlayWorkRank): string {
+  return library.coverFor({ source: item.source, workId: item.workId })
+}
 
 /** 骨架行数 = 名次上限（10），与真实列表高度一致 */
 const skeletonRows = 10
@@ -120,13 +152,61 @@ function lastPlayedText(raw: string): string {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 0;
+  padding: 7px 6px;
+  margin: 0 -6px;
   min-height: 40px;
+  border-radius: 8px;
+}
+
+/* 可点击的排名行：按钮风格重置，不改变布局宽度（只换底色/文字色做反馈） */
+.rank-row--link {
+  width: calc(100% + 12px);
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-enter);
+}
+
+.rank-row--link:hover {
+  background: var(--color-bg-hover);
+}
+
+.rank-row--link:active {
+  background: var(--color-bg-tertiary);
+}
+
+.rank-row--link:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: -2px;
 }
 
 /* 行之间只用 1px 分隔线，最后一行不画（与全站卡片堆栈口径一致） */
 .rank-row + .rank-row {
   border-top: 1px solid var(--color-border-light);
+}
+
+/* 2:3 小封面（约 40×60）：与吸顶 tab 条原来的迷你封面同一口径，圆角 6px */
+.rank-cover {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--color-bg-secondary);
+  box-shadow: 0 2px 8px color-mix(in srgb, #000 20%, transparent);
+}
+
+.rank-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 /* 名次徽章：定宽 + tabular-nums，序号位数不同也不会让名字起点跳动 */

@@ -7,17 +7,9 @@ import type { Todo } from '../../bindings/SilverRoom/internal/model'
 
 // ===== 筛选类型 =====
 // 「完成状态」筛选已随完成功能一起移除（用户 2026-11-23 要求删掉完成相关功能）。
-// null = 全部优先级，0 低 / 1 中 / 2 高
-export type PriorityFilter = number | null
+// 2026-12-19 用户「todo 去除优先级 改为序号标记」：优先级筛选也一起移除（连后端字段一起删）。
 // 按创建时间过滤：'all' 不限 / 'today' 今天 / 'week' 近7天 / 'month' 近30天
 export type TimeFilter = 'all' | 'today' | 'week' | 'month'
-
-export const PRIORITY_OPTIONS: { value: PriorityFilter; label: string }[] = [
-    { value: null, label: '全部' },
-    { value: 2, label: '高' },
-    { value: 1, label: '中' },
-    { value: 0, label: '低' },
-]
 
 export const TIME_OPTIONS: { value: TimeFilter; label: string }[] = [
     { value: 'all', label: '全部' },
@@ -37,22 +29,15 @@ export const useTodoStore = defineStore('todo', () => {
     const todos = ref<Todo[]>([])
     const loading = ref(false)
     const error = ref<string | null>(null)
-    const curPriority = ref<number>(1)
 
     // 筛选条件：默认不筛（完成状态这一维已移除，列表里就是全部条目）
     const filters = reactive<{
-        priority: PriorityFilter
         time: TimeFilter
     }>({
-        priority: null,
         time: 'all',
     })
 
     // ===== Getters =====
-    const highPriorityTodos = computed(() =>
-        todos.value.filter(t => t.priority === 2)
-    )
-
     // 时间是否落在筛选范围内
     function matchTime(createdAt: string, time: TimeFilter): boolean {
         if (time === 'all') return true
@@ -68,7 +53,6 @@ export const useTodoStore = defineStore('todo', () => {
     // 应用筛选后的列表（模板渲染用这个，不再直接用 todos）
     const filteredTodos = computed(() =>
         todos.value.filter(t => {
-            if (filters.priority !== null && t.priority !== filters.priority) return false
             if (!matchTime(t.createdAt, filters.time)) return false
             return true
         })
@@ -76,7 +60,7 @@ export const useTodoStore = defineStore('todo', () => {
 
     // 是否处于非默认筛选状态（用于空状态文案）
     const isFilterActive = computed(() =>
-        filters.priority !== null || filters.time !== 'all'
+        filters.time !== 'all'
     )
 
     // 筛选后为空、但原始数据不为空 —— 说明是筛选条件把内容挡住了
@@ -85,7 +69,6 @@ export const useTodoStore = defineStore('todo', () => {
     )
 
     function resetFilters() {
-        filters.priority = null
         filters.time = 'all'
     }
 
@@ -108,7 +91,6 @@ export const useTodoStore = defineStore('todo', () => {
             const todo = await todoApi.create({
                 title: title.trim(), 
                 description: description?.trim() || undefined, 
-                priority: curPriority.value
             })
             todos.value.unshift(todo)
             return todo
@@ -230,10 +212,8 @@ export const useTodoStore = defineStore('todo', () => {
         todos,
         loading,
         error,
-        curPriority,
         filters,
         // Getters
-        highPriorityTodos,
         filteredTodos,
         isFilterActive,
         isFilteredEmpty,

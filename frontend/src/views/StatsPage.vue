@@ -403,7 +403,11 @@
               </template>
               <p v-if="stats.ranksError" class="m-0 text-xs text-tertiary">{{ stats.ranksError }}</p>
               <n-scrollbar v-else class="stats-ranks-scroll flex-1 min-h-0">
-                <WorkRankList :ranks="stats.ranks" :loading="stats.loading && !stats.loaded" />
+                <WorkRankList
+                  :ranks="stats.ranks"
+                  :loading="stats.loading && !stats.loaded"
+                  @select="openRankWork"
+                />
               </n-scrollbar>
             </MetaSection>
           </div>
@@ -416,6 +420,7 @@
 
 <script setup lang="ts">
 import { computed, h, nextTick, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { NButton, NDatePicker, NGi, NGrid, NNumberAnimation, NScrollbar, NSelect, NSkeleton, NSplit, NTooltip } from 'naive-ui'
 import type { SelectRenderLabel } from 'naive-ui'
 import MetaSection from '../components/meta/MetaSection.vue'
@@ -432,10 +437,22 @@ import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import SourceIcon from '../components/ui/SourceIcon.vue'
 import { LIBRARY_SOURCES } from '../services/sources'
 import { RANK_LIMIT, useStatsStore } from '../stores/statsStore'
-import type { StatsSource } from '../services/statsService'
+import type { LibrarySource } from '../services/libraryService'
+import type { PlayWorkRank, StatsSource } from '../services/statsService'
+import { useMetaStore } from '../stores/metaStore'
+import { useLibraryStore } from '../stores/libraryStore'
 import { formatDuration } from '../utils/statsChart'
 
 const stats = useStatsStore()
+const router = useRouter()
+const meta = useMetaStore()
+const library = useLibraryStore()
+
+/** 点排名行：先 loadById（缓存优先），成功后跳作品详情页（与游戏库点封面同一套流程） */
+async function openRankWork(item: PlayWorkRank) {
+  await meta.loadById(item.workId, false, item.source as LibrarySource)
+  if (meta.work) await router.push('/works')
+}
 
 // ===== 单日运行时长：柱状图 / 热力图切换 =====
 
@@ -944,6 +961,8 @@ let splitHostObserver: ResizeObserver | null = null
 // 不判断 loaded —— 用户可能离开后回来玩了游戏，数据已变旧，每次都该拉新的。
 onMounted(() => {
   void stats.load()
+  // 排名行的 2:3 小封面复用游戏库本地封面缓存（libraryStore.coverFor）
+  void library.load()
   window.addEventListener('resize', measureSplitHosts)
   if (typeof ResizeObserver !== 'undefined') {
     if (!splitHostObserver) splitHostObserver = new ResizeObserver(() => measureSplitHosts())

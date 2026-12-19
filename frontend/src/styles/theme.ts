@@ -134,6 +134,32 @@ function ensureContrast(color: string, bg: string, min: number, target: string):
 }
 
 /**
+ * 把颜色等比压暗到亮度 ≤ max（保留色相）。
+ * 用于 hero 遮罩的兜底乘色：用户把主题/背景调成白色时，乘色若也是白色，
+ * multiply 就不起作用，hero 上的白字会糊掉 —— 所以兜底色也必须过明度闸门。
+ */
+function capLuminance(color: string, max: number): string {
+  const parsed = parseColor(color)
+  if (!parsed) return '#1b1d26'
+  if (luminance(color) <= max) return formatColor(parsed)
+  let low = 0
+  let high = 1
+  for (let i = 0; i < 18; i += 1) {
+    const mid = (low + high) / 2
+    if (
+      luminance(
+        formatColor({ ...parsed, r: parsed.r * mid, g: parsed.g * mid, b: parsed.b * mid }),
+      ) <= max
+    ) {
+      low = mid
+    } else {
+      high = mid
+    }
+  }
+  return formatColor({ ...parsed, r: parsed.r * low, g: parsed.g * low, b: parsed.b * low })
+}
+
+/**
  * 压在某个底色上的文字色：在近白 / 近黑里选对比度更高的那个。
  * 用于品牌实心按钮、功能色实心按钮、tooltip 反色文字。
  */
@@ -262,9 +288,10 @@ export function buildThemeVars(palette: ThemePalette, scheme: ThemeScheme): Them
     //   --color-hero-veil-mix   阴影层的「乘底色」，与 hero 图做 multiply
     '--color-text-on-image': '#ffffff',
     '--color-hero-veil': 'rgba(0, 0, 0, 0.55)',
-    '--color-hero-veil-mix': dark
-      ? mix(page, '#000000', 0.55)
-      : mix(page, brand, 0.35),
+    '--color-hero-veil-mix': capLuminance(
+      dark ? mix(page, '#000000', 0.55) : mix(page, brand, 0.35),
+      0.22,
+    ),
   }
 }
 

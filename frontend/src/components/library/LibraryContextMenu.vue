@@ -57,6 +57,16 @@
     @confirm="applyCoverChange"
   />
 
+  <!-- 裁剪当前封面（2026-12-19 需求③）：与 hero 右键、编辑 tab 共用同一个裁剪弹窗 -->
+  <WorkImageCropModal
+    v-model:show="coverCropOpen"
+    kind="cover"
+    :src="coverCropSrc"
+    :saving="coverCropSaving"
+    :original-src="coverCropOriginalSrc"
+    @confirm="applyCoverCrop"
+  />
+
   <!-- 删除确认：轻量 n-modal（与「添加游戏」弹窗同一套 preset="card"）。
        写清楚会删掉什么（封面文件也一起删）—— 这是用户唯一可能后悔的地方。 -->
   <n-modal
@@ -95,9 +105,10 @@ import { libraryApi } from '../../services/libraryService'
 import { gameApi } from '../../services/gameService'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { toMessage } from '../../utils/metaFormat'
-import { toastError, toastSuccess } from '../../utils/toast'
+import { toastError, toastSuccess, toastWarning } from '../../utils/toast'
 import { richOption, renderRichDropdownRow } from '../../utils/dropdownMenu'
 import WorkImageConfirmModal from '../meta/WorkImageConfirmModal.vue'
+import WorkImageCropModal from '../meta/WorkImageCropModal.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -128,6 +139,13 @@ const confirmRemoveOpen = ref(false)
 const coverChangeOpen = ref(false)
 const coverPickPath = ref('')
 const coverImageSaving = ref(false)
+/** 裁剪封面：弹窗开关 / 原图（本地封面 data URL）/ 正在保存 */
+const coverCropOpen = ref(false)
+const coverCropSrc = ref('')
+const coverCropSaving = ref(false)
+const coverCropOriginalSrc = ref('')
+/** 正在从数据源重抓封面（右键「重新获取封面」） */
+const coverFetching = ref(false)
 
 /**
  * 当前这张游戏是否正在运行（2026-12-13：菜单里的「开始游戏」改成真按钮后需要它）。
@@ -213,6 +231,20 @@ const options = computed<DropdownOption[]>(() => {
       menuIcon: 'i-lucide-image',
       disabled: coverImageSaving.value || !work.value,
     }),
+    richOption({
+      key: 'crop-cover',
+      label: '裁剪封面',
+      description: '对当前封面进行裁剪（原图会备份到 covers/）',
+      menuIcon: 'i-lucide-crop',
+      disabled: coverImageSaving.value || coverCropSaving.value || !work.value,
+    }),
+    richOption({
+      key: 'refetch-cover',
+      label: coverFetching.value ? '正在获取封面…' : '重新获取封面',
+      description: '从数据源重新抓取并下载封面（已有封面不会被覆盖）',
+      menuIcon: 'i-lucide-refresh-cw',
+      disabled: coverFetching.value || !work.value,
+    }),
     { type: 'divider', key: 'divider' },
     richOption({
       key: 'remove',
@@ -277,6 +309,9 @@ watch(
       confirmRemoveOpen.value = false
       coverChangeOpen.value = false
       coverPickPath.value = ''
+      coverCropOpen.value = false
+      coverCropSrc.value = ''
+      coverCropOriginalSrc.value = ''
     }
     setPageScrollLocked(open)
   },
@@ -370,6 +405,43 @@ function onSelect(key: string) {
   if (key === 'cover') {
     void startCoverChange()
   }
+  if (key === 'crop-cover') {
+    void startCoverCrop()
+  }
+  if (key === 'refetch-cover') {
+    void refetchCover()
+  }
+}
+
+/**
+ * 从数据源重新抓封面（2026-12-18 用户要求「右键手动重试都要」）。
+ * 后端只给**没有本地封面**的作品补，用户手动换过的图不会被冲掉；
+ * 补完刷新这一条的 data URL，让卡片立刻显示新图。
+ */
+async function refetchCover() {
+  const target = work.value
+  if (!target || coverFetching.value) return
+  coverFetching.value = true
+  try {
+    const result = await libraryApi.ensureWorkImages(
+      target.workId,
+      target.source as LibrarySource,
+      true,
+    )
+    await library.refreshCover(target.workId, target.source as LibrarySource)
+    if (result.filled > 0) {
+      toastSuccess('封面已重新获取', { description: target.name || target.workId })
+    } else {
+      toastSuccess('暂时没有新的封面', {
+        description: '该作品已有封面，或数据源每次都没返回封面图；下次进入还会自动重试',
+      })
+    }
+    emit('changed')
+  } catch (err) {
+    toastError('获取封面失败', { description: toMessage(err) })
+  } finally {
+    coverFetching.value = false
+  }
 }
 
 /** 选一张本地图片作为封面；选完先弹三选一确认，不直接写库 */
@@ -412,6 +484,59 @@ async function applyCoverChange(copyInto: boolean) {
     toastError('更换封面失败', { description: toMessage(err) })
   } finally {
     coverImageSaving.value = false
+  }
+}
+
+/**
+ * 右键「裁剪封面」：优先后端返回的原图备份（.orig，裁剪前的版本）作为裁剪源
+ * （2026-12-19 用户「裁剪添加使用原图裁剪」），拿不到再用游戏库缓存的当前封面兜底。
+ */
+async function startCoverCrop() {
+  const target = work.value
+  if (!target || coverCropSaving.value) return
+  const source = target.source as LibrarySource
+  let currentSrc = library.coverFor({
+    source: target.source as LibrarySource,
+    workId: target.workId,
+  })
+  let originalSrc = ''
+  try {
+    const result = await libraryApi.workImageCropSource(target.workId, 'cover', source)
+    if (result.currentUrl) currentSrc = result.currentUrl
+    originalSrc = result.originalUrl
+  } catch {
+    // 取原图失败就用当前缓存封面
+  }
+  if (!currentSrc && !originalSrc) {
+    toastWarning('当前没有可裁剪的本地封面', { description: '可以先点「重新获取封面」或「更改封面图片」' })
+    return
+  }
+  if (work.value?.workId !== target.workId || work.value?.source !== target.source) return
+  coverCropSrc.value = currentSrc
+  coverCropOriginalSrc.value = originalSrc
+  coverCropOpen.value = true
+}
+
+/** 裁剪确认：写入 covers/ 并替换指针（后端备份 .orig），同步刷新库内封面缓存 */
+async function applyCoverCrop(dataUrl: string) {
+  const target = work.value
+  if (!target || coverCropSaving.value) return
+  coverCropSaving.value = true
+  try {
+    await libraryApi.setWorkImageData({
+      workId: target.workId,
+      source: target.source as LibrarySource,
+      kind: 'cover',
+      dataUrl,
+    })
+    await library.refreshCover(target.workId, target.source as LibrarySource)
+    coverCropOpen.value = false
+    toastSuccess('封面已裁剪', { description: '原图已备份到 covers/（.orig）' })
+    emit('changed')
+  } catch (err) {
+    toastError('保存裁剪封面失败', { description: toMessage(err) })
+  } finally {
+    coverCropSaving.value = false
   }
 }
 

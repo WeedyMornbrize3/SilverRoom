@@ -22,7 +22,6 @@ func (s *TodoService) rowToTodo(row map[string]interface{}) model.Todo {
 	todo := model.Todo{
 		ID:        row["id"].(int64),
 		Title:     row["title"].(string),
-		Priority:  int(row["priority"].(int64)),
 		Completed: row["completed"].(int64) == 1,
 	}
 
@@ -51,9 +50,10 @@ func (s *TodoService) Create(ctx context.Context, dto model.CreateTodoDTO) (*mod
 
 	// sort_order = COALESCE(MIN(sort_order), 0) - 1：新条目排在最上面，
 	// 与前端 todos.unshift(todo) 的展示保持一致。
-	query := `INSERT INTO todos (title, description, priority, sort_order)
-		SELECT ?, ?, ?, COALESCE(MIN(sort_order), 0) - 1 FROM todos`
-	if err := s.DB.Execute(ctx, query, dto.Title, dto.Description, dto.Priority); err != nil {
+	// 2026-12-19 用户「todo 去除优先级 改为序号标记」：priority 列已从表里移除（连后端字段一起删）。
+	query := `INSERT INTO todos (title, description, sort_order)
+		SELECT ?, ?, COALESCE(MIN(sort_order), 0) - 1 FROM todos`
+	if err := s.DB.Execute(ctx, query, dto.Title, dto.Description); err != nil {
 		if errors.Is(err, context.Canceled) {
 			return nil, fmt.Errorf("创建被取消: %w", err)
 		}
@@ -76,7 +76,7 @@ func (s *TodoService) GetByID(ctx context.Context, id int64) (*model.Todo, error
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
-	query := `SELECT id, title, description, priority, completed, sort_order, created_at, updated_at FROM todos WHERE id = ?`
+	query := `SELECT id, title, description, completed, sort_order, created_at, updated_at FROM todos WHERE id = ?`
 	row, err := s.DB.QueryRow(ctx, query, id)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -97,7 +97,7 @@ func (s *TodoService) GetAll(ctx context.Context) ([]model.Todo, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
-	query := `SELECT id, title, description, priority, completed, sort_order, created_at, updated_at FROM todos ORDER BY sort_order ASC, id DESC`
+	query := `SELECT id, title, description, completed, sort_order, created_at, updated_at FROM todos ORDER BY sort_order ASC, id DESC`
 	rows, err := s.DB.Query(ctx, query)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -126,7 +126,7 @@ func (s *TodoService) GetByStatus(ctx context.Context, completed bool) ([]model.
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
-	query := `SELECT id, title, description, priority, completed, sort_order, created_at, updated_at FROM todos WHERE completed = ? ORDER BY sort_order ASC, id DESC`
+	query := `SELECT id, title, description, completed, sort_order, created_at, updated_at FROM todos WHERE completed = ? ORDER BY sort_order ASC, id DESC`
 	rows, err := s.DB.Query(ctx, query, completedInt)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -166,10 +166,6 @@ func (s *TodoService) Update(ctx context.Context, id int64, dto model.UpdateTodo
 	if dto.Description != nil {
 		updates = append(updates, "description = ?")
 		args = append(args, *dto.Description)
-	}
-	if dto.Priority != nil {
-		updates = append(updates, "priority = ?")
-		args = append(args, *dto.Priority)
 	}
 	if dto.Completed != nil {
 		updates = append(updates, "completed = ?")
@@ -374,30 +370,4 @@ func (s *TodoService) GetStats(ctx context.Context) (model.TodoStats, error) {
 	}
 
 	return s.rowToStats(row)
-}
-
-// GetPriorityStats 按优先级统计
-func (s *TodoService) GetPriorityStats(ctx context.Context) (map[int]int64, error) {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-
-	query := `SELECT priority, COUNT(*) AS count FROM todos GROUP BY priority`
-	rows, err := s.DB.Query(ctx, query)
-	if err != nil {
-		if errors.Is(err, context.Canceled) {
-			return nil, fmt.Errorf("获取优先级统计被取消: %w", err)
-		}
-		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, fmt.Errorf("获取优先级统计超时: %w", err)
-		}
-		return nil, fmt.Errorf("获取优先级统计失败: %w", err)
-	}
-
-	stats := make(map[int]int64)
-	for _, row := range rows {
-		priority := int(row["priority"].(int64))
-		count := row["count"].(int64)
-		stats[priority] = count
-	}
-	return stats, nil
 }

@@ -69,6 +69,17 @@ type WorkImageRequest struct {
 	CopyInto bool `json:"copyInto"`
 }
 
+// WorkImageDataRequest 是「裁剪结果由前端 canvas 导出后保存」的入参（2026-12-19 裁剪功能）。
+//
+// 为什么不把裁剪矩形传给后端：WebP 编码只在浏览器 canvas 里现成可用，Go 标准库/现有依赖
+// 只能解码 webp 不能编码；前端裁完直接给 data URL，后端只负责校验、备份原图与落盘记账。
+type WorkImageDataRequest struct {
+	WorkID  string `json:"workId"`
+	Source  string `json:"source"`
+	Kind    string `json:"kind"`    // cover / hero
+	DataURL string `json:"dataUrl"` // data:image/webp;base64,...
+}
+
 // PickImageFile 打开系统「选择文件」对话框，供用户挑一张封面 / hero 图。
 //
 // 写法与 DialogService.PickExecutable 完全一致（Wails v3 beta：PromptForSingleSelection
@@ -149,10 +160,261 @@ func (s *LibraryService) SetWorkImage(ctx context.Context, req WorkImageRequest)
 		return nil, err
 	}
 
+	var result map[string]any
 	if kind == imageKindCover {
-		return s.applyCoverImage(ctx, source, workID, absPath, data, suffix, req.CopyInto)
+		result, err = s.applyCoverImage(ctx, source, workID, absPath, data, suffix, req.CopyInto)
+	} else {
+		result, err = s.applyHeroImage(ctx, source, workID, absPath, data, suffix, req.CopyInto)
 	}
-	return s.applyHeroImage(ctx, source, workID, absPath, data, suffix, req.CopyInto)
+	if err != nil {
+		return nil, err
+	}
+	// 用户在「更换图片」里主动换了一张新原图：之前裁剪留下的 .orig 备份已经对不上新图，
+	// 删掉它，下次裁剪时再按当前原图重新备份（裁剪接口自己不走这里，备份会保留）。
+	removeWorkImageBackups(s.ensureMeta().CoversDir(), kind, source, workID)
+	return result, nil
+}
+
+// SetWorkImageData 保存前端裁剪导出的图片（2026-12-19 hero/cover 裁剪功能）。
+//
+// 流程（与 SetWorkImage 的区别只有「新图字节从 data URL 来」和「先备份原图」）：
+//  1. 校验作品已入库、data URL 合法且是图片、不超过上限；
+//  2. 把**当前** cover / hero 文件复制一份到 covers/ 下 `<规范名>.orig<ext>` 当备份
+//     （已有备份就不覆盖 —— 保留最初的未裁剪原图；外部指针的图也备份进 covers/，
+//     原外部文件本身永远不动）；
+//  3. 复用 applyCoverImage / applyHeroImage 的 copyInto=true 分支：写规范文件名、
+//     替换指针、清理同作品旧的裁剪产物（清理会跳过 .orig 备份）。
+func (s *LibraryService) SetWorkImageData(ctx context.Context, req WorkImageDataRequest) (map[string]any, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	if s.DB == nil {
+		return nil, errors.New("数据库未就绪")
+	}
+	workID := strings.ToUpper(strings.TrimSpace(req.WorkID))
+	if workID == "" {
+		return nil, errors.New("作品编号为空，无法保存裁剪图片")
+	}
+	source := normalizeWorkSource(req.Source)
+
+	kind := strings.ToLower(strings.TrimSpace(req.Kind))
+	if kind != imageKindCover && kind != imageKindHero {
+		return nil, fmt.Errorf("未知的图片位置 %q（只支持 cover / hero）", req.Kind)
+	}
+
+	row, err := s.DB.FindLibraryWork(ctx, source, workID)
+	if err != nil {
+		return nil, err
+	}
+	if row == nil {
+		return nil, fmt.Errorf("作品 %s 不在游戏库中，请先入库再裁剪图片", workID)
+	}
+
+	data, suffix, err := decodeWorkImageDataURL(req.DataURL)
+	if err != nil {
+		return nil, err
+	}
+
+	coversDir := s.ensureMeta().CoversDir()
+	if err := os.MkdirAll(coversDir, 0o755); err != nil {
+		return nil, fmt.Errorf("创建封面目录失败: %w", err)
+	}
+
+	backupPath, err := backupWorkImageOriginal(kind, source, workID, coversDir, row)
+	if err != nil {
+		return nil, err
+	}
+
+	// 来源标记（cover_url / hero_url）沿用当前指针；没有就写个可读的 crop: 标记。
+	srcPath := backupPath
+	if srcPath == "" {
+		if kind == imageKindCover {
+			srcPath = strings.TrimSpace(row.CoverAbsPath)
+		} else {
+			srcPath = strings.TrimSpace(row.HeroAbsPath)
+		}
+	}
+	if srcPath == "" {
+		srcPath = "crop:" + workID
+	}
+
+	if kind == imageKindCover {
+		return s.applyCoverImage(ctx, source, workID, srcPath, data, suffix, true)
+	}
+	return s.applyHeroImage(ctx, source, workID, srcPath, data, suffix, true)
+}
+
+// WorkImageCropSource 给裁剪弹窗同时取「原图」与「当前图」两份裁剪源，供前端显式选择
+// （2026-12-19 用户「裁剪添加使用原图裁剪」+「没有在前端看到接口」→ 弹窗里加原图/当前图选择）：
+//   - originalUrl：covers/ 下 .orig 备份（裁剪前的原图；没有备份时为空串）；
+//   - currentUrl ：当前指针指向的图（可能是裁剪结果，也可能是首次裁剪前的原图；
+//     读不到时为空串，前端用页面正在显示的图兜底）。
+//
+// 两份都按文件头判定后缀并包成 data URL，直接给前端 <Cropper> 用。
+func (s *LibraryService) WorkImageCropSource(ctx context.Context, workID, source, kind string) (map[string]any, error) {
+	workID = strings.ToUpper(strings.TrimSpace(workID))
+	if workID == "" {
+		return nil, errors.New("作品编号为空，无法读取裁剪原图")
+	}
+	src := normalizeWorkSource(source)
+	k := strings.ToLower(strings.TrimSpace(kind))
+	if k != imageKindCover && k != imageKindHero {
+		return nil, fmt.Errorf("未知的图片位置 %q（只支持 cover / hero）", kind)
+	}
+
+	coversDir := s.ensureMeta().CoversDir()
+	originalURL := ""
+	currentURL := ""
+
+	// ① 原图备份（第一次裁剪前的版本，多次裁剪也不会被覆盖）
+	if backups := workImageBackupPaths(coversDir, k, src, workID); len(backups) > 0 {
+		if data, err := os.ReadFile(backups[0]); err == nil && len(data) > 0 {
+			originalURL = imageDataURL(data, suffixOrSniff(filepath.Ext(backups[0]), data))
+		}
+	}
+
+	// ② 当前图：读库里的指针指向的本地文件
+	if s.DB != nil {
+		row, err := s.DB.FindLibraryWork(ctx, src, workID)
+		if err != nil {
+			return nil, err
+		}
+		if row != nil {
+			var path string
+			if k == imageKindCover {
+				path = strings.TrimSpace(row.CoverAbsPath)
+			} else {
+				path = strings.TrimSpace(row.HeroAbsPath)
+				if path == "" {
+					if found, ok := findHeroImageFile(coversDir, src, workID); ok {
+						path = found
+					}
+				}
+			}
+			if path != "" {
+				if data, rerr := os.ReadFile(path); rerr == nil && len(data) > 0 {
+					currentURL = imageDataURL(data, suffixOrSniff(filepath.Ext(path), data))
+				}
+			}
+		}
+	}
+
+	return map[string]any{
+		"originalUrl": originalURL,
+		"currentUrl":  currentURL,
+	}, nil
+}
+
+// decodeWorkImageDataURL 解析前端 canvas.toDataURL 传来的 data URL 并校验体积与图片头。
+//
+// 后缀按真实内容判定（与 readUserImage 同一口径）：前端可能以 WebP 为主、失败回落 PNG，
+// 不信 data URL 前缀里声明的 mime。
+func decodeWorkImageDataURL(raw string) ([]byte, string, error) {
+	text := strings.TrimSpace(raw)
+	if !strings.HasPrefix(text, "data:") {
+		return nil, "", errors.New("裁剪结果不是 data URL")
+	}
+	comma := strings.Index(text, ",")
+	if comma < 0 || comma == len(text)-1 {
+		return nil, "", errors.New("裁剪结果的 data URL 格式不正确")
+	}
+	header := text[:comma]
+	if !strings.Contains(header, ";base64") {
+		return nil, "", errors.New("裁剪结果的 data URL 不是 base64 编码")
+	}
+	data, err := base64.StdEncoding.DecodeString(text[comma+1:])
+	if err != nil {
+		return nil, "", fmt.Errorf("裁剪结果解码失败: %w", err)
+	}
+	if len(data) == 0 {
+		return nil, "", errors.New("裁剪结果为空")
+	}
+	if len(data) > maxWorkImageBytes {
+		return nil, "", fmt.Errorf("裁剪结果超过 %d MB 上限", maxWorkImageBytes>>20)
+	}
+	suffix := imageSuffixByContent(data)
+	if suffix == "" {
+		return nil, "", errors.New("裁剪结果不是可识别的图片（支持 png / jpg / webp / bmp / gif）")
+	}
+	return data, suffix, nil
+}
+
+// backupWorkImageOriginal 把作品当前 cover / hero 文件复制进 covers/ 作为 .orig 备份。
+//
+//   - 已有备份（任意扩展名）就不覆盖：保留第一次裁剪前的原图；
+//   - 当前指针为空或文件不在磁盘上 → 没有可备份的原图，返回空串；
+//   - 外部指针的图也会复制进 covers/（外部原文件本身不动）。
+//
+// 备份文件名用 `<规范名>.orig<ext>`（如 hero_steam_736260.orig.webp / 736260_cover.orig.png），
+// findHeroImageFile / pruneHeroImageFiles 都会跳过带 .orig 的文件，不会被当成当前 hero 删掉或读出来。
+func backupWorkImageOriginal(
+	kind, source, workID, coversDir string,
+	row *model.LibraryWork,
+) (string, error) {
+	if existing := workImageBackupPaths(coversDir, kind, source, workID); len(existing) > 0 {
+		return existing[0], nil
+	}
+
+	var srcPath string
+	if kind == imageKindHero {
+		srcPath = strings.TrimSpace(row.HeroAbsPath)
+		if srcPath == "" {
+			if path, ok := findHeroImageFile(coversDir, source, workID); ok {
+				srcPath = path
+			}
+		}
+	} else {
+		srcPath = strings.TrimSpace(row.CoverAbsPath)
+	}
+	if srcPath == "" {
+		return "", nil
+	}
+
+	data, err := os.ReadFile(srcPath)
+	if err != nil || len(data) == 0 {
+		// 指针指向的文件被手动删了：没有原图可备份，不阻止裁剪（新图仍会落盘）
+		return "", nil
+	}
+	ext := suffixOrSniff(filepath.Ext(srcPath), data)
+
+	var name string
+	if kind == imageKindHero {
+		name = fmt.Sprintf("hero_%s_%s.orig%s", normalizeBlurSource(source), safeFileToken(workID), ext)
+	} else {
+		name = fmt.Sprintf("%s_cover.orig%s", safeFileToken(workID), ext)
+	}
+	target := filepath.Join(coversDir, name)
+	if err := writeImageAtomic(target, data); err != nil {
+		return "", fmt.Errorf("备份原图失败: %w", err)
+	}
+	return target, nil
+}
+
+// workImageBackupPaths 列出某作品某类图的 .orig 备份文件。
+func workImageBackupPaths(dir, kind, source, workID string) []string {
+	var pattern string
+	if kind == imageKindHero {
+		pattern = filepath.Join(dir, fmt.Sprintf("hero_%s_%s.orig.*", normalizeBlurSource(source), safeFileToken(workID)))
+	} else {
+		pattern = filepath.Join(dir, fmt.Sprintf("%s_cover.orig.*", safeFileToken(workID)))
+	}
+	matches, err := filepath.Glob(pattern)
+	if err != nil {
+		return nil
+	}
+	return matches
+}
+
+// removeWorkImageBackups 删掉某作品某类图的 .orig 备份（主动换图 / 删除作品时调用）。
+func removeWorkImageBackups(dir, kind, source, workID string) {
+	for _, path := range workImageBackupPaths(dir, kind, source, workID) {
+		_ = os.Remove(path)
+	}
+}
+
+// isWorkImageBackupName 判断文件名是不是 .orig 备份（findHeroImageFile / pruneHeroImageFiles 跳过它们）。
+func isWorkImageBackupName(path string) bool {
+	return strings.Contains(strings.ToLower(filepath.Base(path)), ".orig.")
 }
 
 // applyCoverImage 落一张封面：复制进 covers/ 或只写外部指针，然后返回新指针 + data URL。

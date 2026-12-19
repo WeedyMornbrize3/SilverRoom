@@ -14,356 +14,359 @@
      原来的左信息栏（MetaWorkSidebar）已删除：可展示的字段并进 hero 小字与各 tab。
      与调试页（views/test.vue → MetaApiTestCard.vue）共用 stores/metaStore.ts 与 components/meta/*。 -->
 <template>
-  <!-- 全站唯一一张模糊遮罩（用户 2026-11-25：「只使用一张模糊遮罩 … 不使用多张遮罩」）：
-       --work-hero-image = 后端预模糊好的那张图，只铺在 .work-page-ambient 这一层；
-       各内容容器用半透明底透出它（2026-11-25 用户要求取消视差，遮罩保持静态）。
-       2026-11-28 用户：「浅色模式默认不使用 blur hero 模糊遮罩，设置里面可以调整，
-       选择在什么模式下使用玻璃效果，通过勾选决定」——所以这一层由
-       appStore.glassEnabled(当前明暗) 控制，关掉时整层不渲染、卡片也恢复实色底。 -->
-  <!-- 2026-12-02 用户：「work界面全屏显示 不在外套容器」——
-       去掉 max-w-6xl 居中：hero / 动作栏 / tab 区一直铺到内容区左右两边。
-       MainLayout 的 p-6 仍是外层留白，页面内部不再套第二层容器。 -->
-  <div ref="pageEl" class="works-page w-full h-full min-h-0 flex flex-col" :class="{ 'works-page--glass': glassOn }" :style="glassStyle">
-    <div
-      v-if="glassOn && meta.heroBlurred"
-      class="work-page-ambient"
-      aria-hidden="true"
-    />
-    <!-- 自己开滚动（MainLayout 的 router-view 是 overflow-hidden）；上下边缘按滚动位置渐隐。
-         overflow-x-hidden：遮罩层用负 inset / scale 外扩，曾把容器撑出 27px 横向溢出。
-
-         2026-12-02 用户「work界面全屏显示 不在外套容器」：
-         · 原来那两层嵌套 n-split（左留白 / 内容 / 右留白）已整块移除；
-         · 路由带 meta.fullBleed，MainLayout 不再给这页加 p-6，所以这里也**不加左右内边距**
-           （原来有 pr-2），hero / 动作栏 / tab 区直接贴到内容区两边。
-
-         2026-12-02 用户「右边卡片高度与软件卡片窗口高度相同」：
-         整页改成**不再整体滚动**的固定布局 —— 根容器 h-full + overflow-hidden，
-         hero 与动作栏按内容自然高度，tab 区用 flex-1 吃掉剩下的全部高度，
-         tab 面板里的两栏卡片随之撑满（右边卡片 = 窗口高 − hero − 动作栏 − tab 条），
-         内容超出时由 tab 面板内部自己滚，而不是整页滚。
-         所以这里不再挂 v-scroll-fade / overflow-y-auto（那些是整页滚时代的产物）。 -->
+  <!-- frontend/src/views/WorksPage.vue
+       2026-12-19 Hikarinagi 参考式改版（按用户确认口径）：
+         · hero 全幅叠层（MetaWorkHero）：左社团/大标题/原名/元数据/大评分/胶囊按钮行 + 截图缩略图，右 2:3 竖版封面；
+         · hero 之后是吸顶子导航（迷你封面 + 标题/评分 + 下划线 tab 条「作品信息 / 游戏统计 / 编辑」+ 游玩状态胶囊）；
+         · 整页滚动；下方两栏：左窄栏（作品信息 / 库与游玩 / 标签 / 同社团 / 制作信息·发行版本·关联作品，sticky 跟随）
+           + 右主栏（当前 tab 的内容卡片）；
+         · 所有既有按钮逻辑保留；收藏为占位按钮（后端 GetFavorite/SetFavorite 空接口已留）；
+         · 上滑铺满功能已按用户要求整块去除。 -->
+  <div class="works-page w-full h-full min-h-0 flex flex-col" :style="dynamicStyle">
     <div
       ref="scrollEl"
-      class="work-scroll h-full min-h-0 overflow-hidden flex flex-col gap-0 select-text"
+      class="work-scroll h-full min-h-0 overflow-y-auto overflow-x-hidden select-text"
     >
-              <template v-if="meta.work">
-                <!-- hero 与动作栏包在一层「模糊 hero 遮罩」里（2026-11-25 用户口径：
-                     hero 画面本身不模糊；用**后端预模糊好的一张图**给所有 UI 做遮罩，
-                     不做玻璃反光效果，也不在 CSS 里做 filter: blur）。
-                     · --work-hero-image = 那张预模糊图的 data URL（所有遮罩层共用同一张 bitmap）；
-                     · 动作栏内部盖一层同图遮罩（向右淡出），见 MetaWorkTopBar 的 ::after。 -->
-                <div class="work-glass">
+      <template v-if="meta.work">
+        <!-- hero（内含 #actions 动作栏，动作栏是 hero 底部按钮行） -->
+        <div class="work-glass">
+          <MetaWorkHero
+            :work="meta.work"
+            :background-src="meta.heroSrc"
+            :cover-src="coverSrc"
+            :source-label="sourceLabel"
+            :source="meta.source"
+            :stored="meta.stored"
+            :play-status="meta.playStatus"
+            :play-status-saving="meta.playStatusSaving"
+            :subtitle="heroSubtitle"
+            :rating="heroRating"
+            :rating-count-text="heroRatingCountText"
+            :steam-review-text="steamReviewText"
+            :last-launch-text="lastLaunchText"
+            :play-time-text="playTimeText"
+            @palette="applyWorkPalette"
+            @set-play-status="meta.setPlayStatus"
+            @back="goLibrary"
+            @hero-context-menu="openHeroMenu"
+          >
+            <template #actions>
+              <MetaWorkTopBar
+                :disabled="!meta.work.coverUrl"
+                :downloading="meta.downloading"
+                :stored="meta.stored"
+                :game-path="meta.gamePath"
+                :game-path-exists="meta.gamePathExists"
+                :launch-mode="meta.effectiveLaunchMode"
+                :steam-source="meta.source === 'steam'"
+                :running="meta.gameRunning"
+                :launching="meta.launching"
+                :loading="meta.loading"
+                :source-url="meta.work.sourceUrl ?? ''"
+                :source-label="sourceLabel"
+                @download="handleStoreIn"
+                @launch="handleLaunch"
+                @change-path="meta.changeGamePath"
+                @set-launch-mode="meta.setGameLaunchMode"
+                @refetch="refetch"
+                @open-folder="handleOpenGameFolder"
+              />
+              <!-- 收藏占位按钮（2026-12-19 用户「收藏功能未来会加 留下 api 空接口 未来实现」）：
+                   后端 LibraryService.GetFavorite / SetFavorite 空方法已留；这里先 toast 提示。 -->
+              <n-tooltip trigger="hover">
+                <template #trigger>
+                  <n-button
+                    class="work-fav-btn"
+                    secondary
+                    round
+                    :disabled="!meta.stored"
+                    aria-label="收藏（即将支持）"
+                    @click="handleFavoritePlaceholder"
+                  >
+                    <template #icon>
+                      <span class="i-lucide-star icon-sm" aria-hidden="true" />
+                    </template>
+                    收藏
+                  </n-button>
+                </template>
+                收藏功能开发中
+              </n-tooltip>
+            </template>
+          </MetaWorkHero>
+        </div>
 
-                  <!-- 顶部大图：背景图（后端缓存的本地图）+ 作品名 + 标签 + 竖版封面 -->
-                  <MetaWorkHero
-                    :work="meta.work"
-                    :background-src="meta.heroSrc"
-                    :cover-src="coverSrc"
-                    :tags="meta.tagList"
-                    :source-label="sourceLabel"
-                    :source="meta.source"
-                    :stored="meta.stored"
-                    :play-status="meta.playStatus"
-                    :play-status-saving="meta.playStatusSaving"
-                    @set-play-status="meta.setPlayStatus"
-                    @back="goLibrary"
-                    @hero-context-menu="openHeroMenu"
-                  />
+        <!-- 吸顶子导航 + 下方两栏 -->
+        <div class="work-tabs-wrap">
+          <div class="work-subnav">
+            <div class="work-subnav-inner">
+              <!-- 2026-12-19 用户：「tab左侧的小图加文字描述去除 移动到stats界面最长游戏时长排名使用」——
+                   原迷你封面 + 作品名 + ★评分·社团 整块已移除，吸顶 tab 条只剩三个 tab。 -->
+              <nav class="work-subnav-tabs" role="tablist" aria-label="作品详情分栏">
+                <button
+                  v-for="tab in WORK_TABS"
+                  :key="tab.value"
+                  type="button"
+                  role="tab"
+                  class="work-tab-btn"
+                  :class="{ 'work-tab-btn--on': activeTab === tab.value }"
+                  :aria-selected="activeTab === tab.value"
+                  @click="switchTab(tab.value)"
+                >
+                  {{ tab.label }}
+                </button>
+              </nav>
+              <!-- 2026-12-19 用户：吸顶 tab 条右侧的状态徽章与 hero 右上角的状态徽章功能重复，已去除 -->
+            </div>
+          </div>
 
-                  <!-- 动作栏：仿截图一（左动作 / 中状态 / 右图标） -->
-                  <MetaWorkTopBar
-                    :glass="glassOn"
-                    :disabled="!meta.work.coverUrl"
-                    :downloading="meta.downloading"
-                    :stored="meta.stored"
-                    :game-path="meta.gamePath"
-                    :game-path-exists="meta.gamePathExists"
-                    :launch-mode="meta.effectiveLaunchMode"
-                    :steam-source="meta.source === 'steam'"
-                    :running="meta.gameRunning"
-                    :launching="meta.launching"
-                    :loading="meta.loading"
-                    :source-url="meta.work.sourceUrl ?? ''"
-                    :source-label="sourceLabel"
-                    :library-updated-at="meta.libraryUpdatedAt"
-                    :last-launch-at="meta.lastLaunchAt"
-                    :play-time-total-seconds="meta.playTimeTotalSeconds"
-                    @download="handleStoreIn"
-                    @launch="handleLaunch"
-                    @change-path="meta.changeGamePath"
-                    @set-launch-mode="meta.setGameLaunchMode"
-                    @refetch="refetch"
-                    @open-folder="handleOpenGameFolder"
-                  />
+          <div class="work-below" :class="{ 'work-below--info': activeTab === 'info' }">
+            <!-- 左窄栏：作品信息 / 库与游玩 / 标签 / 同社团 / 制作信息（发行版本·制作人员·关联作品） -->
+            <!-- 2026-12-19 用户：「左侧作品信息栏只保留在作品信息 tab 内 不出现在编辑游戏统计 tab 内」 -->
+            <aside v-if="activeTab === 'info'" class="work-side" aria-label="作品信息与制作信息">
+              <section class="work-side-card">
+                <h2 class="work-side-title">作品信息</h2>
+                <dl v-if="infoRows.length" class="work-info-table">
+                  <template v-for="row in infoRows" :key="row.label">
+                    <dt>{{ row.label }}</dt>
+                    <dd>{{ row.value }}</dd>
+                  </template>
+                </dl>
+                <dl v-if="rightFacts.length" class="work-info-table work-info-table--facts">
+                  <template v-for="row in rightFacts" :key="row.label">
+                    <dt>{{ row.label }}</dt>
+                    <dd>{{ row.value }}</dd>
+                  </template>
+                </dl>
+                <div class="work-info-foot">
+                  <code class="font-mono">{{ meta.work.id }}</code>
+                  <span v-if="savedDateText">入库时间：{{ savedDateText }}</span>
+                  <n-tag v-if="meta.cached" size="small" :bordered="true">本地缓存</n-tag>
                 </div>
+                <n-button
+                  v-if="meta.work.sourceUrl"
+                  size="small"
+                  round
+                  tag="a"
+                  :href="meta.work.sourceUrl"
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  class="work-info-open-btn"
+                >
+                  <template #icon>
+                    <span class="i-lucide-external-link icon-xs" aria-hidden="true" />
+                  </template>
+                  <span class="work-info-open-label">
+                    <span>打开</span>
+                    <SourceIcon :source="meta.source" :size="14" />
+                    <span>{{ sourceLabel }}作品页</span>
+                  </span>
+                </n-button>
+              </section>
 
-                <!-- exe 被删除/移走、入库/启动失败、启动成功等一次性反馈统一走 toast
-                     （2026-11-25 用户要求：页面内的 MetaMessage 全部改成 toast） -->
+              <section v-if="statusRows.length" class="work-side-card">
+                <h2 class="work-side-title">库与游玩</h2>
+                <dl class="work-info-table">
+                  <template v-for="row in statusRows" :key="row.label">
+                    <dt>{{ row.label }}</dt>
+                    <dd>{{ row.value }}</dd>
+                  </template>
+                </dl>
+              </section>
 
-                <!-- tab 区（下划线 tab + 选中后的内容卡片）也做同一套模糊 hero 遮罩：
-                     环境层垫在整块 tab 区后面，tab 内的内容卡片半透明 + 背景模糊，
-                     模糊 hero 会从卡片底下透上来（用户 2026-11-25：「tab 显示界面也做遮罩」）。 -->
-                <div class="work-tabs-wrap">
-                  <n-tabs v-model:value="activeTab" type="line" class="work-tabs">
-                  <!-- ① 作品信息（2026-12-02 用户给了一张 VNDB 作品页截图作为参考：
-                       「排版可以参考这张」）。按那张图的三栏结构落地：
-                         左窄栏 = 信息表（开发 / 发行 / 类型 / 价格 / 格式 / 容量…）
-                                 + 标签 + 同社团作品 + 编号/入库时间脚注；
-                         中主栏 = 简介（可展开 / 收起）+ 作品信息表 + 短评；
-                         右窄栏 = 评分星级与评价数 + 发售/入库等事实 + 原始页面入口；
-                       短评 = 用户自己写的评价，存 raw_json 的 review 键。
-                       三栏各自是一张**实色卡片**（2026-12-02 用户：「作品信息界面不使用全透明背景卡片」）。 -->
-                  <n-tab-pane name="info" tab="作品信息">
-                    <div class="work-info-host">
-                    <div class="work-info-layout">
-                      <!-- ===== 左：信息表 ===== -->
-                      <aside class="work-info-aside">
-                        <dl class="work-info-table">
-                          <template v-for="row in infoRows" :key="row.label">
-                            <dt>{{ row.label }}</dt>
-                            <dd>{{ row.value }}</dd>
-                          </template>
-                        </dl>
+              <section class="work-side-card">
+                <div class="work-side-head">
+                  <h2 class="work-side-title">标签</h2>
+                  <n-button
+                    v-if="meta.stored"
+                    text
+                    size="tiny"
+                    title="在「编辑」里增删标签"
+                    @click="switchTab('edit')"
+                  >
+                    <template #icon>
+                      <span class="i-lucide-plus icon-xs" aria-hidden="true" />
+                    </template>
+                  </n-button>
+                </div>
+                <MetaTags v-if="meta.tagList.length" :tags="meta.tagList" :limit="app.tagLimit" />
+                <p v-else class="m-0 text-[11px] text-tertiary">还没有标签</p>
+              </section>
 
-                        <div class="work-info-block">
-                          <div class="work-info-block-head">
-                            <span>标签</span>
-                            <n-button
-                              v-if="meta.stored"
-                              text
-                              size="tiny"
-                              title="在「编辑」里增删标签"
-                              @click="activeTab = 'edit'"
-                            >
-                              <template #icon>
-                                <span class="i-lucide-plus icon-xs" aria-hidden="true" />
-                              </template>
-                            </n-button>
-                          </div>
-                          <MetaTags v-if="meta.tagList.length" :tags="meta.tagList" :limit="app.tagLimit" />
-                          <p v-else class="m-0 text-[11px] text-tertiary">还没有标签</p>
-                        </div>
+              <section v-if="sameMakerWorks.length" class="work-side-card">
+                <div class="work-side-head">
+                  <h2 class="work-side-title">同社团作品</h2>
+                  <span class="text-[11px] text-tertiary">共 {{ sameMakerWorks.length }}</span>
+                </div>
+                <ul class="work-info-same">
+                  <li v-for="item in sameMakerWorks" :key="`${item.source}:${item.workId}`">
+                    <n-button text size="tiny" class="work-info-same-link" @click="openWork(item)">
+                      <span class="truncate">{{ item.name }}</span>
+                      <span class="work-info-same-year">{{ yearOf(item.releaseDate) }}</span>
+                    </n-button>
+                  </li>
+                </ul>
+              </section>
 
-                        <div v-if="sameMakerWorks.length" class="work-info-block">
-                          <div class="work-info-block-head">
-                            <span>同社团作品</span>
-                            <span class="text-[11px] text-tertiary">共 {{ sameMakerWorks.length }}</span>
-                          </div>
-                          <ul class="work-info-same">
-                            <li v-for="item in sameMakerWorks" :key="`${item.source}:${item.workId}`">
-                              <n-button text size="tiny" class="work-info-same-link" @click="openWork(item)">
-                                <span class="truncate">{{ item.name }}</span>
-                                <span class="work-info-same-year">{{ yearOf(item.releaseDate) }}</span>
-                              </n-button>
-                            </li>
-                          </ul>
-                        </div>
+              <!-- VNDB 制作信息：发行版本 / 制作人员 / 关联作品（全部放左窄栏） -->
+              <section v-if="vndbAvailable" class="work-side-card">
+                <h2 class="work-side-title">制作信息</h2>
+                <MetaVndbDetails
+                  :vn="meta.work.vndb!"
+                  :releases="meta.work.vndbReleases"
+                  :characters="meta.work.vndbCharacters"
+                  :sections="['releases', 'staff', 'relations']"
+                  @open="openVndbRelation"
+                />
+              </section>
+            </aside>
 
-                        <div class="work-info-foot">
-                          <code class="font-mono">{{ meta.work.id }}</code>
-                          <span v-if="savedAtText">入库时间：{{ savedAtText }}</span>
-                          <n-tag v-if="meta.cached" size="small" :bordered="true">本地缓存</n-tag>
-                        </div>
-
-                        <!-- 原右栏（第三张卡片）在 2026-12-02 被去掉，它里面的
-                             「发售日 / 抓取时间 / 编号」与原始页面入口并到这里，
-                             信息不丢、只是不再单独占一张卡。 -->
-                        <dl v-if="rightFacts.length" class="work-info-table work-info-table--facts">
-                          <template v-for="row in rightFacts" :key="row.label">
-                            <dt>{{ row.label }}</dt>
-                            <dd>{{ row.value }}</dd>
-                          </template>
-                        </dl>
-
-                        <n-button
-                          v-if="meta.work.sourceUrl"
-                          size="small"
-                          tag="a"
-                          :href="meta.work.sourceUrl"
-                          target="_blank"
-                          rel="noreferrer noopener"
-                          class="work-info-open-btn"
-                        >
-                          <template #icon>
-                            <span class="i-lucide-external-link icon-xs" aria-hidden="true" />
-                          </template>
-                          <!-- 用户第 8 条：来源名紧挨来源图标（图标放在「打开」与来源名之间，
-                               外链图标仍在按钮最左，两者不冲突） -->
-                          <span class="work-info-open-label">
-                            <span>打开</span>
-                            <SourceIcon :source="meta.source" :size="14" />
-                            <span>{{ sourceLabel }}作品页</span>
-                          </span>
-                        </n-button>
-                      </aside>
-
-                      <!-- ===== 中：简介 + Outline + 短评 ===== -->
-                      <div class="work-info-main">
-                        <section class="work-info-section">
-                          <!-- 标题行 = 「简介」+ 右侧评分（2026-12-02 用户：
-                               「评分被压缩到底部 改为评分在右侧上方 即简介上方」）。
-                               评分从右栏挪到这一行的右端：它属于"这一页的第一印象"，
-                               跟着简介标题走，就不会在窄窗口被挤到最底下。
-                               星级 + 分数 + 评价数 + Steam 好评，四个信息挤在一行，
-                               窄的时候自动换行（flex-wrap）。 -->
-                          <div class="work-info-section-head">
-                            <h2 class="work-info-heading">简介</h2>
-                            <!-- 评分区（2026-12-03 用户要求）：
-                                 「在作品信息的原本的评价（网上爬取的评价）左侧添加用户自定义的可选评价，
-                                   用原先的星级显示组件 但是可选；数据库的评价字段分为两份 ——
-                                   一份网上缓存评价，一份用户评价（初始为 0 代表没有评价）」。
-                                 所以这里并排两颗星：
-                                   左 = 我的评价（可点，0 = 没评，再点同一档取消）
-                                   右 = 网上评分（只读，原来的星级组件） -->
-                            <div class="work-info-ratings">
-                              <div
-                                class="work-info-rating-group work-info-rating-group--mine"
-                                :aria-label="`我的评价 ${meta.userRating} 星`"
-                              >
-                                <span class="work-info-rating-label">我的评价</span>
-                                <MetaRatingStars
-                                  :value="meta.userRating"
-                                  interactive
-                                  :disabled="!meta.stored || meta.userRatingSaving"
-                                  :size="15"
-                                  @update:value="meta.setUserRating"
-                                />
-                                <span
-                                  v-if="meta.userRating > 0"
-                                  class="work-info-rating-text"
-                                >{{ meta.userRating }}<span class="text-[11px] text-tertiary"> / 5</span></span>
-                                <span v-else class="work-info-rating-text work-info-rating-text--empty">未评</span>
-                              </div>
-
-                              <span class="work-info-ratings-sep" aria-hidden="true" />
-
-                              <div
-                                class="work-info-rating-group"
-                                :aria-label="`网上评分 ${ratingStars} / 5`"
-                              >
-                                <span class="work-info-rating-label">网上评分</span>
-                                <MetaRatingStars :value="ratingStars" :size="14" />
-                                <span v-if="hasRating" class="work-info-rating-text">
-                                  {{ ratingStars }}<span class="text-[11px] text-tertiary"> / 5</span><span
-                                    v-if="hasRatingCount"
-                                    class="text-[11px] text-tertiary"
-                                  > · {{ ratingCountText }}</span>
-                                </span>
-                                <span v-else class="work-info-rating-text work-info-rating-text--empty">暂无评分</span>
-                                <span v-if="steamReviewText" class="text-[11px] text-tertiary">{{ steamReviewText }}</span>
-                              </div>
-                            </div>
-                            <n-button
-                              v-if="summaryExpandable"
-                              text
-                              size="tiny"
-                              type="primary"
-                              @click="summaryOpen = !summaryOpen"
-                            >
-                              {{ summaryOpen ? '收起' : '展开' }}
-                            </n-button>
-                          </div>
-                          <p
-                            v-if="meta.work.summary"
-                            class="work-info-text"
-                            :class="{ 'work-info-text--clamped': !summaryOpen }"
-                          >{{ meta.work.summary }}</p>
-                          <p v-else class="m-0 text-xs text-tertiary">
-                            这个作品还没有简介 —— 点动作栏右侧的刷新图标重新抓取，或在「编辑」里手写。
-                          </p>
-                        </section>
-
-                        <section v-if="meta.work.outline?.length" class="work-info-section">
-                          <div class="work-info-section-head">
-                            <h2 class="work-info-heading">作品信息表 <span class="work-info-count">{{ meta.work.outline.length }}</span></h2>
-                          </div>
-                          <MetaKeyValueList :rows="meta.work.outline" plain />
-                        </section>
-
-                        <section class="work-info-section">
-                          <div class="work-info-section-head">
-                            <h2 class="work-info-heading">短评 <span class="work-info-count">{{ reviewText ? reviewText.length : 0 }}</span></h2>
-                            <n-button
-                              v-if="meta.stored"
-                              text
-                              size="tiny"
-                              type="primary"
-                              @click="activeTab = 'edit'"
-                            >
-                              写短评
-                            </n-button>
-                          </div>
-                          <p v-if="reviewText" class="work-review-text">{{ reviewText }}</p>
-                          <p v-else class="m-0 text-xs text-tertiary">
-                            还没有短评 —— 点「写短评」在编辑页写一句自己的评价，会存在作品自己的记录上
-                            （重新抓取元数据不会覆盖它）。
-                          </p>
-                        </section>
-
-                        <!-- VNDB 附加信息（发行 / 角色 / 制作人员 / 关联作品） -->
-                        <MetaVndbDetails
-                          v-if="meta.source === 'vndb' && meta.work.vndb"
-                          :vn="meta.work.vndb"
-                          :releases="meta.work.vndbReleases"
-                          :characters="meta.work.vndbCharacters"
-                          @open="openVndbRelation"
+            <!-- 右主栏：当前 tab 的内容卡片 -->
+            <main class="work-main">
+              <!-- ① 作品信息 -->
+              <div v-if="activeTab === 'info'" class="work-panel" role="tabpanel" aria-label="作品信息">
+                <section class="work-card work-info-section">
+                  <div class="work-info-section-head">
+                    <h2 class="work-info-heading">简介</h2>
+                    <!-- 评分区：我的评价（可点）+ 网上评分（只读） -->
+                    <div class="work-info-ratings">
+                      <div
+                        class="work-info-rating-group work-info-rating-group--mine"
+                        :aria-label="`我的评价 ${meta.userRating} 星`"
+                      >
+                        <span class="work-info-rating-label">我的评价</span>
+                        <MetaRatingStars
+                          :value="meta.userRating"
+                          interactive
+                          :disabled="!meta.stored || meta.userRatingSaving"
+                          :size="15"
+                          @update:value="meta.setUserRating"
                         />
-                      </div>
-                    </div>
-                    </div>
-                  </n-tab-pane>
-
-                  <!-- ② 游戏统计：2026-12-03 用户「游戏统计界面全部内容替换为 游戏运行分析
-                       使用统计数据界面相关表格 复用逻辑 但 work 界面表只显示当前游戏在表上数据
-                       并显示启动天数 启动次数 最长启动时间」。
-                       原来那张「评分 / 发售日 / 容量 / 入库时间 / 抓取时间 + 两个外链」卡片与
-                       MetaSteamStats 整块移出（用户选了「全部移走，这一页只放游戏运行分析」）——
-                       那些字段在「作品信息」页都有一份，不必在统计页再摆一次。
-                       tab 名称按用户选择保持「游戏统计」不变。 -->
-                  <n-tab-pane name="stats" tab="游戏统计">
-                    <MetaWorkPlayStats :work-id="meta.work.id" :source="meta.source" />
-                  </n-tab-pane>
-
-                  <!-- ③ 编辑：元数据表单 + 标签（都先改草稿，点各自的「保存」才写库） -->
-                  <n-tab-pane name="edit" tab="编辑">
-                    <div class="work-pane-scroll flex flex-col gap-2">
-                      <div class="card-stack">
-                        <n-card size="small">
-                          <MetaWorkEditorForm />
-                        </n-card>
-
-                        <n-card size="small">
-                          <MetaTagEditor />
-                        </n-card>
+                        <span
+                          v-if="meta.userRating > 0"
+                          class="work-info-rating-text"
+                        >{{ meta.userRating }}<span class="text-[11px] text-tertiary"> / 5</span></span>
+                        <span v-else class="work-info-rating-text work-info-rating-text--empty">未评</span>
                       </div>
 
-                      <p class="m-0 text-xs text-tertiary">
-                        元数据与标签都是「改完点保存」才写库：元数据走打补丁（只提交改过的字段），
-                        标签整份覆盖；清空某项输入框保存后，raw_json 与库里对应的列会一起清掉。
-                        想重新抓取原站数据用动作栏右侧的刷新图标（抓取只读，不会覆盖这里的修改）。
-                      </p>
-                    </div>
-                  </n-tab-pane>
-                </n-tabs>
-                </div>
-              </template>
+                      <span class="work-info-ratings-sep" aria-hidden="true" />
 
-              <!-- 正在读取作品（缓存/网络都可能有一次 IPC）：用骨架屏占位
-                   （用户 2026-11-27：数据加载中可以调用 naive 的 Skeleton），
-                   别先渲染一帧「还没有选中作品」的空状态 —— 那就是打开作品页时闪的那一下。 -->
-              <div v-else-if="meta.loading" class="flex flex-col gap-2" aria-busy="true">
-                <n-skeleton height="340px" :sharp="true" />
-                <n-skeleton height="56px" :sharp="true" />
-                <n-skeleton height="220px" :sharp="true" />
+                      <div
+                        class="work-info-rating-group"
+                        :aria-label="`网上评分 ${ratingStars} / 5`"
+                      >
+                        <span class="work-info-rating-label">网上评分</span>
+                        <MetaRatingStars :value="ratingStars" :size="14" />
+                        <span v-if="hasRating" class="work-info-rating-text">
+                          {{ ratingStars }}<span class="text-[11px] text-tertiary"> / 5</span><span
+                            v-if="hasRatingCount"
+                            class="text-[11px] text-tertiary"
+                          > · {{ ratingCountText }}</span>
+                        </span>
+                        <span v-else class="work-info-rating-text work-info-rating-text--empty">暂无评分</span>
+                        <span v-if="steamReviewText" class="text-[11px] text-tertiary">{{ steamReviewText }}</span>
+                      </div>
+                    </div>
+                    <n-button
+                      v-if="summaryExpandable"
+                      text
+                      size="tiny"
+                      type="primary"
+                      @click="summaryOpen = !summaryOpen"
+                    >
+                      {{ summaryOpen ? '收起' : '展开' }}
+                    </n-button>
+                  </div>
+                  <p
+                    v-if="meta.work.summary"
+                    class="work-info-text"
+                    :class="{ 'work-info-text--clamped': !summaryOpen }"
+                  >{{ meta.work.summary }}</p>
+                  <p v-else class="m-0 text-xs text-tertiary">
+                    这个作品还没有简介 —— 点动作栏右侧的刷新图标重新抓取，或在「编辑」里手写。
+                  </p>
+                </section>
+
+                <section v-if="meta.work.outline?.length" class="work-card work-info-section">
+                  <div class="work-info-section-head">
+                    <h2 class="work-info-heading">作品信息表 <span class="work-info-count">{{ meta.work.outline.length }}</span></h2>
+                  </div>
+                  <MetaKeyValueList :rows="meta.work.outline" plain />
+                </section>
+
+                <section class="work-card work-info-section">
+                  <div class="work-info-section-head">
+                    <h2 class="work-info-heading">短评 <span class="work-info-count">{{ reviewText ? reviewText.length : 0 }}</span></h2>
+                    <n-button
+                      v-if="meta.stored"
+                      text
+                      size="tiny"
+                      type="primary"
+                      @click="switchTab('edit')"
+                    >
+                      写短评
+                    </n-button>
+                  </div>
+                  <p v-if="reviewText" class="work-review-text">{{ reviewText }}</p>
+                  <p v-else class="m-0 text-xs text-tertiary">
+                    还没有短评 —— 点「写短评」在编辑页写一句自己的评价，会存在作品自己的记录上
+                    （重新抓取元数据不会覆盖它）。
+                  </p>
+                </section>
+
+                <!-- VNDB 出场角色：主栏 -->
+                <section
+                  v-if="vndbAvailable && (meta.work.vndbCharacters?.length ?? 0) > 0"
+                  class="work-card work-info-section"
+                >
+                  <div class="work-info-section-head">
+                    <h2 class="work-info-heading">出场角色 <span class="work-info-count">{{ meta.work.vndbCharacters?.length ?? 0 }}</span></h2>
+                  </div>
+                  <MetaVndbDetails
+                    :vn="meta.work.vndb!"
+                    :characters="meta.work.vndbCharacters"
+                    :sections="['characters']"
+                    @open="openVndbRelation"
+                  />
+                </section>
               </div>
 
-              <MetaEmptyState
-                v-else
-                icon="i-lucide-inbox"
-                title="还没有选中作品"
-                hint="去「游戏库」点一张封面进来，或在那里用「添加游戏」添加新作品。"
-              />
+              <!-- ② 游戏统计 -->
+              <div v-else-if="activeTab === 'stats'" class="work-panel work-panel--stats" role="tabpanel" aria-label="游戏统计">
+                <MetaWorkPlayStats :work-id="meta.work.id" :source="meta.source" />
+              </div>
+
+              <!-- ③ 编辑：元数据表单 + 标签（都先改草稿，点各自的「保存」才写库） -->
+              <div v-else class="work-panel" role="tabpanel" aria-label="编辑">
+                <n-card size="small">
+                  <MetaWorkEditorForm />
+                </n-card>
+                <n-card size="small">
+                  <MetaTagEditor />
+                </n-card>
+                <p class="m-0 text-xs text-tertiary">
+                  元数据与标签都是「改完点保存」才写库：元数据走打补丁（只提交改过的字段），
+                  标签整份覆盖；清空某项输入框保存后，raw_json 与库里对应的列会一起清掉。
+                  想重新抓取原站数据用动作栏右侧的刷新图标（抓取只读，不会覆盖这里的修改）。
+                </p>
+              </div>
+            </main>
+          </div>
+        </div>
+      </template>
+
+      <!-- 正在读取作品：骨架屏占位 -->
+      <div v-else-if="meta.loading" class="flex flex-col gap-3 p-4" aria-busy="true">
+        <n-skeleton height="420px" :sharp="false" />
+        <n-skeleton height="56px" :sharp="false" />
+        <n-skeleton height="220px" :sharp="false" />
+      </div>
+
+      <MetaEmptyState
+        v-else
+        icon="i-lucide-inbox"
+        title="还没有选中作品"
+        hint="去「游戏库」点一张封面进来，或在那里用「添加游戏」添加新作品。"
+      />
     </div>
 
     <!-- hero 右键菜单：只包含「更改 hero 图像」 -->
@@ -386,20 +389,29 @@
       :saving="heroImageSaving"
       @confirm="applyHeroImageChange"
     />
+
+    <!-- 裁剪 hero 大图（2026-12-19 需求③）：右键菜单入口，复用共享裁剪弹窗 -->
+    <WorkImageCropModal
+      v-model:show="heroCropOpen"
+      kind="hero"
+      :src="heroCropSrc"
+      :saving="heroCropSaving"
+      :original-src="heroCropOriginalSrc"
+      @confirm="applyHeroCrop"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   NButton,
   NCard,
   NDropdown,
   NSkeleton,
-  NTabPane,
-  NTabs,
   NTag,
+  NTooltip,
 } from 'naive-ui'
 import { useMetaStore } from '../stores/metaStore'
 import { gameApi } from '../services/gameService'
@@ -409,7 +421,6 @@ import { toastError, toastSuccess, toastWarning } from '../utils/toast'
 import { richOption, renderRichDropdownRow } from '../utils/dropdownMenu'
 import { useLibraryStore } from '../stores/libraryStore'
 import { useAppStore } from '../stores/App'
-import { useThemeStore } from '../stores/Theme'
 import { useGameStatusPolling } from '../composables/useGameStatusPolling'
 import MetaEmptyState from '../components/meta/MetaEmptyState.vue'
 import MetaKeyValueList from '../components/meta/MetaKeyValueList.vue'
@@ -422,6 +433,7 @@ import MetaWorkPlayStats from '../components/meta/MetaWorkPlayStats.vue'
 import MetaWorkTopBar from '../components/meta/MetaWorkTopBar.vue'
 import MetaVndbDetails from '../components/meta/MetaVndbDetails.vue'
 import WorkImageConfirmModal from '../components/meta/WorkImageConfirmModal.vue'
+import WorkImageCropModal from '../components/meta/WorkImageCropModal.vue'
 import SourceIcon from '../components/ui/SourceIcon.vue'
 
 // 状态与请求全在 store 里；本页面只做排布。
@@ -429,36 +441,126 @@ const router = useRouter()
 const meta = useMetaStore()
 const library = useLibraryStore()
 const app = useAppStore()
-const theme = useThemeStore()
-
-/**
- * 当前明暗模式下是否启用「玻璃效果」（模糊 hero 遮罩 + 半透明卡片）。
- * 用户 2026-11-28：浅色默认关、深色默认开，两个开关都在设置页勾选
- * （见 stores/App.ts 的 glassLight / glassDark）。
- */
-const glassOn = computed(() => app.glassEnabled(theme.isDark ? 'dark' : 'light'))
 
 /**
  * 当前选中的 tab（仿截图二的下划线切换）。
  * 默认落在「作品信息」而不是「游戏统计」：从游戏库点封面进来时，第一眼想看的是简介与元数据。
  */
 const activeTab = ref('info')
+/** 吸顶子导航的 tab 条（顺序与旧下划线 tab 一致；用户要求「保留 tab 条」） */
+const WORK_TABS = [
+  { value: 'info', label: '作品信息' },
+  { value: 'stats', label: '游戏统计' },
+  { value: 'edit', label: '编辑' },
+] as const
+
+/**
+ * 切换 tab：保持当前滚动位置（2026-12-19 用户「切换游戏数据tab时 z轴会强制拉到最高」）。
+ *
+ * 实测：从作品信息切到游戏统计/编辑时，.work-scroll 的 scrollTop 会从 300 被重置为 0。
+ * 原因是旧面板卸载、新面板的子树在挂载阶段（尚未插入文档时）有组件读取布局，
+ * 浏览器按「只剩 hero + tab 条」的塌缩高度把 scrollTop 夹回 0，随后新面板插入也回不去。
+ * 所以切 tab 前先记住位置，DOM 更新后写回去（rAF 再兜一次，避免首帧又被布局夹掉）。
+ */
+function switchTab(next: (typeof WORK_TABS)[number]['value']) {
+  if (activeTab.value === next) return
+  const top = scrollEl.value?.scrollTop ?? 0
+  activeTab.value = next
+  const restore = () => {
+    const el = scrollEl.value
+    if (!el) return
+    // 新 tab 内容比原位置短时交给浏览器夹到最大值，不超过它自己的上限
+    el.scrollTop = Math.min(top, Math.max(0, el.scrollHeight - el.clientHeight))
+  }
+  void nextTick(() => {
+    restore()
+    requestAnimationFrame(restore)
+  })
+}
 
 /* 2026-12-02 用户「work界面全屏显示 不在外套容器」：
    原来这一整块是「左右两侧 1px 面板分割」的宽度计算（外层切左留白、内层切右留白）。
    嵌套 n-split 已从模板移除，所以这一块连同 measureSplits / watchSplitHost 一起删掉；
    app store 的 worksSplitLeft / worksSplitRight 保留（旧值只是不再参与布局）。 */
 
-/** 预模糊 hero 图作为 CSS 变量传给唯一那张遮罩：不再做任何 filter: blur */
-const glassStyle = computed<Record<string, string>>(() => {
-  const style: Record<string, string> = {}
-  const url = meta.heroBlurred
-  if (url) style['--work-hero-image'] = `url("${url}")`
+/** 来源名称：hero 的小字与「打开 xxx 作品页」按钮都用它 */
+const sourceLabel = computed(() => sourceLabelOf(meta.source))
+
+/* ===== Hikarinagi 式动态配色（2026-12-19 用户：「work去除玻璃反色 改用hikarinagi的动态配色
+   遮罩使用现有主题色统一色调」）=====
+   · 去掉玻璃效果（不再渲染 .work-page-ambient 模糊底、不再有半透明卡片 / glassOn 开关）；
+   · 动态配色：从当前 hero 图取平均色 → 保留色相、提高饱和度并把亮度夹到安全区，
+     得到 --work-dyn-base；页面底色 / 卡片底色 / 边框由它与**当前主题色**混出来：
+       --work-dyn-bg     = base 12% + var(--color-bg-primary)
+       --work-dyn-card   = base 8%  + var(--color-bg-card)
+       --work-dyn-border = base 20% + var(--color-border-light)
+     明暗/四色主题切换时仍跟主题走，只带一层当前作品画面的色调；
+   · 遮罩（hero 的渐变）改用现有主题色 var(--color-bg-primary) 做半透明叠加统一色调。 */
+const workPalette = ref<{ r: number; g: number; b: number } | null>(null)
+
+/** rgb → 动态主色：保留图片色相，饱和度至少 0.42，亮度夹在 0.34–0.52（与主题混色后不发灰/不刺眼） */
+function dynamicAccentOf(rgb: { r: number; g: number; b: number }): string {
+  const r = rgb.r / 255
+  const g = rgb.g / 255
+  const b = rgb.b / 255
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const l = (max + min) / 2
+  const d = max - min
+  let h = 0
+  let s = 0
+  if (d > 0) {
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+    if (max === r) h = (g - b) / d + (g < b ? 6 : 0)
+    else if (max === g) h = (b - r) / d + 2
+    else h = (r - g) / d + 4
+    h /= 6
+  }
+  s = Math.min(0.85, Math.max(0.42, s))
+  const nl = Math.min(0.52, Math.max(0.34, l))
+  const hue2rgb = (p: number, q: number, t: number): number => {
+    let x = t
+    if (x < 0) x += 1
+    if (x > 1) x -= 1
+    if (x < 1 / 6) return p + (q - p) * 6 * x
+    if (x < 1 / 2) return q
+    if (x < 2 / 3) return p + (q - p) * (2 / 3 - x) * 6
+    return p
+  }
+  let rr: number
+  let gg: number
+  let bb: number
+  if (s === 0) {
+    rr = gg = bb = nl
+  } else {
+    const q = nl < 0.5 ? nl * (1 + s) : nl + s - nl * s
+    const p = 2 * nl - q
+    rr = hue2rgb(p, q, h + 1 / 3)
+    gg = hue2rgb(p, q, h)
+    bb = hue2rgb(p, q, h - 1 / 3)
+  }
+  return `rgb(${Math.round(rr * 255)}, ${Math.round(gg * 255)}, ${Math.round(bb * 255)})`
+}
+
+const dynamicStyle = computed<Record<string, string>>(() => {
+  const p = workPalette.value
+  if (!p) return {}
+  // 太暗/近黑的平均色没有色相意义：交回主题色
+  if (p.r + p.g + p.b < 36) return {}
+  const base = dynamicAccentOf(p)
+  const style: Record<string, string> = {
+    '--work-dyn-base': base,
+    '--work-dyn-bg': `color-mix(in srgb, ${base} 12%, var(--color-bg-primary))`,
+    '--work-dyn-card': `color-mix(in srgb, ${base} 8%, var(--color-bg-card))`,
+    '--work-dyn-border': `color-mix(in srgb, ${base} 20%, var(--color-border-light))`,
+  }
   return style
 })
 
-/** 来源名称：hero 的小字与「打开 xxx 作品页」按钮都用它 */
-const sourceLabel = computed(() => sourceLabelOf(meta.source))
+/** MetaWorkHero 取到 hero 图平均色后回调（null = 没图/取色失败，回退主题色） */
+function applyWorkPalette(rgb: { r: number; g: number; b: number } | null) {
+  workPalette.value = rgb
+}
 
 /**
  * hero 左上角「返回」：回游戏库（用户 2026-11-28）。
@@ -478,6 +580,12 @@ const heroMenuOptions = [
     description: '选择一张本地图片替换当前作品的背景大图',
     menuIcon: 'i-lucide-image',
   }),
+  richOption({
+    key: 'crop-hero',
+    label: '裁剪 hero 图像',
+    description: '对当前 hero 大图进行裁剪（原图会备份到 covers/）',
+    menuIcon: 'i-lucide-crop',
+  }),
 ]
 
 function openHeroMenu(x: number, y: number) {
@@ -491,11 +599,16 @@ function closeHeroMenu() {
 function onHeroMenuSelect(key: string | number) {
   closeHeroMenu()
   if (key === 'hero') void startHeroImageChange()
+  if (key === 'crop-hero') void startHeroCrop()
 }
 
 const heroImageOpen = ref(false)
 const heroPickPath = ref('')
 const heroImageSaving = ref(false)
+const heroCropOpen = ref(false)
+const heroCropSrc = ref('')
+const heroCropSaving = ref(false)
+const heroCropOriginalSrc = ref('')
 
 /** 选图 → 三选一确认（保存到 covers/ / 仅使用路径 / 取消） */
 async function startHeroImageChange() {
@@ -527,12 +640,54 @@ async function applyHeroImageChange(copyInto: boolean) {
   }
 }
 
+/**
+ * 右键「裁剪 hero 图像」：优先拿后端保存的原图备份（.orig）作为裁剪源
+ * （2026-12-19 用户「裁剪添加使用原图裁剪」）；没有备份时后端会返回当前本地图，
+ * 再没有才用页面正在显示的 heroSrc 兜底。
+ */
+async function startHeroCrop() {
+  const current = meta.work
+  if (!current || !meta.stored || heroCropSaving.value) return
+  let currentSrc = meta.heroSrc
+  let originalSrc = ''
+  try {
+    const source = await libraryApi.workImageCropSource(current.id, 'hero', meta.source)
+    if (source.currentUrl) currentSrc = source.currentUrl
+    originalSrc = source.originalUrl
+  } catch {
+    // 取原图失败就退回当前显示图，不阻塞裁剪
+  }
+  if (meta.work?.id !== current.id) return
+  if (!currentSrc && !originalSrc) {
+    toastWarning('当前没有可裁剪的 hero 图像', { description: '先用「更改 hero 图像」选一张图' })
+    return
+  }
+  heroCropSrc.value = currentSrc
+  heroCropOriginalSrc.value = originalSrc
+  heroCropOpen.value = true
+}
+
+/** 裁剪确认：新图写入 covers/ 并替换指针（原图由后端备份为 .orig） */
+async function applyHeroCrop(dataUrl: string) {
+  if (heroCropSaving.value) return
+  heroCropSaving.value = true
+  try {
+    const ok = await meta.setWorkImageData('hero', dataUrl)
+    if (ok) heroCropOpen.value = false
+  } finally {
+    heroCropSaving.value = false
+  }
+}
+
 watch(
   () => meta.work?.id,
   () => {
     closeHeroMenu()
     heroImageOpen.value = false
     heroPickPath.value = ''
+    heroCropOpen.value = false
+    heroCropSrc.value = ''
+    heroCropOriginalSrc.value = ''
   },
 )
 
@@ -574,14 +729,30 @@ function openVndbRelation(id: string) {
 }
 
 /**
- * hero 右侧的竖版小图：**优先用游戏库卡片那张本地封面**（用户要求），
- * 作品还没入库 / 库里没封面时才退回抓来的远程封面 URL。
+ * hero 右侧的竖版小图：**优先用游戏库卡片那张本地封面**（用户要求）。
+ * 2026-12-18 起不再直接挂远程 coverUrl：本地封面缺失时后端 CoverDataURL 已经会用
+ * 本地 hero（数据源截图）居中裁成 2:3 顶上；都没有才显示占位图，避免图床慢时空白。
  */
 const coverSrc = computed(() => {
   const work = meta.work
   if (!work) return ''
-  return library.coverFor({ source: meta.source, workId: work.id }) || work.coverUrl || ''
+  return library.coverFor({ source: meta.source, workId: work.id })
 })
+
+/** hero 副标题（原名 / 系列名）：VNDB 的 alttitle / title（与主标题不同时）优先，其次系列 */
+const heroSubtitle = computed(() => {
+  const work = meta.work
+  if (!work) return ''
+  const vn = work.vndb
+  const alt = (vn?.alttitle ?? '').trim()
+  if (alt && alt !== work.name.trim()) return alt
+  const title = (vn?.title ?? '').trim()
+  if (title && title !== work.name.trim()) return title
+  return (work.series ?? '').trim()
+})
+
+/** 是否有 VNDB 附加区块（主源是 VNDB，或 Steam/DLsite 作品由 VNDB 补缺时也带这些键） */
+const vndbAvailable = computed(() => Boolean(meta.work?.vndb))
 
 /* ===== 作品信息页（2026-12-02 按用户给的 VNDB 风格截图重排）=====
    左栏 = 信息表 / 标签 / 同社团作品，中栏 = 简介 + 作品信息表 + 短评，
@@ -684,6 +855,17 @@ const ratingStars = computed(() => {
   return Number.isFinite(raw) ? ceilToHalf(raw) : 0
 })
 
+/**
+ * hero 大图上的评分（2026-12-19 用户：「hero大图评分优先显示本地评分(用户评分) 没有则显示网络评分」）：
+ *   · 用户评过分（meta.userRating > 0）→ 显示我的评分，文案「我的评分」；
+ *   · 没评过（0）→ 回落到网络评分（ratingStars + 评价条数）。
+ */
+const heroRating = computed(() => (meta.userRating > 0 ? meta.userRating : ratingStars.value))
+const heroRatingCountText = computed(() => {
+  if (meta.userRating > 0) return '我的评分'
+  return hasRatingCount.value ? ratingCountText.value : ''
+})
+
 /** 简介是否需要"展开 / 收起"：按字符数粗判（超过 220 字大概率超过 8 行） */
 const summaryExpandable = computed(() => (meta.work?.summary?.length ?? 0) > 220)
 /** 简介是否处于展开态（换作品时收起） */
@@ -748,6 +930,53 @@ const fetchedDateText = computed(() => {
   const time = new Date(fetchedAt)
   return Number.isNaN(time.getTime()) ? '' : time.toLocaleDateString('zh-CN')
 })
+
+/** 上次启动时间：日期 + 时分（从动作栏搬到左窄栏「库与游玩」） */
+const lastLaunchText = computed(() => {
+  if (!meta.lastLaunchAt) return ''
+  const time = new Date(meta.lastLaunchAt)
+  if (Number.isNaN(time.getTime())) return ''
+  return time.toLocaleString('zh-CN', {
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+})
+
+/**
+ * 运行总时长：不足 1 小时显示分钟，超过 1 小时显示一位小数的小时（从动作栏搬到左窄栏）。
+ * 后端每 5 秒轮询会带上"含当前会话"的实时总时长，所以运行中这个数字会自己涨。
+ */
+const playTimeText = computed(() => {
+  const seconds = meta.playTimeTotalSeconds
+  if (!Number.isFinite(seconds) || seconds <= 0) return ''
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 1) return '不到 1 分钟'
+  if (minutes < 60) return `${minutes} 分钟`
+  const hours = seconds / 3600
+  return `${hours >= 10 ? Math.round(hours) : Math.round(hours * 10) / 10} 小时`
+})
+
+/** 左窄栏「库与游玩」：原动作栏的状态组（库状态 / 入库时间 / 启动方式 / 上次启动 / 运行总时长） */
+const statusRows = computed(() => {
+  const rows: Array<{ label: string; value: string }> = []
+  rows.push({ label: '库状态', value: meta.stored ? '已入库' : '未入库' })
+  if (!meta.stored) return rows
+  if (savedDateText.value) rows.push({ label: '入库时间', value: savedDateText.value })
+  rows.push({ label: '启动方式', value: meta.effectiveLaunchMode === 'steam' ? '通过 Steam' : '本地程序' })
+  rows.push({ label: '上次启动', value: lastLaunchText.value || '尚未启动' })
+  rows.push({ label: '运行总时长', value: playTimeText.value || '—' })
+  return rows
+})
+
+/**
+ * 收藏占位按钮（2026-12-19 用户「收藏功能未来会加 留下 api 空接口 未来实现」）：
+ * 后端 LibraryService.GetFavorite / SetFavorite 空方法 + bindings 已留；点击先 toast 提示。
+ */
+function handleFavoritePlaceholder() {
+  toastWarning('收藏功能开发中', { description: '收藏接口已预留，后续版本开放' })
+}
 
 /**
  * 短评（2026-12-02 用户要求「下短评」）：存在 raw_json 的 review 键里，
@@ -820,68 +1049,15 @@ async function handleStoreIn() {
   if (meta.stored) await library.load(true)
 }
 
-/** 页面根与滚动容器：遮罩盒子测量 / 滚动容器引用（2026-11-25 起遮罩静态，无视差） */
-const pageEl = ref<HTMLElement | null>(null)
+/** 滚动容器引用（切换作品时回到顶部，避免停在上一个作品滚下去的位置） */
 const scrollEl = ref<HTMLElement | null>(null)
-let scrollFrame = 0
-
-/**
- * 用户 2026-11-25：「遮罩随滚轮平移，滚轮向下多少、模糊图片向上多少，向下多少、向上多少（绝对位置不变）」。
- * 也就是 1:1 跟随内容：只把 transform 设成 -scrollTop，绝对位置（top/left/height 变量）完全不动，
- * 不做任何倍率视差；rAF 合并滚动事件，只写一个合成层 transform。
- */
-function applyMaskScroll() {
-  const mask = pageEl.value?.querySelector<HTMLElement>('.work-page-ambient')
-  if (!mask) return
-  const top = scrollEl.value?.scrollTop ?? 0
-  mask.style.transform = `translate3d(0, ${-top}px, 0)`
-}
-
-function handleScroll() {
-  if (scrollFrame !== 0) return
-  scrollFrame = requestAnimationFrame(() => {
-    scrollFrame = 0
-    applyMaskScroll()
-  })
-}
-
-/**
- * 用户 2026-11-25：「遮罩范围只在 hero 图下方」「和 hero 图大小一致」。
- * 把唯一遮罩量成 hero 的正下方、同宽同高的矩形（配合后端上下镜像 = 一张倒影）。
- * 用 ResizeObserver 跟 hero 尺寸（标题换行、标签行数、窗口缩放都会变）。
- */
-let maskObserver: ResizeObserver | null = null
-function measureMaskBox() {
-  const root = pageEl.value
-  const scroll = scrollEl.value
-  const hero = root?.querySelector<HTMLElement>('.work-hero')
-  if (!root || !scroll || !hero) return
-  const rootRect = root.getBoundingClientRect()
-  const scrollRect = scroll.getBoundingClientRect()
-  const heroRect = hero.getBoundingClientRect()
-  // hero 在滚动内容里的下沿（换算回未滚动坐标，遮罩不会跟着滚走）
-  const heroBottomInScroll = heroRect.bottom - scrollRect.top + scroll.scrollTop
-  root.style.setProperty('--mask-top', `${scrollRect.top - rootRect.top + heroBottomInScroll}px`)
-  root.style.setProperty('--mask-left', `${Math.max(0, heroRect.left - rootRect.left)}px`)
-  root.style.setProperty('--mask-right', `${Math.max(0, rootRect.right - heroRect.right)}px`)
-  root.style.setProperty('--mask-height', `${heroRect.height}px`)
-  applyMaskScroll()
-}
-
-function watchMaskBox() {
-  measureMaskBox()
-  const hero = pageEl.value?.querySelector<HTMLElement>('.work-hero')
-  if (!maskObserver) maskObserver = new ResizeObserver(() => measureMaskBox())
-  maskObserver.disconnect()
-  if (hero) maskObserver.observe(hero)
-  if (pageEl.value) maskObserver.observe(pageEl.value)
-}
 
 watch(
   () => meta.work?.id,
-  () => void nextTick(() => {
-    watchMaskBox()
-  }),
+  () => {
+    workPalette.value = null
+    if (scrollEl.value) scrollEl.value.scrollTop = 0
+  },
 )
 
 onMounted(() => {
@@ -890,89 +1066,28 @@ onMounted(() => {
   // 从别的页面进来时 store 里可能已经有作品（applyWork 已检测过），这里再对齐一次。
   // 轮询的首次查询由 useGameStatusPolling 的 onMounted 负责，这里只补这一次"立刻对齐"。
   void meta.refreshGameStatus()
-  window.addEventListener('resize', measureMaskBox)
-  void nextTick(() => {
-    watchMaskBox()
-  })
-})
-
-onUnmounted(() => {
-  window.removeEventListener('resize', measureMaskBox)
-  maskObserver?.disconnect()
-  maskObserver = null
-  if (scrollFrame !== 0) cancelAnimationFrame(scrollFrame)
-  scrollFrame = 0
 })
 </script>
 
 <style scoped>
-/* ===== 页面背景遮罩（2026-11-25 用户要求「背景也做遮罩」）=====
-   同一张 hero 图的模糊拷贝铺满页面背景，径向 mask 只留在上方与两侧、往下淡出：
-   blur 半径压到 22px —— 大半径 filter 在滚动时每帧重算，是上下滑卡顿的主因之一；
-   tab 内容区保持干净，但空白处（卡片间隙、页面留白）能看到作品的氛围色。
-   负 z-index + 根节点 isolation：垫在页面背景之上、所有内容之下。 */
+/* ===== 页面底色：Hikarinagi 式动态配色（2026-12-19 用户：「work去除玻璃反色 改用hikarinagi的动态配色」）=====
+   去掉玻璃效果（不再渲染 .work-page-ambient 模糊底、不再有半透明卡片）；
+   底色 / 卡片 / 边框由 hero 图取出的动态主色与当前主题色混出（见 dynamicStyle）。 */
 .works-page {
   position: relative;
   isolation: isolate;
+  background: var(--work-dyn-bg, var(--color-bg-primary));
 }
 
-/* 用户第 7 条：大部分卡片改 10px 圆角，但 work 界面卡片保持方角。
-   全局 Card.borderRadius 在 naiveTheme 里已改为 10px，这里只在 works 页内部覆盖回 0；
-   :deep 穿透到 MetaSection / MetaWorkPlayStats / 编辑表单等子组件里的 n-card，
-   不影响其它页面。 */
-.works-page :deep(.n-card) {
-  border-radius: 0 !important;
-}
-
-.work-page-ambient {
-  position: absolute;
-  /* 只在 hero 下方、和 hero 图同宽同高（2026-11-25 用户要求）：
-     top/left/right/height 由 script 量出，配合上下镜像就是一张「倒影」。 */
-  top: var(--mask-top, 0px);
-  left: var(--mask-left, 0px);
-  right: var(--mask-right, 0px);
-  height: var(--mask-height, 340px);
-  will-change: transform;
-  /* 遮罩在内容下方（用户 2026-11-25：只对卡片做半透明，UI 不做半透明）。
-     卡片用 75% 底让它透出来；动作栏 / tab 条 / 按钮保持不透明，不盖遮罩。 */
-  z-index: -1;
-  background-image: var(--work-hero-image, none);
-  background-position: center 18%;
-  background-size: cover;
-  /* 全站唯一一张模糊遮罩：垫在内容下方，靠卡片的半透明底透出来。
-     图由后端预模糊并缓存（HeroBlur），无 filter: blur；视差也只移动这一张。 */
-  opacity: 0.6;
-  pointer-events: none;
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 70%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 70%, transparent 100%);
-}
-
-/* ===== hero + 动作栏 =====
-   hero 画面保持清晰（MetaWorkHero 里不加任何模糊）；唯一那张模糊遮罩是页面级
-   .work-page-ambient，动作栏只靠半透明底色让它透上来。
-   2026-12-02 用户「action hero tab 最底下的显示页面之间的间隔调整为 0」：
-   hero / 动作栏 / tab 区三块**紧贴**，不再留 8px 缝 —— 卡片之间靠 1px 描边分隔，
-   与全站「卡片之间只使用 border 间隔」的口径一致。 */
-.work-glass {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-
-/* ===== 滚动容器（2026-12-02 重写）=====
-   原来它落在内层 n-split 的 pane1 里，pane 是 `overflow: hidden` 的普通块（不定高），
-   所以当时必须写死 height:100% 才能滚（否则内容撑高后被裁掉、滚轮不动）。
-   现在 n-split 整块移除，滚动容器是页面根的直接 flex 子项，
-   h-full + min-h-0 + overflow-y-auto 就够了（类名 work-scroll，见模板）。
-   overflow-x-hidden 仍要保留：遮罩外扩过 27px，去掉就会有横向滚动条。
-
-   2026-12-02 用户「work界面scroll隐藏」：这一层**不挂 scrollbar-theme**，
-   于是 global.css 的全局规则（width/height 0 + display none）生效，滚动条完全不画；
-   滚动能力本身不受影响（overflow-y-auto 还在，滚轮 / 触控板 / 键盘都照常），
-   内容边缘的位置由 v-scroll-fade 的渐隐提示"这里还能滚"。 */
+/* ===== 整页滚动容器 =====
+   2026-12-19 改版：由「固定高度内部滚」改成整页滚动（overflow-y-auto），
+   滚动条隐藏（scrollbar-width:none）与旧口径一致；同时作为容器查询的宿主，
+   下方断点按内容区真实宽度判断（DPR 1.25 / 侧栏开合都不会算错）。 */
 .work-scroll {
+  position: relative;
   scrollbar-width: none;
+  container-type: inline-size;
+  container-name: workpage;
 }
 
 .work-scroll::-webkit-scrollbar {
@@ -981,142 +1096,232 @@ onUnmounted(() => {
   height: 0 !important;
 }
 
-.work-glass :deep(.work-hero) {
+/* ===== hero + 动作栏（动作栏在 hero 的 #actions 插槽里）===== */
+.work-glass {
   position: relative;
-  z-index: 4;
+  flex-shrink: 0;
 }
 
+/* hero 里动作栏改透明铺开（不再是一张实色卡片） */
 .work-glass :deep(.work-topbar) {
-  position: relative;
-  z-index: 1;
+  background: transparent;
+  border: 0;
+  padding: 0;
 }
 
-/* ===== 作品信息 tab：三栏（左信息表 / 中简介与短评 / 右评分与入口）=====
-   参考用户 2026-12-02 给的 VNDB 作品页截图：「排版可以参考这张」——
-   · 左窄栏是**贴边信息表**（label 灰字在左、值在右，不用 n-descriptions 的框线，
-     VNDB 那张就是纯文本两列，更安静、也更能容纳多行平台/语言列表）；
-   · 中主栏最宽：简介是这一页的主角，可展开/收起；
-   · 右窄栏放评分星与"确认性"事实 + 原始页面入口。
+.work-glass :deep(.work-topbar--glass) {
+  background: transparent;
+}
 
-   背景：用户 2026-12-02「作品信息界面不使用全透明背景卡片」，随后补充「作品信息卡片75透明度」——
-   三栏走的是和全站玻璃卡片同一条 75% 半透明规则（见 .works-page--glass 那段）。
+/* hero 动作栏（MetaWorkTopBar 打在 #actions 插槽里，样式归 WorksPage 作用域）：
+   透明铺开压在 hero 图上；右侧图标按钮与文字按钮改成压在图片上的白色口径 */
+.work-hero :deep(.work-topbar) {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  gap: 12px;
+  flex-wrap: wrap;
+}
 
-   ⚠️ 断点用**容器查询**而不是 @media（用户 2026-12-02：「前端@media属性适配
-   检查缩放软件窗口大小导致作品信息排版变更问题」）：
-   · 这台机器 devicePixelRatio = 1.25（见 PROJECT_CONTEXT §1.2），物理 1400px 的窗口
-     报给 CSS 的视口只有 1120px —— 用 @media 时明明还很宽就已经塌成两栏；
-   · 侧栏折叠（72）↔ 展开（250）也会改内容区可用宽度 178px，@media 完全看不见这件事。
-   容器查询量的是这一页内容区的真实宽度，缩放、侧栏、窗口三种变化都是同一条判据。 */
-.work-info-host {
-  container-type: inline-size;
-  container-name: workinfo;
+.work-hero :deep(.work-topbar .work-topbar-icon) {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #000 34%, transparent);
+  border: 1px solid color-mix(in srgb, #fff 24%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.work-hero :deep(.work-topbar .n-button) {
+  --n-text-color: #fff !important;
+  --n-text-color-hover: #fff !important;
+  --n-text-color-pressed: #fff !important;
+  --n-text-color-focus: #fff !important;
+}
+
+/* 收藏占位按钮：压在 hero 图上 → 半透明浅底白字（与主按钮区分） */
+.work-fav-btn {
+  --n-color: color-mix(in srgb, #000 34%, transparent) !important;
+  --n-color-hover: color-mix(in srgb, #000 46%, transparent) !important;
+  --n-color-pressed: color-mix(in srgb, #000 52%, transparent) !important;
+  --n-color-focus: color-mix(in srgb, #000 46%, transparent) !important;
+  --n-border: 1px solid color-mix(in srgb, #fff 26%, transparent) !important;
+  --n-border-hover: 1px solid color-mix(in srgb, #fff 44%, transparent) !important;
+  --n-text-color: #fff !important;
+  --n-text-color-hover: #fff !important;
+  --n-text-color-pressed: #fff !important;
+  --n-text-color-focus: #fff !important;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+/* ===== 吸顶子导航（参考页的 sticky subnav）=====
+   迷你封面 + 标题/评分 + 下划线 tab 条（作品信息/游戏统计/编辑）+ 右侧游玩状态胶囊。 */
+.work-subnav {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--work-dyn-bg, var(--color-bg-primary));
+  border-bottom: 1px solid var(--work-dyn-border, var(--color-border-light));
+}
+
+/* 2026-12-19 用户「hero与tab柔和过渡 同色调」：
+   子导航（tab 条）顶部向上铺一段同色渐变，把 hero 底部（同用 --work-dyn-bg 收尾）
+   与 tab 条之间的边界柔化掉；吸顶后这段会在滚动容器顶部被裁掉，不影响吸顶观感。 */
+.work-subnav::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -36px;
+  height: 36px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--work-dyn-bg, var(--color-bg-primary)));
+}
+
+.work-subnav-inner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 58px;
+  padding: 0 28px;
+  min-width: 0;
+}
+
+.work-subnav-tabs {
+  display: flex;
+  align-items: stretch;
+  align-self: stretch;
+  gap: 24px;
+  min-width: 0;
+  margin-left: 0;
+}
+
+.work-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+  white-space: nowrap;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease-enter),
+    border-color var(--motion-fast) var(--ease-enter);
+}
+
+.work-tab-btn:hover {
+  color: var(--color-text-secondary);
+}
+
+.work-tab-btn--on {
+  font-weight: 500;
+  color: var(--color-text-primary);
+  border-bottom-color: var(--color-primary);
+}
+
+.work-tab-btn:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: -3px;
+  border-radius: 4px;
+}
+
+/* ===== 下方两栏：左窄栏（全部信息/制作信息，sticky）+ 右主栏（tab 内容） ===== */
+.work-tabs-wrap {
+  position: relative;
+  isolation: isolate;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
 }
 
-/* 2026-12-02 用户「右边卡片高度与软件卡片窗口高度相同」：
-   信息面板撑满 tab 面板的剩余高度（这一层是 flex 子项，h-full 才能量到确定高度），
-   左右两栏都等于这个高度；内容超出时各自内部滚，页面本身不滚。 */
-.work-info-layout {
-  flex: 1 1 auto;
-  min-height: 0;
+.work-below {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+  width: 100%;
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: 24px 28px 56px;
+  box-sizing: border-box;
 }
 
-.work-info-layout {
-  grid-template-columns: 240px minmax(0, 1fr);
-  grid-template-areas: 'aside main';
-  /* 2026-12-02 用户「去除第三张卡片」：右栏（评分/事实/入口）已删除，
-     现在就是「左信息表 + 右简介与短评」两栏；评分上移到「简介」标题行。
-     gap 为 0，两栏紧贴、靠各自 1px 描边分隔（与全站口径一致）。
-
-     等高：行高**只由右栏决定**（左栏是绝对定位，不参与行高计算），
-     左栏再用 inset 铺满这一行、内部自己滚（用户 2026-12-02：
-     「保持左侧卡片与右侧卡片高度一致 左侧卡片内部添加 scroll 但不显示」）。
-     为什么不用 align-items: stretch + overflow —— 那样左栏的内容仍会参与
-     auto 行高计算，行被左栏撑高，左栏就永远不需要滚，等于没做。 */
-  display: block;
-  position: relative;
-  gap: 0;
-  min-height: 0;
+/* 只有「作品信息」tab 才显示左侧信息栏（2026-12-19 用户：左侧作品信息栏只保留在作品信息 tab 内） */
+.work-below--info {
+  grid-template-columns: 300px minmax(0, 1fr);
 }
 
-/* 布局改为 block 之后，两栏用绝对定位排：
-   右栏（main）留在正常流里决定高度，左栏（aside）用 inset 固定在那一行左侧。
-   宽度用 --aside-w 变量，断点只改这一个值。 */
-.work-info-layout {
-  --aside-w: 240px;
-}
-
-.work-info-main {
-  margin-left: var(--aside-w);
-  border-left-width: 0;
-  /* 撑满 .work-info-layout 的确定高度（父级是 block + 定了高度），
-     这样右卡片与窗口高度一致，超出部分自己滚。 */
-  height: 100%;
-}
-
-.work-info-aside {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: var(--aside-w);
-}
-
-/* 两栏共用的卡片外壳：直角、1px 描边、底色与其他 tab 的卡片同一口径。
-   用户 2026-12-02 两轮口径合起来是：**不要全透明**，但要「75 透明度」——
-   也就是和全站玻璃卡片一样的 color-mix(bg-card 75%, transparent)，
-   让底层那张 hero 氛围遮罩能淡淡透上来，而不是完全盖死或完全透明。 */
-.work-info-aside,
-.work-info-main {
-  min-width: 0;
-  padding: 14px 16px;
-  border: 1px solid var(--color-border-light);
-  /* 2026-12-17 用户第 7 条：work 界面卡片保持方角（自绘卡片容器显式声明） */
-  border-radius: 0;
-  background: var(--color-bg-card);
-}
-
-/* 两栏紧贴：中间只留一条 1px 分隔（由左栏的右描边提供，右栏的左描边去掉，
-   否则会看到两条 1px 挨在一起、像 2px 粗线）。 */
-.work-info-aside {
-  border-right: 1px solid var(--color-border-light);
-}
-
-.work-info-main {
-  border-left-width: 0;
-}
-
-/* 玻璃效果开启时：与 .n-card 同一条 75% 半透明规则（见文件末尾 tab 区那段） */
-.works-page--glass .work-info-aside,
-.works-page--glass .work-info-main {
-  background: color-mix(in srgb, var(--color-bg-card) 75%, transparent);
-}
-
-/* ===== 左栏 =====
-   2026-12-02 用户：「保持左侧卡片与右侧卡片高度一致 左侧卡片内部添加 scroll 但不显示」
-   —— 两栏靠 grid 的 stretch 等高（行高 = 两栏里更高的那个），
-   左栏自己不参与撑高，而是 overflow-y:auto 在自己的高度里滚；
-   滚动条完全不画（display:none + scrollbar-width:none），
-   与整页 .work-scroll 的处理保持同一口径。 */
-.work-info-aside {
+/* 左窄栏：sticky 跟随滚动；内容超长时内部自己滚（滚动条隐藏） */
+.work-side {
+  position: sticky;
+  top: calc(58px + 16px);
   display: flex;
   flex-direction: column;
   gap: 16px;
-  min-height: 0;
+  min-width: 0;
+  max-height: calc(100vh - 58px - 32px);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
+  padding-right: 2px;
 }
 
-.work-info-aside::-webkit-scrollbar {
+.work-side::-webkit-scrollbar {
   display: none !important;
   width: 0 !important;
 }
 
-/* 信息表：label 定宽灰字 + 值可换行（与 VNDB 那张的两列口径一致） */
+/* 左栏卡片（参考页左栏是直接排在背景上的信息块；这里用 16px 圆角卡片承载，贴合全站卡片口径） */
+.work-side-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--work-dyn-border, var(--color-border-light));
+  border-radius: 16px;
+  background: var(--work-dyn-card, var(--color-bg-card));
+}
+
+.work-side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.work-side-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--color-text-primary);
+}
+
+.work-side-head .work-side-title {
+  margin: 0;
+}
+
+.work-side-card .work-info-table--facts {
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border-light);
+}
+
+.work-side-card .work-info-foot {
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border-light);
+}
+
+/* 信息表：label 定宽灰字 + 值可换行 */
 .work-info-table {
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr);
@@ -1124,15 +1329,13 @@ onUnmounted(() => {
   margin: 0;
 }
 
-.work-info-table dt,
-.work-info-facts dt {
+.work-info-table dt {
   font-size: 11px;
   line-height: 1.6;
   color: var(--color-text-tertiary);
 }
 
-.work-info-table dd,
-.work-info-facts dd {
+.work-info-table dd {
   margin: 0;
   font-size: 12px;
   line-height: 1.6;
@@ -1140,23 +1343,26 @@ onUnmounted(() => {
   overflow-wrap: anywhere;
 }
 
-.work-info-block {
+.work-info-foot {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-
-.work-info-block-head {
-  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   font-size: 11px;
   color: var(--color-text-tertiary);
 }
 
-/* 同社团作品：一行一个「名字 + 年份」，长名字省略号截断 */
+.work-info-open-btn {
+  width: 100%;
+}
+
+.work-info-open-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* 同社团作品：一行一个「名字 + 年份」 */
 .work-info-same {
   list-style: none;
   margin: 0;
@@ -1181,57 +1387,52 @@ onUnmounted(() => {
   font-variant-numeric: tabular-nums;
 }
 
-.work-info-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  color: var(--color-text-tertiary);
-}
-
-/* ===== 中栏：简介 / 作品信息表 / 短评 ===== */
-.work-info-main {
+/* ===== 右主栏：tab 内容卡片 ===== */
+.work-main {
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  /* 2026-12-02「右边卡片高度与软件卡片窗口高度相同」：
-     右卡片高度固定在窗口高度上（由 .work-info-layout 撑满），
-     内容超出时**卡片内部滚**，滚条同左栏一样不显示（见页首 .work-scroll 的口径）。 */
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: none;
+  gap: 16px;
 }
 
-.work-info-main::-webkit-scrollbar {
-  display: none !important;
-  width: 0 !important;
+.work-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.work-card {
+  min-width: 0;
+  padding: 20px 22px;
+  border: 1px solid var(--work-dyn-border, var(--color-border-light));
+  border-radius: 16px;
+  background: var(--work-dyn-card, var(--color-bg-card));
 }
 
 .work-info-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
 .work-info-section-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
-  min-height: 22px;
+  min-height: 24px;
 }
 
 .work-info-heading {
   margin: 0;
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 600;
   line-height: 1.4;
   color: var(--color-text-primary);
 }
 
-/* 标题后面那个小号计数（VNDB 里是「出场角色 10」那种） */
 .work-info-count {
   margin-left: 4px;
   font-size: 12px;
@@ -1240,11 +1441,9 @@ onUnmounted(() => {
   font-variant-numeric: tabular-nums;
 }
 
-/* 简介正文：保留换行；收起态只显示前 8 行（用 line-clamp，不用 max-height，
-   免得"展开"后仍被高度卡住） */
 .work-info-text {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.8;
   color: var(--color-text-secondary);
   white-space: pre-wrap;
@@ -1259,16 +1458,6 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
-/* ===== 右栏：评分 / 事实 / 入口 ===== */
-.work-info-side {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-/* 「简介」标题行右侧的评分区（2026-12-03 改版）：
-   左「我的评价」（可点星）+ 分隔线 + 右「网上评分」（只读星）。
-   横向一行、窄了自动换行，整体靠右推（margin-left:auto），与标题同基线。 */
 .work-info-ratings {
   display: flex;
   flex-wrap: wrap;
@@ -1277,7 +1466,6 @@ onUnmounted(() => {
   margin-left: auto;
 }
 
-/* 每一颗「评分」是一组：标签 + 星 + 分数 */
 .work-info-rating-group {
   display: flex;
   align-items: center;
@@ -1285,8 +1473,6 @@ onUnmounted(() => {
   min-width: 0;
 }
 
-/* 我的评价那一组用品牌色标签区分开（它就是"用户自己"的东西）；
-   网上评分保持中性灰标签 —— 两者不能长得一样，否则分不清哪颗能点。 */
 .work-info-rating-label {
   font-size: 11px;
   line-height: 1.4;
@@ -1299,7 +1485,6 @@ onUnmounted(() => {
   font-weight: 500;
 }
 
-/* 两组之间的竖线 */
 .work-info-ratings-sep {
   width: 1px;
   height: 14px;
@@ -1320,189 +1505,61 @@ onUnmounted(() => {
   color: var(--color-text-tertiary);
 }
 
-.work-info-facts {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  gap: 6px 10px;
-  margin: 0;
-}
-
-.work-info-open-btn {
-  width: 100%;
-}
-
-/* 「打开 xxx 作品页」：来源图标紧挨来源名，与前后文字同一行居中对齐 */
-.work-info-open-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-/* 短评正文：保留换行、允许长文自己滚（与简介同一套排版口径，字号略小、更"笔记"一点） */
 .work-review-text {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.8;
   color: var(--color-text-secondary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  max-height: 320px;
-  overflow-y: auto;
-  padding-right: 8px;
 }
 
-/* 窄窗口：两栏保持（2026-12-02 用户「保持左侧卡片与右侧卡片高度一致」之后，
-   两栏是最稳定的形态）；内容区小于 720px 时整列堆叠。
-   ⚠️ 断点按**内容区宽度**（容器查询）而不是视口宽度：这台机器 DPR=1.25，
-   物理 1400px 的窗口只有 1120px 的 CSS 视口，@media 会在「还很宽」时提前塌掉。 */
-@container workinfo (max-width: 719px) {
-  /* 堆叠：左栏回到正常流（不再绝对定位），两栏各自按内容高，
-     此时不需要"等高 + 内部滚"，也就不必保留 max-height 之类的限制。 */
-  .work-info-layout {
-    --aside-w: 100%;
-    display: flex;
-    flex-direction: column;
+/* 「游戏统计」「编辑」里的 naive 卡片也套动态配色与 16px 圆角 */
+.works-page :deep(.n-card) {
+  border-radius: 16px;
+  background-color: var(--work-dyn-card, var(--color-bg-card)) !important;
+  border-color: var(--work-dyn-border, var(--color-border-light)) !important;
+}
+
+/* ===== 容器查询（按内容区真实宽度，而不是视口宽度） ===== */
+@container workpage (max-width: 900px) {
+  .work-subnav-inner {
+    gap: 14px;
+    padding: 0 16px;
   }
 
-  .work-info-aside {
+  .work-subnav-tabs {
+    gap: 16px;
+  }
+
+  .work-below {
+    grid-template-columns: 1fr;
+    gap: 16px;
+    padding: 16px 16px 40px;
+  }
+
+  .work-below--info {
+    grid-template-columns: 1fr;
+  }
+
+  .work-side {
     position: static;
-    width: 100%;
     max-height: none;
     overflow: visible;
-    border-right: 0;
-    border-bottom-width: 1px;
   }
+}
 
-  .work-info-main {
+@container workpage (max-width: 640px) {
+  .work-subnav-tabs {
     margin-left: 0;
-    border-left-width: 1px;
   }
 
-  .work-info-open-btn {
-    width: 100%;
+  .work-card {
+    padding: 16px;
+  }
+
+  .work-info-ratings {
+    margin-left: 0;
   }
 }
-
-/* 回落：不支持容器查询的引擎（正常不会遇到，WebView2 早支持了）。
-   两栏本来就是默认布局，这里只重复一遍防呆。 */
-@supports not (container-type: inline-size) {
-  @media (max-width: 720px) {
-    .work-info-layout {
-      --aside-w: 100%;
-      display: flex;
-      flex-direction: column;
-    }
-
-    .work-info-aside {
-      position: static;
-      width: 100%;
-      max-height: none;
-      overflow: visible;
-      border-right: 0;
-      border-bottom-width: 1px;
-    }
-
-    .work-info-main {
-      margin-left: 0;
-      border-left-width: 1px;
-    }
-  }
-}
-
-/* ===== tab 区：紧凑排布（2026-11-25）=====
-   tab 条 / 内容卡片都不再各自铺遮罩，只把底色做半透明 —— 让页面底层唯一那张
-   .work-page-ambient 透上来（用户：「不使用多张遮罩」）。
-   · tab 条左右各留 12px —— 第一个 tab 标签不贴边（用户：「第一个 tab 标签有左间隔」）；
-   · 紧凑排布：去掉 naive pane 默认的 12px 上内边距。 */
-.work-tabs-wrap {
-  position: relative;
-  isolation: isolate;
-  /* 2026-12-02：「右边卡片高度 = 窗口高度」——
-     tab 区吃掉 hero 与动作栏之外的全部剩余高度，面板再层层撑满（下面几条）。 */
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.work-tabs {
-  position: relative;
-  z-index: 1;
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/* naive 的 .n-tabs 内部结构是 nav + pane-wrapper + pane，
-   要让 pane 撑满剩余高度，这三层都得是 flex 列并允许收缩。 */
-.work-tabs :deep(.n-tabs-pane-wrapper) {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.work-tabs :deep(.n-tab-pane) {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  /* 2026-12-02 用户「action hero tab 最底下的显示页面之间的间隔调整为 0」：
-     naive 默认的 pane 上内边距归零，面板内容自己也不再加上边距。 */
-  padding-top: 0;
-}
-
-/* 面板里的一级容器（作品信息的两栏 / 其余 tab 的卡片栈）同样撑满 pane */
-.work-tabs :deep(.n-tab-pane > *) {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-/* 「游戏统计」「编辑」这两个 tab 是一列卡片，内容天然可能超过窗口高度：
-   2026-12-02 用户「游戏统计 编辑界面 没有scroll」——
-   整页改成固定高度后（窗口高 = 卡片高），这两个面板必须自己滚，
-   否则下面的卡片直接被 pane 的 overflow 裁掉、看不见也够不着。
-   滚动条同样不显示（与 .work-scroll / 信息页两栏同一口径）。 */
-.work-pane-scroll {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: none;
-}
-
-.work-pane-scroll::-webkit-scrollbar {
-  display: none !important;
-  width: 0 !important;
-}
-
-/* tab 条：仿截图二 —— 整条底部一条极淡的分隔线，选中项下方一条 2px 品牌色下划线。
-   控件外观（字色/字重/间距/下划线色）在 styles/naiveTheme.ts 的 Tabs 段，这里只补「整条底线」
-   （naive 的 line 类型默认不画整条横线）。 */
-.work-tabs :deep(.n-tabs-nav-scroll-content) {
-  border-bottom: 1px solid var(--color-border-light);
-}
-
-/* tab 面板：2026-12-02 用户「action hero tab 最底下的显示页面之间的间隔调整为 0」——
-   hero / 动作栏 / tab 条 / tab 内容全部紧贴，naive 默认的 pane 上内边距也归零，
-   面板内容自己也不再加上边距（模板里 pt-1 已去掉）。 */
-
-/* tab 选择后的内容卡片：只做半透明底，让底层唯一那张遮罩透上来
-   （不用 backdrop-filter —— 滚动时逐帧重采样背景会卡）。
-   2026-11-28 起只有 .works-page--glass（当前明暗模式勾了玻璃效果）才半透明；
-   关掉时保持卡片自己的实色底，不做"透一层空背景"。 */
-.works-page--glass .work-tabs :deep(.n-tab-pane .n-card) {
-  background: color-mix(in srgb, var(--color-bg-card) 75%, transparent);
-}
-
-/* tab 条：卡片底同样半透明（让唯一遮罩透出来），左右 12px 内边距。
-   标签文字、下划线等 UI 本身不受影响；外观仍由 naiveTheme 的 Tabs 段提供。 */
-.work-tabs :deep(.n-tabs-nav) {
-  padding: 2px 12px 0;
-  background: color-mix(in srgb, var(--color-bg-card) 75%, transparent);
-}
-
-.works-page--glass .work-tabs :deep(.n-tabs-nav) {
-  background: color-mix(in srgb, var(--color-bg-card) 75%, transparent);
-}
-
 </style>

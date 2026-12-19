@@ -231,7 +231,8 @@ func TestParseWorkTagsIncludeDetailFields(t *testing.T) {
 }
 
 // TestParseWorkPreviewImages 画廊大图列表：第一张是 _img_main（游戏库卡片用的封面），
-// 之后按序号是 _img_smp1、_img_smp2…（作品详情页拿第二张当背景，用户 2026-11-23 要求）。
+// 第二张是 _img_smp1（作品详情页 hero 背景）。
+// 2026-12-19 用户「hero不抓取多余轮播图 取第一张 去除轮播」：只保留这两张，其余轮播图不再保留。
 // 同一张图的 webp 变体与 _100x100 / _240x240 缩略图不能混进来。
 func TestParseWorkPreviewImages(t *testing.T) {
 	service := &MetaService{}
@@ -244,8 +245,6 @@ func TestParseWorkPreviewImages(t *testing.T) {
 	want := []string{
 		base + "img_main.jpg",
 		base + "img_smp1.jpg",
-		base + "img_smp2.jpg",
-		base + "img_smp3.jpg",
 	}
 	if strings.Join(work.PreviewImages, "|") != strings.Join(want, "|") {
 		t.Errorf("PreviewImages = %v，期望 %v", work.PreviewImages, want)

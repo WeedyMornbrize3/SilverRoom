@@ -4,7 +4,8 @@
 //  1. 全新库：initAllTables 建出的 todos 表自带 sort_order 列，重复调用幂等；
 //  2. 老库升级：已有表没有 sort_order 列时，自动补列并按升级前的展示顺序
 //     （completed ASC, priority DESC, created_at DESC）回填 0,1,2...
-//  3. 已存在自定义顺序（存在非 0 的 sort_order）时，重复初始化不会把顺序冲掉。
+//  3. 已存在自定义顺序（存在非 0 的 sort_order）时，重复初始化不会把顺序冲掉；
+//  4. 老库的 priority 列在迁移后被移除（2026-12-19 用户「todo 去除优先级」）。
 package database
 
 import (
@@ -52,6 +53,9 @@ func TestInitAllTablesCreatesTodoSortOrderColumn(t *testing.T) {
 	}
 	if !todoColumnNames(t, s)["sort_order"] {
 		t.Fatal("todos 表应包含 sort_order 列")
+	}
+	if todoColumnNames(t, s)["priority"] {
+		t.Fatal("新库的 todos 表不应再有 priority 列（已按用户要求移除）")
 	}
 
 	// 幂等：重复初始化不报错
@@ -101,6 +105,9 @@ func TestInitAllTablesMigratesLegacyTodosAndBackfillsOrder(t *testing.T) {
 	}
 	if !todoColumnNames(t, s)["sort_order"] {
 		t.Fatal("迁移后 todos 表应包含 sort_order 列")
+	}
+	if todoColumnNames(t, s)["priority"] {
+		t.Fatal("迁移后老库的 todos.priority 列应被移除")
 	}
 
 	// 旧展示顺序：completed ASC, priority DESC, created_at DESC

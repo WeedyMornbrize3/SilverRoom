@@ -244,8 +244,9 @@ export const useMetaStore = defineStore('meta', () => {
       // 用户要求「没有本地 hero 就使用 api 获取的预览图填充」：预览图 = 商店截图，
       // 比 page_bg_raw（Steam 页头背景，很多游戏是一张很暗的纹理）更像"游戏画面"。
       // background* 放在截图之后兜底，最后才是 16:9 header 封面。
+      // 2026-12-19 用户「hero不抓取多余轮播图 取第一张 去除轮播」：只取第一张截图作为 hero 候选
       const url = firstImageUrl([
-        ...screenshots.map((shot) => shot.path_full),
+        screenshots.length ? screenshots[0].path_full : undefined,
         steam.background_raw,
         steam.background,
         ...previews,
@@ -1103,6 +1104,43 @@ export const useMetaStore = defineStore('meta', () => {
   const workCoverSrc = ref('')
   const imageSaving = ref(false)
 
+  /**
+   * 换图 / 裁剪共用的结果落地：把指针字段并回 work、立刻刷新封面或 hero 的显示缓存。
+   * 期间切走作品就丢弃这次结果（否则会把上一部的图贴到当前作品上）。
+   */
+  function applyImageResult(
+    currentId: string,
+    kind: WorkImageKind,
+    result: Awaited<ReturnType<typeof libraryApi.setWorkImage>>,
+  ): boolean {
+    if (work.value?.id !== currentId) return false
+
+    // 指针字段并回 work：后端返回的键名与 LibraryMeta 上的完全一致，
+    // 直接展开即可（多出来的 workId/kind/DataUrl 对 WorkMeta 是多余的键，
+    // 它有索引签名，不会报错）。
+    const next = { ...(work.value as Record<string, unknown>) }
+    for (const [key, value] of Object.entries(result)) {
+      if (key.endsWith('DataUrl') || key === 'copied' || key === 'kind') continue
+      next[key] = value
+    }
+    work.value = next as WorkMeta
+
+    if (kind === 'hero') {
+      // hero 的显示源就是 heroSrc（页面 <img> 只读它），先用接口带回来的那张顶上，
+      // 保证点完立刻看到新图；随后交给 refreshHero 去重算预模糊遮罩
+      // （模糊图必须按新原图重新生成，否则遮罩还是旧图的内容）。
+      heroSrc.value = result.heroDataUrl ?? ''
+      heroBlurred.value = ''
+      void refreshHero()
+    } else {
+      // 封面：编辑页与信息页都会用到，直接接住这张新图
+      workCoverSrc.value = result.coverDataUrl ?? ''
+      // coverAbsPath 是「这个作品有没有本地封面」的判据之一，换完图它必须跟上
+      if (result.coverAbsPath) coverAbsPath.value = result.coverAbsPath
+    }
+    return true
+  }
+
   async function setWorkImage(
     kind: WorkImageKind,
     absPath: string,
@@ -1124,32 +1162,7 @@ export const useMetaStore = defineStore('meta', () => {
         absPath: path,
         copyInto,
       })
-      // 期间换作品了：丢弃这次结果（否则会把上一部的图贴到当前作品上）
-      if (work.value?.id !== current.id) return false
-
-      // 指针字段并回 work：后端返回的键名与 LibraryMeta 上的完全一致，
-      // 直接展开即可（多出来的 workId/kind/DataUrl 对 WorkMeta 是多余的键，
-      // 它有索引签名，不会报错）。
-      const next = { ...(work.value as Record<string, unknown>) }
-      for (const [key, value] of Object.entries(result)) {
-        if (key.endsWith('DataUrl') || key === 'copied' || key === 'kind') continue
-        next[key] = value
-      }
-      work.value = next as WorkMeta
-
-      if (kind === 'hero') {
-        // hero 的显示源就是 heroSrc（页面 <img> 只读它），先用接口带回来的那张顶上，
-        // 保证点完立刻看到新图；随后交给 refreshHero 去重算预模糊遮罩
-        // （模糊图必须按新原图重新生成，否则遮罩还是旧图的内容）。
-        heroSrc.value = result.heroDataUrl ?? ''
-        heroBlurred.value = ''
-        void refreshHero()
-      } else {
-        // 封面：编辑页与信息页都会用到，直接接住这张新图
-        workCoverSrc.value = result.coverDataUrl ?? ''
-        // coverAbsPath 是「这个作品有没有本地封面」的判据之一，换完图它必须跟上
-        if (result.coverAbsPath) coverAbsPath.value = result.coverAbsPath
-      }
+      if (!applyImageResult(current.id, kind, result)) return false
 
       toastSuccess(kind === 'hero' ? 'hero 大图已更换' : '封面已更换', {
         description: copyInto
@@ -1160,6 +1173,40 @@ export const useMetaStore = defineStore('meta', () => {
     } catch (err) {
       // 换图是显式操作，失败必须说清楚原因（路径写错 / 不是图片 / 超体积）
       fail(`更换图片失败：${toMessage(err)}`)
+      return false
+    } finally {
+      imageSaving.value = false
+    }
+  }
+
+  /**
+   * 保存裁剪后的图片（2026-12-19 裁剪功能）：新图由裁剪弹窗导出成 data URL，
+   * 后端负责备份原图到 covers/*.orig、写入规范文件并替换指针。
+   */
+  async function setWorkImageData(kind: WorkImageKind, dataUrl: string): Promise<boolean> {
+    const current = work.value
+    const payload = dataUrl.trim()
+    if (!current || !stored.value || imageSaving.value) return false
+    if (!payload.startsWith('data:')) {
+      toastError('裁剪结果为空，无法保存')
+      return false
+    }
+    imageSaving.value = true
+    try {
+      const result = await libraryApi.setWorkImageData({
+        workId: current.id,
+        source: source.value,
+        kind,
+        dataUrl: payload,
+      })
+      if (!applyImageResult(current.id, kind, result)) return false
+
+      toastSuccess(kind === 'hero' ? 'hero 大图已裁剪' : '封面已裁剪', {
+        description: `原图已备份到 covers/（${result.heroPath || result.coverPath || 'covers'}）`,
+      })
+      return true
+    } catch (err) {
+      fail(`保存裁剪图片失败：${toMessage(err)}`)
       return false
     } finally {
       imageSaving.value = false
@@ -1247,6 +1294,7 @@ export const useMetaStore = defineStore('meta', () => {
     workCoverSrc,
     imageSaving,
     setWorkImage,
+    setWorkImageData,
     refreshWorkCover,
     lastLaunchAt,
     playTimeTotalSeconds,

@@ -5,8 +5,8 @@
 //
 // 做法：在 document 上捕获 pointerdown，点在 `.n-button` 或 `[data-ripple]` 容器上的
 // 左键点击，都往宿主元素里注入一颗 `.sr-ripple`（从指针位置向外扩散的圆）。
-//   · .n-button / .n-base-selection → 普通品牌色波纹（420ms，与按钮同款）；
-//   · [data-ripple="wave"] → `.sr-ripple--wave` 径向渐变水纹（560ms，参考 library 的 .lib-ripple）。
+//   · .n-button / .n-base-selection / 日期选择器触发框 → 普通品牌色波纹（600ms，与按钮同款）；
+//   · [data-ripple="wave"] → `.sr-ripple--wave` 径向渐变水纹（800ms，参考 library 的 .lib-ripple）。
 // 样式与按压缩放写在 styles/global.css 里（类名 .sr-ripple）。
 //
 // 为什么不改每个组件模板：全站有上百颗 n-button（含 n-button 渲染的菜单项 / 弹窗按钮），
@@ -40,13 +40,19 @@ export function installButtonRipple(): void {
 
       // .n-button：普通按钮波纹；[data-ripple]：任意可点容器（如 stats 数据源下拉框，
       // 2026-12-17 用户「stats 数据源下拉框点击特效使用波纹状 参考 library」）
-      // 下拉框（.n-base-selection）也走同一套点击波纹（2026-12-17 用户「下拉框 点击样式仿照btn 所有界面」）
-      const host = target.closest('.n-button, .n-base-selection, [data-ripple]') as HTMLElement | null
+      // 下拉框（.n-base-selection）、日期选择器触发框（.n-date-picker .n-input）与所有下拉触发器
+      // [data-dropdown-trigger] 也走同一套点击波纹
+      // （2026-12-17「下拉框 点击样式仿照btn」+ 2026-12-19「所有下拉框与 stats 对齐」）
+      const host = target.closest(
+        '.n-button, .n-base-selection, .n-date-picker .n-input, [data-ripple], [data-dropdown-trigger]',
+      ) as HTMLElement | null
       if (!host) return
       const wave = host.dataset.ripple === 'wave'
       if (
         host.classList.contains('n-button--disabled') ||
         host.classList.contains('n-base-selection--disabled') ||
+        host.classList.contains('n-input--disabled') ||
+        host.closest('.n-date-picker--disabled') !== null ||
         host.getAttribute('aria-disabled') === 'true' ||
         (host as HTMLButtonElement).disabled ||
         host.querySelector('.n-base-selection--disabled')
@@ -89,7 +95,7 @@ export function installButtonRipple(): void {
       }
       ripple.addEventListener('animationend', remove, { once: true })
       // 兜底：prefers-reduced-motion 在运行中切换 / 动画被浏览器吞掉时也要清理
-      window.setTimeout(remove, 700)
+      window.setTimeout(remove, 1000)
     },
     true,
   )
