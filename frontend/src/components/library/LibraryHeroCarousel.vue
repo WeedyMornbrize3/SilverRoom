@@ -37,15 +37,23 @@
          否则两张 opacity 过渡中的图会叠在一起（宽幅图上会看出"重影")。 -->
     <Transition v-else name="lib-hero-fade" mode="out-in">
       <div :key="`${current.source}:${current.workId}`" class="lib-hero-slide">
-        <!-- 大图：优先 hero（后端缓存），没有 hero 就退回竖版封面并居中裁切 -->
-        <img
-          v-if="currentImage"
-          :src="currentImage"
-          :alt="current.name"
-          class="lib-hero-img"
-          draggable="false"
-        />
-        <div v-else class="lib-hero-fallback" aria-hidden="true" />
+        <!-- hero 图像层：大图（优先 hero，没有 hero 退回竖版封面并居中裁切）+ 遮罩都收在这一层，
+             遮罩只作用于 hero 图像，不覆盖文字与右侧封面（它们 z-index 更高、结构上是图像层的兄弟）。 -->
+        <div class="lib-hero-media">
+          <img
+            v-if="currentImage"
+            :src="currentImage"
+            :alt="current.name"
+            class="lib-hero-img"
+            draggable="false"
+          />
+          <div v-else class="lib-hero-fallback" aria-hidden="true" />
+
+          <!-- 轻量主题色遮罩（2026-12-20 用户「为library界面hero添加遮罩 参考work界面hero遮罩」+ 选「只压左侧文字区」）：
+               只取 WorkHero.vue .work-hero-shade 的横向渐变（左侧压向主题页面底色 --color-bg-primary），
+               右侧图片区域保持原样；文字用 --color-text-on-hero 随主题反转（浅色主题深字、深色主题浅字）。 -->
+          <div class="lib-hero-shade" aria-hidden="true" />
+        </div>
 
         <!-- 左下角：作品名 + 一行元信息 + 开始游戏（用户：「左下角开始游戏」） -->
         <div class="lib-hero-body">
@@ -393,7 +401,8 @@ onMounted(async () => {
 <style scoped>
 /* ===== 最近游玩轮播（2026-12-19 适配 Hikarinagi 参考风格）=====
    全幅横幅（高度随窗口/内容区自适应）+ 左侧叠层信息（来源/上次启动/标题/开始游戏）+
-   右侧 2:3 竖版封面；遮罩改用现有主题色 var(--color-bg-primary) 统一色调（不再用图片平均色 multiply）。
+   右侧 2:3 竖版封面；左侧轻量主题色遮罩（.lib-hero-shade，只压文字区，公式取自 work hero 横向渐变）；
+   hero 文字用 --color-text-on-hero 随主题反转。
    圆角 16px、胶囊主按钮（与全局 naiveTheme 的 16px 卡片 / 999px 按钮一致）。 */
 .lib-hero {
   position: relative;
@@ -411,6 +420,13 @@ onMounted(async () => {
   inset: 0;
 }
 
+/* 图像层：图片与遮罩都只在这一层里，文字/封面/箭头/圆点是它的兄弟节点（z-index 更高） */
+.lib-hero-media {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
 .lib-hero-img {
   position: absolute;
   inset: 0;
@@ -426,11 +442,29 @@ onMounted(async () => {
   background: linear-gradient(160deg, var(--color-bg-secondary), var(--color-bg-tertiary));
 }
 
+/* 轻量遮罩：只保留 WorkHero.vue .work-hero-shade 的横向渐变（左 84%→52%→12%→透明），
+   只压左侧文字区，右侧图片不被压暗；不使用纵向渐变，hero 卡片底部保持原样。
+   z-index 1：压在图片（0）之上、信息/封面/箭头/圆点（2/3）之下。 */
+.lib-hero-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--color-bg-primary) 84%, transparent) 0%,
+    color-mix(in srgb, var(--color-bg-primary) 52%, transparent) 38%,
+    color-mix(in srgb, var(--color-bg-primary) 12%, transparent) 66%,
+    transparent 86%
+  );
+}
+
 .lib-hero-body {
   position: absolute;
   left: 28px;
   bottom: 24px;
   right: 268px;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -443,7 +477,7 @@ onMounted(async () => {
   font-size: 12px;
   line-height: 1.5;
   letter-spacing: 0.2px;
-  color: color-mix(in srgb, var(--color-text-on-image) 84%, transparent);
+  color: var(--color-text-on-hero);
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -457,11 +491,10 @@ onMounted(async () => {
   font-weight: 700;
   line-height: 1.12;
   letter-spacing: 0.01em;
-  color: var(--color-text-on-image);
+  color: var(--color-text-on-hero);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  overflow: hidden;
   text-shadow: 0 2px 18px color-mix(in srgb, var(--color-bg-primary) 70%, transparent);
 }
 
@@ -483,12 +516,13 @@ onMounted(async () => {
   position: absolute;
   right: 32px;
   top: 50%;
+  z-index: 2;
   transform: translateY(-50%);
   width: clamp(130px, 16vw, 200px);
   aspect-ratio: 2 / 3;
   overflow: hidden;
   border-radius: 16px;
-  border: 1px solid color-mix(in srgb, var(--color-text-on-image) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-text-on-hero) 16%, transparent);
   background: var(--color-bg-secondary);
   box-shadow: 0 18px 44px color-mix(in srgb, #000 42%, transparent);
 }
@@ -500,10 +534,11 @@ onMounted(async () => {
   object-fit: cover;
 }
 
-/* 左右箭头：压在图上，白图标 + 半透明深底；hover 才整体浮现 */
+/* 左右箭头：压在图上，主题玻璃底 + 主题文字色（与 work hero 的返回/图标按钮同口径）；hover 才整体浮现 */
 .lib-hero-arrow {
   position: absolute;
   top: 50%;
+  z-index: 3;
   transform: translateY(-50%);
   width: 36px;
   height: 36px;
@@ -511,9 +546,11 @@ onMounted(async () => {
   align-items: center;
   justify-content: center;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--color-text-on-image) 22%, transparent);
-  background: color-mix(in srgb, var(--color-hero-veil) 55%, transparent);
-  color: var(--color-text-on-image);
+  border: 1px solid color-mix(in srgb, var(--color-border) 75%, transparent);
+  background: color-mix(in srgb, var(--color-bg-card) 72%, transparent);
+  color: var(--color-text-on-hero);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   cursor: pointer;
   opacity: 0;
   transition:
@@ -527,7 +564,7 @@ onMounted(async () => {
 }
 
 .lib-hero-arrow:hover {
-  background: color-mix(in srgb, var(--color-hero-veil) 80%, transparent);
+  background: color-mix(in srgb, var(--color-bg-card) 92%, transparent);
 }
 
 .lib-hero-arrow--prev {
@@ -556,7 +593,7 @@ onMounted(async () => {
   padding: 0;
   border: 0;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--color-text-on-image) 44%, transparent);
+  background: color-mix(in srgb, var(--color-text-on-hero) 44%, transparent);
   cursor: pointer;
   transition:
     width var(--motion-fast) var(--ease-enter),

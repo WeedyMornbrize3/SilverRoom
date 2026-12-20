@@ -56,11 +56,14 @@ html, body, #app {
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-leave: cubic-bezier(0.4, 0, 1, 1);
 
-  /* 压在图片上的文字与遮罩（作品详情页 hero 大背景图）：
-     游戏画面本身是深色图，与界面主题无关，所以两套主题下都用白字 + 黑色半透明遮罩。
-     theme.ts 也会写这两个变量（并额外给出 --color-hero-veil-mix = 阴影层的乘底色），
+  /* 压在图片上的文字与遮罩：
+     · --color-text-on-image：图片上的固定白字（深色图片 / 深色遮罩场景）；
+     · --color-text-on-hero：hero 文字/前景色，theme.ts 按明暗写纯黑（浅色）/纯白（深色），
+       跟随随主题色变化的 hero 遮罩；
+     · --color-hero-veil / --color-hero-veil-mix：半透明黑与阴影层乘底色，同样由 theme.ts 写入。
      这里只是无 JS 时的兜底。 */
   --color-text-on-image: #ffffff;
+  --color-text-on-hero: #ffffff;
   --color-hero-veil: rgba(0, 0, 0, 0.55);
   --color-hero-veil-mix: #1b1d26;
 }

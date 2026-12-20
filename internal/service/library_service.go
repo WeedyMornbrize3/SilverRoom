@@ -154,6 +154,11 @@ func (s *LibraryService) Fetch(ctx context.Context, req FetchWorkRequest) (map[s
 		row, _ = s.DB.FindLibraryWork(ctx, source, workID)
 	}
 	keepUserFields(work, row)
+	// #67（2026-12-20）：手动刷新（refresh=true）时也自动跨源补缺；已入库的作品把补上的缺失字段写回库
+	if req.Refresh {
+		s.fillMissingFromAutoSources(ctx, source, workID, work)
+		s.persistRefreshFilledFields(ctx, source, workID, work)
+	}
 	// 刚抓到的网上评分与库里不一致时同步一次（用户 2026-12-03：
 	// 「爬取的游戏评价先入库数据库一次，如果拉取到的数据不一致再改变」）。
 	row = s.syncWebRating(ctx, source, workID, work, row)
@@ -216,7 +221,7 @@ func keepUserFields(work map[string]any, row *model.LibraryWork) {
 //   - review：用户自己的短评（2026-12-02 新增，作品信息页右下角）
 //
 // 加字段时同步改：这里、frontend 的 WorkMeta、MetaWorkEditorForm 的 draft/buildPatch。
-var userOnlyFields = []string{"review"}
+var userOnlyFields = []string{"review", "userEdited"}
 
 // StoreRequest 是「入库」的入参：来源 + 编号，外加**游戏启动位置的来源**。
 //
@@ -334,6 +339,8 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 	// ②b 多源补缺（2026-12-17 用户第 3 条）：主源优先、只补空值；
 	//     扫描时同一文件夹匹配到的其他来源作为 supplements 传进来。
 	s.fillMissingFromSupplements(ctx, source, workID, work, req.Supplements)
+	// #67：自动按设置里的补源顺序跨源搜索补缺（自动取最佳匹配、只补空字段）
+	s.fillMissingFromAutoSources(ctx, source, workID, work)
 
 	// ②c 来源专属补全：Steam 的 appdetails 只有评测数、没有好评率，
 	//     多请求一次 GetItems 把好评率换算成 5 星制塞进 work["webRating"]。
@@ -974,6 +981,8 @@ func (s *LibraryService) UpdateMeta(ctx context.Context, req UpdateMetaRequest) 
 		}
 		work[key] = value
 	}
+	// #58：记录用户手动编辑过的字段（换数据源时保留；补缺时不再回填）
+	markUserEditedFields(work, req.Fields)
 	if strings.TrimSpace(strOf(work["name"])) == "" {
 		return nil, errors.New("作品名称不能为空")
 	}

@@ -13,9 +13,9 @@
     preset="card"
     title="添加游戏"
     :mask-closable="false"
-    :style="{ width: 'min(680px, 92vw)' }"
+    :style="modalStyle"
     :mask-style="{ backdropFilter: 'blur(8px)' }"
-    class="add-game-modal"
+    :class="['add-game-modal', { 'add-game-modal--results': resultMode }]"
     :content-style="{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto', overflow: 'hidden' }"
     @update:show="(value: boolean) => emit('update:show', value)"
   >
@@ -34,6 +34,21 @@
            搜索框 = 大号胶囊；候选列表 = 大尺寸行 + 圆角卡片 + 分页固定底部。 -->
       <template v-else>
         <div class="flex items-center gap-2.5 shrink-0">
+          <!-- #64：进入搜索结果视图后只保留这一行（返回 + 来源 + 搜索框），
+               其余空间全部让给候选列表与底部分页。 -->
+          <n-button
+            v-if="resultMode"
+            quaternary
+            size="small"
+            class="shrink-0"
+            aria-label="返回搜索"
+            @click="backToSearch"
+          >
+            <template #icon>
+              <span class="i-lucide-arrow-left icon-sm" aria-hidden="true" />
+            </template>
+            返回
+          </n-button>
           <!-- to="body" 由 SourceSelect 默认带上：naive 在 modal 里默认把下拉浮层挂到 modal 卡片内，
                卡片 overflow:hidden 会把菜单裁成只剩第一项（2026-12-17 实测只看到 DLsite） -->
           <SourceSelect
@@ -51,7 +66,7 @@
             @submit="submitSearch"
           />
         </div>
-        <p class="m-0 shrink-0 text-sm text-tertiary leading-relaxed">{{ searchHint }}</p>
+        <p v-if="!resultMode" class="m-0 shrink-0 text-sm text-tertiary leading-relaxed">{{ searchHint }}</p>
       </template>
 
       <!-- 候选：只显示当前选中数据源的结果（分页固定在卡片底部） -->
@@ -111,7 +126,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { NModal, NProgress, NSkeleton } from 'naive-ui'
+import { NButton, NModal, NProgress, NSkeleton } from 'naive-ui'
 import { useMetaStore } from '../../stores/metaStore'
 import type { LibrarySource } from '../../services/libraryService'
 import { sourceMeta } from '../../services/sources'
@@ -139,6 +154,24 @@ const router = useRouter()
 
 /** 当前来源是否已经进入可见阶段（还在搜或已结束） */
 const manualResultVisible = computed(() => meta.multiSearching || meta.searchSettled)
+
+/**
+ * #64（2026-12-20 用户口径）：手动搜索一旦进入搜索/结果阶段，弹窗切「结果视图」——
+ * 隐藏说明等上部 UI，只保留一行（返回 + 来源 + 搜索框），候选区占满并放大弹窗。
+ */
+const resultMode = computed(() => props.mode === 'manual' && manualResultVisible.value)
+
+/** 结果视图把弹窗放大到接近全屏；普通视图保持原宽度 */
+const modalStyle = computed(() =>
+  resultMode.value
+    ? { width: 'min(900px, 94vw)', height: 'min(80vh, 760px)' }
+    : { width: 'min(680px, 92vw)' },
+)
+
+/** 返回搜索视图：清掉本次结果（保留关键词与来源），回到「说明 + 搜索框」状态 */
+function backToSearch() {
+  meta.clearResult()
+}
 
 /** 当前来源是否还在返回中（候选区据此铺骨架而不是「没结果」） */
 const activePending = computed(() => meta.multiSearching && !meta.searchSettled)
@@ -219,7 +252,15 @@ void props
   overflow: hidden;
 }
 
-.add-game-modal .n-card-header {
-  flex-shrink: 0;
-}
+  .add-game-modal .n-card-header {
+    flex-shrink: 0;
+  }
+
+  /* #64 结果视图：候选区吃满剩余高度（分页固定在卡片底部） */
+  .add-game-modal--results .n-card__content {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1 1 auto;
+  }
 </style>

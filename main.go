@@ -85,6 +85,9 @@ func main() {
 	// 合成「单日运行时长 / 名次统计 / 时段分布 / 总览」四块数据。
 	statsService := &stats.StatsService{DB: dbService}
 
+	// 应用设置服务（2026-12-20）：主题配置与数据源配置存 app_settings 表。
+	settingsService := &service.SettingsService{DB: dbService}
+
 	applicationServices := []application.Service{
 		application.NewService(windowService),
 		application.NewService(todoService),
@@ -95,6 +98,7 @@ func main() {
 		application.NewService(dialogService),
 		application.NewService(gameService),
 		application.NewService(statsService),
+		application.NewService(settingsService),
 	}
 
 	app := application.New(application.Options{

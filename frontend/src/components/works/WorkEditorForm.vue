@@ -13,43 +13,48 @@
      请求在 stores/metaStore.ts 的 saveMeta()，本组件只管长相与草稿。 -->
 <template>
   <div class="flex flex-col gap-4">
-    <div class="flex items-center gap-2 flex-wrap">
-      <span class="i-lucide-square-pen icon-sm text-brand" aria-hidden="true" />
-      <h3 class="m-0 text-sm font-medium text-primary">元数据</h3>
-      <span class="text-xs text-tertiary">
-        {{ dirty ? '有未保存的改动' : '改完点右侧「保存」写回数据库' }}
-      </span>
+    <n-card size="small" class="work-editor-bar-card">
+      <div class="work-editor-bar">
+        <span class="i-lucide-square-pen icon-sm text-brand" aria-hidden="true" />
+        <h3 class="m-0 text-sm font-medium text-primary">元数据</h3>
+        <span class="text-xs text-tertiary">
+          {{ dirty ? '有未保存的改动' : '改完点右侧「保存」写回数据库' }}
+        </span>
 
-      <div class="ml-auto flex items-center gap-2">
-        <n-button size="tiny" :disabled="!canEdit || !dirty || meta.metaSaving" @click="resetDraft">
-          还原
-        </n-button>
-        <n-button
-          size="tiny"
-          type="primary"
-          :disabled="!canEdit || !dirty || meta.metaSaving"
-          :loading="meta.metaSaving"
-          @click="save"
-        >
-          <template #icon>
-            <span class="i-lucide-save icon-xs" aria-hidden="true" />
-          </template>
-          保存
-        </n-button>
+        <div class="ml-auto flex items-center gap-2">
+          <n-button size="tiny" :disabled="!canEdit || !dirty || meta.metaSaving" @click="resetDraft">
+            还原
+          </n-button>
+          <n-button
+            size="tiny"
+            type="primary"
+            :disabled="!canEdit || !dirty || meta.metaSaving"
+            :loading="meta.metaSaving"
+            @click="save"
+          >
+            <template #icon>
+              <span class="i-lucide-save icon-xs" aria-hidden="true" />
+            </template>
+            保存
+          </n-button>
+        </div>
       </div>
-    </div>
 
-    <p v-if="!canEdit" class="m-0 text-xs text-tertiary">
-      作品还没入库 —— 先点顶部动作栏的「入库」，之后才能编辑并保存元数据。
-    </p>
-
-    <template v-else>
-      <p class="m-0 text-[11px] text-tertiary">
+      <p v-if="!canEdit" class="m-0 mt-3 text-xs text-tertiary">
+        作品还没入库 —— 先点顶部动作栏的「入库」，之后才能编辑并保存元数据。
+      </p>
+      <p v-else class="m-0 mt-3 text-[11px] text-tertiary">
         编号 <code class="font-mono">{{ work.id }}</code> 是库记录的定位键，不可修改；
         预览图、Steam 平台原始数据属于抓取产物，不在这里编辑。
       </p>
+    </n-card>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-3">
+    <template v-if="canEdit">
+      <n-card size="small">
+        <template #header>
+          <span class="work-editor-card-title">基本信息</span>
+        </template>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-3">
         <label class="work-field md:col-span-2">
           <span class="work-field-label">名称 <span class="text-danger">*</span></span>
           <n-input v-model:value="draft.name" size="small" placeholder="作品名称" />
@@ -91,6 +96,14 @@
           <n-dynamic-tags v-model:value="draft.fileFormats" size="small" :max="32" />
         </div>
 
+        </div>
+      </n-card>
+
+      <n-card size="small">
+        <template #header>
+          <span class="work-editor-card-title">发售与价格</span>
+        </template>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-3">
         <label class="work-field">
           <span class="work-field-label">发售日</span>
           <AppDatePicker
@@ -138,6 +151,14 @@
           <n-input v-model:value="draft.ratingCount" size="small" placeholder="如 1484" />
         </label>
 
+        </div>
+      </n-card>
+
+      <n-card size="small">
+        <template #header>
+          <span class="work-editor-card-title">内容与链接</span>
+        </template>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-3">
         <label class="work-field md:col-span-2">
           <span class="work-field-label">原始页面链接</span>
           <n-input v-model:value="draft.sourceUrl" size="small" placeholder="https://…" />
@@ -149,6 +170,48 @@
           <span class="work-field-hint">只改元数据里的地址；covers/ 里已下载的封面文件不会自动替换。</span>
         </label>
 
+        <label class="work-field md:col-span-2">
+          <span class="work-field-label">简介（summary）</span>
+          <n-input
+            v-model:value="draft.summary"
+            type="textarea"
+            size="small"
+            :autosize="{ minRows: 4, maxRows: 12 }"
+            placeholder="作品简介"
+          />
+        </label>
+
+        <!-- 短评（2026-12-02 用户要求「下短评」）：自己写的一句话评价，
+             与抓取来的 rating / ratingCount 无关；存在 raw_json 的 review 键里，
+             重新抓取不会覆盖。作品信息页的右下角就是显示这一格。 -->
+        <label class="work-field md:col-span-2">
+          <span class="work-field-label">短评（自己的评价，作品信息页右下角显示）</span>
+          <n-input
+            v-model:value="draft.review"
+            type="textarea"
+            size="small"
+            :autosize="{ minRows: 3, maxRows: 10 }"
+            placeholder="如：剧情推进很稳，OST 值回票价；后期刷素材偏枯燥。留空即清空。"
+          />
+        </label>
+
+        <label class="work-field md:col-span-2">
+          <span class="work-field-label">Outline 作品信息表（每行「标签 | 值」，留空即清空）</span>
+          <n-input
+            v-model:value="draft.outlineText"
+            type="textarea"
+            size="small"
+            :autosize="{ minRows: 4, maxRows: 14 }"
+            placeholder="販売日 | 2026年06月18日&#10;作品形式 | ゲーム"
+          />
+        </label>
+        </div>
+      </n-card>
+
+      <n-card size="small">
+        <template #header>
+          <span class="work-editor-card-title">图像</span>
+        </template>
         <!-- ── 图像（2026-12-13 用户需求①：「hero图像 cover图像可以自定义 使用naive ui的
              文件选择或者直接使用绝对路径获得图像 选择完成后询问使用者是否将选中图片保存在
              当前目录covers文件夹中」）────────────────────────────────────────────────
@@ -255,43 +318,7 @@
             </div>
           </div>
         </div>
-
-        <label class="work-field md:col-span-2">
-          <span class="work-field-label">简介（summary）</span>
-          <n-input
-            v-model:value="draft.summary"
-            type="textarea"
-            size="small"
-            :autosize="{ minRows: 4, maxRows: 12 }"
-            placeholder="作品简介"
-          />
-        </label>
-
-        <!-- 短评（2026-12-02 用户要求「下短评」）：自己写的一句话评价，
-             与抓取来的 rating / ratingCount 无关；存在 raw_json 的 review 键里，
-             重新抓取不会覆盖。作品信息页的右下角就是显示这一格。 -->
-        <label class="work-field md:col-span-2">
-          <span class="work-field-label">短评（自己的评价，作品信息页右下角显示）</span>
-          <n-input
-            v-model:value="draft.review"
-            type="textarea"
-            size="small"
-            :autosize="{ minRows: 3, maxRows: 10 }"
-            placeholder="如：剧情推进很稳，OST 值回票价；后期刷素材偏枯燥。留空即清空。"
-          />
-        </label>
-
-        <label class="work-field md:col-span-2">
-          <span class="work-field-label">Outline 作品信息表（每行「标签 | 值」，留空即清空）</span>
-          <n-input
-            v-model:value="draft.outlineText"
-            type="textarea"
-            size="small"
-            :autosize="{ minRows: 4, maxRows: 14 }"
-            placeholder="販売日 | 2026年06月18日&#10;作品形式 | ゲーム"
-          />
-        </label>
-      </div>
+      </n-card>
     </template>
 
     <!-- 选完图之后的「要不要保存到 covers/」确认（用户原话：「选择完成后询问使用者是否
@@ -359,7 +386,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { NButton, NDynamicTags, NInput, NModal } from 'naive-ui'
+import { NButton, NCard, NDynamicTags, NInput, NModal } from 'naive-ui'
 import AppDatePicker from '../ui/AppDatePicker.vue'
 import type { WorkMeta } from '../../services/metaService'
 import { libraryApi } from '../../services/libraryService'
@@ -873,6 +900,20 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* #57 顶部全局保存/还原条 + 4 张分类卡片 */
+.work-editor-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.work-editor-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-primary);
 }
 
 /* 确认框里的两个落法（.work-pick-option / --title）在 global.css（与 WorkImageConfirmModal 共用）。 */

@@ -11,6 +11,8 @@ import type { LibrarySource } from '../services/libraryService'
 export interface WorkInfoRow {
   label: string
   value: string
+  /** 这一行由哪个来源补上（后端 raw_json.filledFrom）；空 = 主源自带 */
+  source?: string
 }
 
 export function useWorkInfo() {
@@ -42,24 +44,65 @@ export function useWorkInfo() {
   /** 是否有 VNDB 附加区块（主源是 VNDB，或 Steam/DLsite 作品由 VNDB 补缺时也带这些键） */
   const vndbAvailable = computed(() => Boolean(meta.work?.vndb))
 
+  /** 后端 raw_json.filledFrom（字段 → 补源标识）；格式不对就当没有 */
+  const filledFromMap = computed<Record<string, string>>(() => {
+    const raw = meta.work as Record<string, unknown> | null
+    const value = raw?.filledFrom
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+    const out: Record<string, string> = {}
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      if (typeof item === 'string' && item.trim()) out[key] = item.trim()
+    }
+    return out
+  })
+
   /** 左栏信息表：只列"有值"的项（没抓到的字段不占一行，避免一堆空白） */
   const infoRows = computed<WorkInfoRow[]>(() => {
     const work = meta.work
     if (!work) return []
+    const filled = filledFromMap.value
     const rows: WorkInfoRow[] = []
-    const push = (label: string, value?: string) => {
+    const seen = new Set<string>()
+    const push = (label: string, field: string, value?: string) => {
       const text = value?.trim()
-      if (text) rows.push({ label, value: text })
+      if (!text) return
+      rows.push({ label, value: text, source: filled[field] || undefined })
+      seen.add(label)
     }
-    push('开发', work.maker)
-    push('发行', work.maker)
-    push('系列', work.series)
-    push('类型', work.workType)
-    push('年龄指定', work.ageRating)
-    push('文件格式', work.fileFormats?.length ? work.fileFormats.join(' / ') : '')
-    push('容量', work.fileSize)
-    push('价格', work.price ? `${work.price} ${work.currency ?? ''}`.trim() : '')
-    push('价格有效期', work.priceUntil)
+    // #66：归一化字段统一排版（固定中文标签 / 固定顺序），各来源抓到什么就显示什么
+    push('社团 / 开发商', 'maker', work.maker)
+    push('社团编号', 'makerId', work.makerId)
+    push('系列', 'series', work.series)
+    push('系列编号', 'seriesId', work.seriesId)
+    push('作品形式', 'workType', work.workType)
+    push('年龄指定', 'ageRating', work.ageRating)
+    push('文件格式', 'fileFormats', work.fileFormats?.length ? work.fileFormats.join(' / ') : '')
+    push('容量', 'fileSize', work.fileSize)
+    push('发售日', 'releaseDate', work.releaseDate)
+    push('价格', 'price', work.price ? `${work.price} ${work.currency ?? ''}`.trim() : '')
+    push('价格有效期', 'priceUntil', work.priceUntil)
+    push('抓取时间', 'fetchedAt', fetchedDateText.value)
+    push('入库时间', 'savedAt', savedDateText.value)
+
+    // 各来源的 outline（DLsite 商品信息等）作为扩展条目并入同一张表；
+    // 已经被上面归一化字段覆盖的常见标签不再重复显示。
+    const coveredLabels = new Set([
+      '社团名', '社团 / 开发商', 'サークル名', '品牌', 'ブランド',
+      '发售日', '販売日', '発売日', 'Release date',
+      '系列名', 'シリーズ名',
+      '年龄指定', '年齢指定',
+      '作品形式', '作品类型',
+      '文件形式', 'ファイル形式', 'ファイル容量',
+      '文件容量', '价格', '価格',
+    ])
+    for (const row of work.outline ?? []) {
+      const label = typeof row?.label === 'string' ? row.label.trim() : ''
+      const value = typeof row?.value === 'string' ? row.value.trim() : ''
+      if (!label || !value) continue
+      if (coveredLabels.has(label) || seen.has(label)) continue
+      rows.push({ label, value, source: filled.outline || undefined })
+      seen.add(label)
+    }
     return rows
   })
 
@@ -81,22 +124,6 @@ export function useWorkInfo() {
     if (!fetchedAt) return ''
     const time = new Date(fetchedAt)
     return Number.isNaN(time.getTime()) ? '' : time.toLocaleDateString('zh-CN')
-  })
-
-  /** 右栏的事实条目：发售日 / 抓取时间 / 编号这类"确认性"信息 */
-  const rightFacts = computed<WorkInfoRow[]>(() => {
-    const work = meta.work
-    if (!work) return []
-    const rows: WorkInfoRow[] = []
-    const push = (label: string, value?: string) => {
-      const text = value?.trim()
-      if (text) rows.push({ label, value: text })
-    }
-    push('发售日', work.releaseDate)
-    push('抓取时间', fetchedDateText.value)
-    push('入库时间', savedDateText.value)
-    push('编号', work.id)
-    return rows
   })
 
   /** 上次启动时间：日期 + 时分（左窄栏「库与游玩」） */
@@ -256,7 +283,6 @@ export function useWorkInfo() {
     heroSubtitle,
     vndbAvailable,
     infoRows,
-    rightFacts,
     savedAtText,
     savedDateText,
     fetchedDateText,

@@ -377,7 +377,8 @@ func collectSteamTags(data steamAppDetails) []string {
 	seen := make(map[string]struct{}, cap(tags))
 	add := func(raw string) {
 		tag := strings.TrimSpace(raw)
-		if tag == "" {
+		// #60：控制器支持 / Steam 云 / 成就等商店功能标签不进入作品标签
+		if tag == "" || isIrrelevantSteamTag(tag) {
 			return
 		}
 		key := strings.ToLower(tag)

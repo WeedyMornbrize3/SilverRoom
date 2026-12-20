@@ -92,16 +92,39 @@
       </template>
     </div>
 
-    <!-- 自定义态才出现：把当前明暗的四色退回内置默认主题那一套 -->
-    <n-button v-if="isCustom" text size="tiny" @click="themeStore.resetCustomColors()">
-      恢复默认
-    </n-button>
+    <!-- 自定义态才出现：#62 支持命名保存（进主题下拉框）+ 恢复默认 + 删除命名主题 -->
+    <template v-if="isCustom">
+      <n-input
+        v-model:value="customThemeName"
+        size="tiny"
+        class="palette-name-input"
+        placeholder="主题名称"
+        :maxlength="24"
+        aria-label="主题名称"
+        @keyup.enter="saveNamedTheme"
+      />
+      <n-button text size="tiny" type="primary" :disabled="!customThemeName.trim()" @click="saveNamedTheme">
+        保存主题
+      </n-button>
+      <n-button
+        v-if="themeStore.isNamedCustom"
+        text
+        size="tiny"
+        type="error"
+        @click="removeNamedTheme"
+      >
+        删除
+      </n-button>
+      <n-button text size="tiny" @click="themeStore.resetCustomColors()">
+        恢复默认
+      </n-button>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { NButton, NColorPicker, NPopselect } from 'naive-ui'
+import { NButton, NColorPicker, NInput, NPopselect } from 'naive-ui'
 import { useThemeStore } from '../../stores/Theme'
 import type { PaletteKey } from '../../stores/Theme'
 import { CUSTOM_THEME_ID, CUSTOM_THEME_NAME, THEME_PRESETS } from '../../styles/themePresets'
@@ -111,6 +134,8 @@ const themeStore = useThemeStore()
 
 /** 中心 hub 的配色下拉是否展开（控制箭头旋转） */
 const presetOpen = ref(false)
+/** 命名自定义主题时的名称输入 */
+const customThemeName = ref('')
 
 const isCustom = computed(() => themeStore.isCustom)
 
@@ -146,24 +171,45 @@ const swatches = computed(() => {
   return Array.from(colors)
 })
 
-/** 下拉当前值：内置主题 id 或 'custom' */
-const presetValue = computed(() => (isCustom.value ? CUSTOM_THEME_ID : themeStore.themeId))
+/** 下拉当前值：内置主题 id / 已保存命名主题 id / 'custom' */
+const presetValue = computed(() => themeStore.themeId)
 
 /** 圆盘 title 里显示的名字 */
 const presetName = computed(() => themeStore.activePreset.name)
 
-/** 预设选项：内置主题清单（新增主题自动出现）+ 自定义 */
+/** 预设选项：内置主题清单 + 用户保存的命名主题 + 临时自定义 */
 const presetOptions = computed(() => [
   ...THEME_PRESETS.map((preset) => ({ label: preset.name, value: preset.id })),
+  ...themeStore.customThemes.map((theme) => ({ label: theme.name, value: theme.id })),
   { label: CUSTOM_THEME_NAME, value: CUSTOM_THEME_ID },
 ])
+
+/** 把当前自定义四色保存成命名主题（自动选中并出现在下拉框） */
+function saveNamedTheme() {
+  const name = customThemeName.value.trim()
+  if (!name) return
+  themeStore.saveCustomTheme(name)
+  customThemeName.value = ''
+}
+
+/** 删除当前选中的命名自定义主题 */
+function removeNamedTheme() {
+  const current = themeStore.customThemeById
+  if (!current) return
+  themeStore.deleteCustomTheme(current.id)
+}
 </script>
 
 <style scoped>
 .palette-root {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.palette-name-input {
+  width: 130px;
 }
 
 /* 圆形本体：40px，四色 conic-gradient 从 inline style 来，这里只管形状与描边 */

@@ -12,6 +12,7 @@ import { useAppStore } from './stores/App'
 import { syncNaiveTheme } from './styles/naive'
 import { vScrollFade } from './utils/scrollFade'
 import { installButtonRipple } from './utils/ripple'
+import { installExternalLinkHandler } from './utils/externalLink'
 // ECharts 按需注册（柱状/折线/提示框/网格）。必须在使用 <VChart> 之前跑一遍，
 // 放在入口最稳：分析页是懒加载路由，但图表组件自己也会 import 这个模块（幂等）。
 import './utils/echartsSetup'
@@ -25,6 +26,8 @@ app.use(pinia)
 app.directive('scroll-fade', vScrollFade)
 // 全站 n-button 点击波纹（2026-12-17 用户第 4 条；naive 自带扩散光标已在 global.css 移除）
 installButtonRipple()
+// #68 全站 http(s) 外链交给系统默认浏览器打开（不再用内置 webview）
+installExternalLinkHandler()
 
 const themeStore = useThemeStore()
 themeStore.restoreState()
@@ -40,3 +43,5 @@ themeStore.setupSystemListener()
 syncNaiveTheme(themeStore.isDark)
 
 app.mount('#app')
+// #62：启动后从 SQLite app_settings 同步主题配置（首次启动自动把旧 localStorage 配置迁移进去）
+void themeStore.syncFromDb()

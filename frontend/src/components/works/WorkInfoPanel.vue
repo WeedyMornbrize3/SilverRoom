@@ -61,19 +61,13 @@
       </div>
       <p
         v-if="work.summary"
+        ref="summaryEl"
         class="work-info-text"
         :class="{ 'work-info-text--clamped': !summaryOpen }"
       >{{ work.summary }}</p>
       <p v-else class="m-0 text-xs text-tertiary">
         这个作品还没有简介 —— 点动作栏右侧的刷新图标重新抓取，或在「编辑」里手写。
       </p>
-    </section>
-
-    <section v-if="work.outline?.length" class="work-card work-info-section">
-      <div class="work-info-section-head">
-        <h2 class="work-info-heading">作品信息表 <span class="work-info-count">{{ work.outline.length }}</span></h2>
-      </div>
-      <MetaKeyValueList :rows="work.outline" plain />
     </section>
 
     <section class="work-card work-info-section">
@@ -115,11 +109,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { NButton } from 'naive-ui'
 import { useMetaStore } from '../../stores/metaStore'
 import { useWorkInfo } from '../../composables/useWorkInfo'
-import MetaKeyValueList from '../meta/MetaKeyValueList.vue'
+import { useResizeObserver } from '../../composables/useResizeObserver'
 import MetaRatingStars from '../meta/MetaRatingStars.vue'
 import WorkVndbDetails from './WorkVndbDetails.vue'
 
@@ -142,11 +136,54 @@ const {
   openVndbRelation,
 } = useWorkInfo()
 
-/** 简介是否需要"展开 / 收起"：按字符数粗判（超过 220 字大概率超过 8 行） */
-const summaryExpandable = computed(() => (meta.work?.summary?.length ?? 0) > 220)
+/**
+ * 简介默认只显示 2 行（#69，用户口径：「超过两行则折叠剩余，卡片默认大小为两行，
+ * 点展开卡片展开显示」）。
+ *
+ * 是否显示「展开 / 收起」按真实排版判断，不再按字符数估算：
+ *   - 收起态：scrollHeight（完整内容高度）> clientHeight（两行高度）= 有溢出；
+ *   - 展开态：用 2 行高度（line-height × 2）和完整内容高度比较，保证展开期间容器
+ *     宽度变化（侧栏折叠等）也能重新判断是否还值得显示按钮。
+ */
+const summaryEl = ref<HTMLElement | null>(null)
+const summaryExpandable = ref(false)
 /** 简介是否处于展开态（换作品时收起） */
 const summaryOpen = ref(false)
-watch(() => meta.work?.id, () => { summaryOpen.value = false })
+
+function measureSummary() {
+  const el = summaryEl.value
+  if (!el) {
+    summaryExpandable.value = false
+    return
+  }
+  if (!summaryOpen.value) {
+    summaryExpandable.value = el.scrollHeight > el.clientHeight + 1
+    return
+  }
+  const lineHeight = Number.parseFloat(window.getComputedStyle(el).lineHeight)
+  if (!Number.isFinite(lineHeight) || lineHeight <= 0) return
+  summaryExpandable.value = el.scrollHeight > lineHeight * 2 + 1
+}
+
+const summaryResize = useResizeObserver(() => measureSummary())
+
+onMounted(() => {
+  summaryResize.observe(summaryEl.value)
+  void nextTick(measureSummary)
+})
+
+watch(summaryEl, (el, old) => {
+  if (old) summaryResize.unobserve(old)
+  if (el) summaryResize.observe(el)
+  void nextTick(measureSummary)
+})
+
+watch(() => meta.work?.summary, () => { void nextTick(measureSummary) })
+watch(() => meta.work?.id, () => {
+  summaryOpen.value = false
+  void nextTick(measureSummary)
+})
+watch(summaryOpen, () => { void nextTick(measureSummary) })
 </script>
 
 <style scoped>
@@ -193,8 +230,8 @@ watch(() => meta.work?.id, () => { summaryOpen.value = false })
 .work-info-text--clamped {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 8;
-  line-clamp: 8;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
 }
 

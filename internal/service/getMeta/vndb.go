@@ -434,6 +434,15 @@ func (s *MetaService) fetchVndbWork(ctx context.Context, rawID string) (map[stri
 }
 
 func buildVndbWork(vn vndbVn, releases []vndbRelease, characters []vndbCharacter) map[string]any {
+	// #60：VNDB 标签在写库前统一翻成中文（raw 区块与 work["tags"] 都只存中文）
+	if len(vn.Tags) > 0 {
+		translated := make([]vndbTag, len(vn.Tags))
+		copy(translated, vn.Tags)
+		for i := range translated {
+			translated[i].Name = translateVndbTagName(translated[i].Name)
+		}
+		vn.Tags = translated
+	}
 	work := map[string]any{
 		// 库内编号统一大写（与 DLsite 的 RJ… 口径一致；调用 VNDB API 时再归一化成小写 vndbid）
 		"id":             strings.ToUpper(vn.ID),
@@ -513,7 +522,8 @@ func vndbTagNames(tags []vndbTag) []string {
 	seen := make(map[string]struct{}, len(filtered))
 	names := make([]string, 0, vndbTagLimit)
 	for _, tag := range filtered {
-		name := strings.TrimSpace(tag.Name)
+		// #60：标签只存中文（没有译名保留英文原名）
+		name := translateVndbTagName(tag.Name)
 		key := strings.ToLower(name)
 		if _, ok := seen[key]; ok {
 			continue

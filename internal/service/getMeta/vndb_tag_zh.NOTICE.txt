@@ -1,0 +1,16 @@
+VNDB Tag Chinese Translations Notice
+
+File: vndb_tag_zh.json
+
+The Chinese translations of VNDB Tag names in vndb_tag_zh.json are derived from:
+  https://github.com/JodieRuth/VNDB-Profile-Search
+  public/data/vndb-meta-translations.json
+  (Tag/Trait translations authored by VNDB Profile Search contributors)
+
+License of the translation text: Creative Commons Attribution 4.0 International (CC BY 4.0)
+  https://creativecommons.org/licenses/by/4.0/
+
+Attribution: VNDB Profile Search contributors
+
+Original VNDB Tag names, identifiers and metadata remain subject to VNDB.org's
+database licenses (ODbL 1.0 / DbCL 1.0) and VNDB's terms of use.

@@ -279,6 +279,43 @@ export const libraryApi = {
   },
 
   /**
+   * #58（2026-12-20）：把已入库作品换到新的数据源 / 编号并重新抓取。
+   * 抓取字段以新源为准；游玩记录、我的评分、短评、手动改过的字段、本地封面保留。
+   */
+  async changeSource(
+    oldSource: LibrarySource,
+    oldWorkId: string,
+    newSource: LibrarySource,
+    newWorkId: string,
+  ): Promise<LibraryMeta> {
+    const result = await LibraryService.ChangeSource({
+      oldSource,
+      oldWorkId,
+      newSource,
+      newWorkId,
+    })
+    return ensure<LibraryMeta>(result as LibraryMeta | null, '更换数据源失败：后端未返回作品数据')
+  },
+
+  /**
+   * #67：把用户手动确认的补源候补应用到已入库作品（只补空字段，记 filledFrom）。
+   */
+  async applySupplement(options: {
+    workId: string
+    source?: LibrarySource
+    supplementSource: LibrarySource
+    supplementWorkId: string
+  }): Promise<LibraryMeta> {
+    const result = await LibraryService.ApplySupplement({
+      workId: options.workId,
+      source: options.source ?? LIBRARY_SOURCE_DLSITE,
+      supplementSource: options.supplementSource,
+      supplementWorkId: options.supplementWorkId,
+    })
+    return ensure<LibraryMeta>(result as LibraryMeta | null, '补全缺失字段失败：后端未返回作品数据')
+  },
+
+  /**
    * 给缺封面的作品补封面（2026-12-18）。
    * workId 为空 = 全库扫一遍；force=true = 强制联网重抓元数据（右键「重新获取封面」）。
    * 已有本地封面的作品绝不会被覆盖（用户手动换过的图优先）。

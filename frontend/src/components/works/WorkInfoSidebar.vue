@@ -10,18 +10,22 @@
       <dl v-if="infoRows.length" class="work-info-table">
         <template v-for="row in infoRows" :key="row.label">
           <dt>{{ row.label }}</dt>
-          <dd>{{ row.value }}</dd>
+          <dd>
+            <span>{{ row.value }}</span>
+            <!-- #66：补源标注（主源自带的不标；补上的用小来源图标 + 悬停来源名） -->
+            <span
+              v-if="row.source && row.source !== meta.source"
+              class="work-info-source"
+              :title="`来自 ${sourceLabelOf(row.source)}`"
+            >
+              <SourceIcon :source="row.source" :size="12" />
+            </span>
+          </dd>
         </template>
       </dl>
-      <dl v-if="rightFacts.length" class="work-info-table work-info-table--facts">
-        <template v-for="row in rightFacts" :key="row.label">
-          <dt>{{ row.label }}</dt>
-          <dd>{{ row.value }}</dd>
-        </template>
-      </dl>
+      <p v-else class="m-0 text-[11px] text-tertiary">还没有作品信息</p>
       <div class="work-info-foot">
         <code class="font-mono">{{ work.id }}</code>
-        <span v-if="savedDateText">入库时间：{{ savedDateText }}</span>
         <n-tag v-if="meta.cached" size="small" :bordered="true">本地缓存</n-tag>
       </div>
       <n-button
@@ -112,6 +116,7 @@ import { useWorkInfo } from '../../composables/useWorkInfo'
 import MetaTags from '../meta/MetaTags.vue'
 import WorkVndbDetails from './WorkVndbDetails.vue'
 import SourceIcon from '../ui/SourceIcon.vue'
+import { sourceLabelOf } from '../../services/sources'
 
 const emit = defineEmits<{
   /** 点标签区的「+」或其它跳转：切到编辑 tab */
@@ -126,8 +131,6 @@ const {
   sourceLabel,
   vndbAvailable,
   infoRows,
-  rightFacts,
-  savedDateText,
   statusRows,
   sameMakerWorks,
   yearOf,
@@ -188,11 +191,6 @@ const {
   margin: 0;
 }
 
-.work-side-card .work-info-table--facts {
-  padding-top: 10px;
-  border-top: 1px solid var(--color-border-light);
-}
-
 .work-side-card .work-info-foot {
   padding-top: 10px;
   border-top: 1px solid var(--color-border-light);
@@ -201,7 +199,7 @@ const {
 /* 信息表：label 定宽灰字 + 值可换行 */
 .work-info-table {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
+  grid-template-columns: 76px minmax(0, 1fr);
   gap: 6px 10px;
   margin: 0;
 }
@@ -213,11 +211,22 @@ const {
 }
 
 .work-info-table dd {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
   margin: 0;
   font-size: 12px;
   line-height: 1.6;
   color: var(--color-text-primary);
   overflow-wrap: anywhere;
+}
+
+.work-info-source {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  margin-top: 2px;
+  opacity: 0.85;
 }
 
 .work-info-foot {

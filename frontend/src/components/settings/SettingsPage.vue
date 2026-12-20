@@ -6,8 +6,16 @@
     <h1 class="settings-title">
       <slot name="title">设置</slot>
     </h1>
-    <div class="settings-container card-stack">
+    <!-- 2026-12-20 用户：「设置大卡片之间添加间隔」——不再用 card-stack 的共享边框贴合法，
+         大卡片之间留 16px 间隔（与 stats 卡片间隔同口径）。 -->
+    <div class="settings-container settings-card-stack">
       <slot />
     </div>
   </div>
 </template>
+
+<style scoped>
+.settings-card-stack {
+  gap: 16px;
+}
+</style>

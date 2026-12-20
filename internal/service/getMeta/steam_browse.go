@@ -220,7 +220,7 @@ func steamUserTags(item steamBrowseItem, names map[int]string) []string {
 	tags := make([]string, 0, len(list))
 	for _, tag := range list {
 		name := strings.TrimSpace(names[tag.id])
-		if name == "" {
+		if name == "" || isIrrelevantSteamTag(name) {
 			continue
 		}
 		key := strings.ToLower(name)
@@ -239,7 +239,7 @@ func mergeSteamTags(primary, base []string) []string {
 	out := make([]string, 0, len(primary)+len(base))
 	add := func(raw string) {
 		tag := strings.TrimSpace(raw)
-		if tag == "" {
+		if tag == "" || isIrrelevantSteamTag(tag) {
 			return
 		}
 		key := strings.ToLower(tag)

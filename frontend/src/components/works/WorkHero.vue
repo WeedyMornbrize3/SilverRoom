@@ -181,17 +181,21 @@ function onHeroContextMenu(event: MouseEvent) {
   emit('heroContextMenu', event.clientX, event.clientY)
 }
 
-/** 返回按钮的配色：压在 hero 图片上，固定白色图标 + 半透明黑底（不跟主题走） */
+/**
+ * 返回按钮的配色：压在 hero 图片上，与 WorkStatus 同一套主题玻璃底
+ * （卡片色半透明 + 细描边），图标跟 --color-text-on-hero 走 ——
+ * hero 遮罩随主题变化后，浅色主题是浅底深图标、深色主题是深底浅图标。
+ */
 const backButtonStyle = {
-  '--n-color': 'transparent',
-  '--n-color-hover': 'color-mix(in srgb, var(--color-hero-veil) 88%, transparent)',
-  '--n-color-pressed': 'var(--color-hero-veil)',
-  '--n-color-focus': 'color-mix(in srgb, var(--color-hero-veil) 88%, transparent)',
-  '--n-text-color': 'var(--color-text-on-image)',
-  '--n-text-color-hover': 'var(--color-text-on-image)',
-  '--n-text-color-pressed': 'var(--color-text-on-image)',
-  '--n-text-color-focus': 'var(--color-text-on-image)',
-  '--n-ripple-color': 'var(--color-hero-veil)',
+  '--n-color': 'color-mix(in srgb, var(--color-bg-card) 72%, transparent)',
+  '--n-color-hover': 'color-mix(in srgb, var(--color-bg-card) 88%, transparent)',
+  '--n-color-pressed': 'color-mix(in srgb, var(--color-bg-card) 96%, transparent)',
+  '--n-color-focus': 'color-mix(in srgb, var(--color-bg-card) 88%, transparent)',
+  '--n-text-color': 'var(--color-text-on-hero)',
+  '--n-text-color-hover': 'var(--color-text-on-hero)',
+  '--n-text-color-pressed': 'var(--color-text-on-hero)',
+  '--n-text-color-focus': 'var(--color-text-on-hero)',
+  '--n-ripple-color': 'var(--color-text-on-hero)',
 } as Record<string, string>
 
 /** hero 背景：只用后端给的那一张图（第一张截图/预览图），不再有缩略图轮播 */
@@ -318,7 +322,7 @@ watch(
   isolation: isolate;
   container-type: inline-size;
   container-name: workhero;
-  color: var(--color-text-on-image);
+  color: var(--color-text-on-hero);
 }
 
 .work-hero-plain {
@@ -386,9 +390,10 @@ watch(
   top: 14px;
   left: 16px;
   z-index: 4;
-  background-color: color-mix(in srgb, var(--color-hero-veil) 55%, transparent);
-  outline: 1px solid color-mix(in srgb, var(--color-text-on-image) 26%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--color-border) 75%, transparent);
   outline-offset: -1px;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 
 .work-hero-kicker {
@@ -399,7 +404,7 @@ watch(
   flex-wrap: wrap;
   font-size: 13px;
   line-height: 1.5;
-  color: color-mix(in srgb, var(--color-text-on-image) 86%, transparent);
+  color: var(--color-text-on-hero);
 }
 
 .work-hero-dot {
@@ -418,7 +423,7 @@ watch(
   line-height: 1.1;
   font-weight: 700;
   letter-spacing: 0.01em;
-  color: var(--color-text-on-image);
+  color: var(--color-text-on-hero);
   overflow-wrap: anywhere;
   text-shadow: 0 2px 18px color-mix(in srgb, var(--color-bg-primary) 70%, transparent);
 }
@@ -427,7 +432,7 @@ watch(
   margin: 0;
   font-size: clamp(15px, 1.5vw, 20px);
   line-height: 1.4;
-  color: color-mix(in srgb, var(--color-text-on-image) 74%, transparent);
+  color: var(--color-text-on-hero);
 }
 
 .work-hero-meta {
@@ -438,7 +443,7 @@ watch(
   gap: 6px 18px;
   font-size: 13px;
   line-height: 1.5;
-  color: color-mix(in srgb, var(--color-text-on-image) 88%, transparent);
+  color: var(--color-text-on-hero);
 }
 
 .work-hero-meta-item {
@@ -458,7 +463,7 @@ watch(
   font-size: 44px;
   font-weight: 700;
   line-height: 1;
-  color: var(--color-text-on-image);
+  color: var(--color-text-on-hero);
   font-variant-numeric: tabular-nums;
 }
 
@@ -477,13 +482,13 @@ watch(
 
 .work-hero-rating-text {
   font-size: 12px;
-  color: color-mix(in srgb, var(--color-text-on-image) 80%, transparent);
+  color: var(--color-text-on-hero);
 }
 
 .work-hero-rating-empty {
   margin: 4px 0 0;
   font-size: 13px;
-  color: color-mix(in srgb, var(--color-text-on-image) 72%, transparent);
+  color: var(--color-text-on-hero);
 }
 
 .work-hero-actions {
@@ -511,7 +516,7 @@ watch(
   width: clamp(170px, 18vw, 250px);
   aspect-ratio: 2 / 3;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--color-text-on-image) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-text-on-hero) 16%, transparent);
   border-radius: 16px;
   background: var(--color-bg-secondary);
   color: var(--color-text-muted);

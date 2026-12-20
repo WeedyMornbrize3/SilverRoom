@@ -287,6 +287,9 @@ export function buildThemeVars(palette: ThemePalette, scheme: ThemeScheme): Them
     //   --color-hero-veil       普通半透明黑（返回按钮底、文字投影等仍然用它）
     //   --color-hero-veil-mix   阴影层的「乘底色」，与 hero 图做 multiply
     '--color-text-on-image': '#ffffff',
+    // hero 文字/前景色（2026-12-20）：hero 遮罩随主题色（bgPrimary）变化，文字要随主题取
+    // 纯黑/纯白（浅色主题 #000000、深色主题 #ffffff）——比 textPrimary 的灰白更醒目。
+    '--color-text-on-hero': dark ? '#ffffff' : '#000000',
     '--color-hero-veil': 'rgba(0, 0, 0, 0.55)',
     '--color-hero-veil-mix': capLuminance(
       dark ? mix(page, '#000000', 0.55) : mix(page, brand, 0.35),

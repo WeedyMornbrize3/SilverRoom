@@ -531,6 +531,78 @@ func (s *SQLiteService) DeleteLibraryWork(ctx context.Context, source, workID st
 	return nil
 }
 
+// ChangeLibraryWorkIdentity 把一条作品从旧 (source, work_id) 改键到新 (source, work_id)，
+// 同时把同一作品的子表（封面记录 / 游玩日桶 / 游玩会话 / 用户标签 / 标签编辑标记）迁移到新键。
+//
+// 元数据列用 w 的最新值覆盖；**用户数据列保持原值**：
+// cover_* / hero_* / game_path / launch_mode / play_status / quit_game_time_stamp /
+// last_launch_at / play_time_total_seconds / user_rating / created_at。
+// 整个过程在一个事务里；目标键已存在时返回错误（调用方需先删除冲突记录）。
+func (s *SQLiteService) ChangeLibraryWorkIdentity(ctx context.Context, oldSource, oldWorkID, newSource, newWorkID string, w *model.LibraryWork) error {
+	if s == nil || s.DB == nil || w == nil {
+		return fmt.Errorf("数据库未就绪")
+	}
+	oldSource = normalizeSource(oldSource)
+	newSource = normalizeSource(newSource)
+	oldWorkID = normalizeWorkID(oldWorkID)
+	newWorkID = normalizeWorkID(newWorkID)
+	if oldWorkID == "" || newWorkID == "" {
+		return fmt.Errorf("作品编号不能为空")
+	}
+	if oldSource == newSource && oldWorkID == newWorkID {
+		return fmt.Errorf("新旧数据源和编号相同")
+	}
+	if err := s.ensureLibraryTables(ctx); err != nil {
+		return err
+	}
+	if err := s.ensureWorkTagsTable(ctx); err != nil {
+		return err
+	}
+	oldRow, err := s.FindLibraryWork(ctx, oldSource, oldWorkID)
+	if err != nil {
+		return err
+	}
+	if oldRow == nil {
+		return fmt.Errorf("原作品不存在")
+	}
+	target, err := s.FindLibraryWork(ctx, newSource, newWorkID)
+	if err != nil {
+		return err
+	}
+	if target != nil {
+		return fmt.Errorf("目标键 (%s, %s) 已存在作品", newSource, newWorkID)
+	}
+
+	return s.Transaction(ctx, func(txCtx context.Context) error {
+		// 元数据列换成新源结果；用户列保持库里的原值（不在 SET 里出现）
+		if err := s.Execute(txCtx, `UPDATE library_works SET
+			source = ?, work_id = ?, name = ?, maker = ?, maker_id = ?, series = ?, series_id = ?,
+			work_type = ?, age_rating = ?, release_date = ?, cover_url = ?, source_url = ?,
+			raw_json = ?, fetched_at = ?, web_rating = ?, web_rating_count = ?,
+			web_rating_checked_day = ?, updated_at = CURRENT_TIMESTAMP
+			WHERE source = ? AND work_id = ?`,
+			newSource, newWorkID, w.Name, w.Maker, w.MakerID, w.Series, w.SeriesID,
+			w.WorkType, w.AgeRating, w.ReleaseDate, w.CoverURL, w.SourceURL,
+			w.RawJSON, w.FetchedAt, w.WebRating, w.WebRatingCount,
+			strings.TrimSpace(w.WebRatingCheckedDay), oldSource, oldWorkID); err != nil {
+			return fmt.Errorf("更新作品数据源失败: %w", err)
+		}
+		children := []string{
+			`UPDATE library_cover_files SET source = ?, work_id = ? WHERE source = ? AND work_id = ?`,
+			`UPDATE work_play_time SET source = ?, work_id = ? WHERE source = ? AND work_id = ?`,
+			`UPDATE work_play_sessions SET source = ?, work_id = ? WHERE source = ? AND work_id = ?`,
+			`UPDATE work_tags SET source = ?, work_id = ? WHERE source = ? AND work_id = ?`,
+			`UPDATE work_tag_edits SET source = ?, work_id = ? WHERE source = ? AND work_id = ?`,
+		}
+		for _, query := range children {
+			if err := s.Execute(txCtx, query, newSource, newWorkID, oldSource, oldWorkID); err != nil {
+				return fmt.Errorf("迁移作品关联数据失败: %w", err)
+			}
+		}
+		return nil
+	})
+}
+
 // RecordCoverFile 记一次封面下载：先插一行下载记录，再把这个作品的
 // cover_* 指针更新为最新文件。
 //

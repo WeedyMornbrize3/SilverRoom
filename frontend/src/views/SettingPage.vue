@@ -1,8 +1,8 @@
 <!-- src/views/Settings.vue -->
 <template>
   <SettingsPage>
-    <!-- 外观设置 -->
-    <SettingsSection icon="i-lucide-palette" title="外观">
+    <!-- 外观设置（#70：大卡片内容可折叠，点卡片标题展开/收起，默认展开并记住状态） -->
+    <SettingsSection section-id="appearance" icon="i-lucide-palette" title="外观">
       <!-- 深色模式切换 -->
       <SettingsItem :label="modeDes" description="点击切换 深色/浅色 模式">
         <ThemeToggle />
@@ -31,7 +31,7 @@
     </SettingsSection>
 
     <!-- 通用设置 -->
-    <SettingsSection icon="i-lucide-sliders-horizontal" title="通用">
+    <SettingsSection section-id="general" icon="i-lucide-sliders-horizontal" title="通用">
       <!-- 关闭按钮行为：与 TitleBar 的 X 联动 -->
       <SettingsItem label="点击关闭时" :description="closeActionDescription">
         <CloseActionSelect v-model="closeAction" />
@@ -48,14 +48,14 @@
       >
         <TagLimitInput :model-value="appStore.tagLimit" @update:model-value="appStore.setTagLimit" />
       </SettingsItem>
-      
+
       <SettingsItem label="版本" description="当前应用版本">
         <VersionInfo version="beta" />
       </SettingsItem>
     </SettingsSection>
 
     <!-- 存储设置 -->
-    <SettingsSection icon="i-lucide-hard-drive" title="存储">
+    <SettingsSection section-id="storage" icon="i-lucide-hard-drive" title="存储">
       <!-- 清理缓存：进入本页即扫描 cache/ 占用并显示在按钮左边（CacheCleanup 组件里 onMounted 做） -->
       <SettingsItem
         label="清理缓存"
@@ -63,6 +63,11 @@
       >
         <CacheCleanup />
       </SettingsItem>
+    </SettingsSection>
+
+    <!-- 数据源设置（#67）：启停 / 自动补源开关 / 补源尝试顺序 -->
+    <SettingsSection section-id="sources" icon="i-lucide-database" title="数据源">
+      <SourceSettingsPanel />
     </SettingsSection>
   </SettingsPage>
 </template>
@@ -83,6 +88,7 @@ import LanguageSelect from '../components/settings/LanguageSelect.vue'
 import VersionInfo from '../components/settings/VersionInfo.vue'
 import CacheCleanup from '../components/settings/CacheCleanup.vue'
 import TagLimitInput from '../components/settings/TagLimitInput.vue'
+import SourceSettingsPanel from '../components/settings/SourceSettingsPanel.vue'
 
 const themeStore = useThemeStore()
 const themeMode = computed({
@@ -92,7 +98,7 @@ const themeMode = computed({
 
 // 四色主题的选择/取色已整体搬进 ThemePalettePicker（它直接读写 themeStore）
 
-const modeDes = computed(() => 
+const modeDes = computed(() =>
   themeStore.isDark ? '深色模式' : '浅色模式'
 )
 

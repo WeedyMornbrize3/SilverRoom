@@ -583,6 +583,20 @@ export const useScanStore = defineStore('scan', () => {
     return 1
   }
 
+  /**
+   * #65（2026-12-20 用户口径）：exe 基名**恰好**是 game（忽略大小写，如 Game.exe）
+   * 时，搜索词/展示名改用 exe 直接所在目录的文件夹名，不再拿 "game" 去搜；
+   * Game64.exe、Game_x64.exe 这类变体不命中，保持原 exe 名。
+   * 入库仍记录这个 exe 的真实路径（由 entry.path 负责，不受搜索名影响）。
+   */
+  function exeSearchName(exeName: string, folderPath: string, folderName = ''): string {
+    const base = exeName.replace(/\.[^.]+$/, '').trim()
+    if (base.toLowerCase() !== 'game') return exeName
+    const directFolder =
+      folderName.trim() || folderPath.split(/[\\/]+/).filter(Boolean).pop() || ''
+    return directFolder || exeName
+  }
+
   /** 扫描前弹窗里选的主数据源（不重置已有结果：弹窗确认后马上重新扫描） */
   function setMainSource(next: LibrarySource) {
     if (LIBRARY_SOURCE_VALUES.includes(next)) mainSource.value = next
@@ -610,7 +624,12 @@ export const useScanStore = defineStore('scan', () => {
       const file = parts.pop() ?? ''
       const folder = parts.join('\\')
       const base = file.replace(/\.[^.]+$/, '')
-      const name = base.replace(/[_.]+/g, ' ').trim() || base
+      const parentName = parts[parts.length - 1] ?? ''
+      const isGameExe = base.trim().toLowerCase() === 'game'
+      // #65：game.exe 用所在文件夹名搜索/展示；其他 exe 保持原来的清洗规则
+      const name = isGameExe
+        ? parentName.trim() || base
+        : base.replace(/[_.]+/g, ' ').trim() || base
       if (!name) continue
       list.push({
         name,
@@ -699,7 +718,8 @@ export const useScanStore = defineStore('scan', () => {
               // 按 exe 名扫到：path 就是这个 exe 的绝对路径，入库直接记录，
               // 之后点「游戏启动」就跑这个程序（不再让用户选一次）
               list.push({
-                name: exe.name,
+                // #65：exe 基名恰好是 game 时改用所在文件夹名（展示与搜索词都是它）
+                name: exeSearchName(exe.name, exe.path, folder.folderName),
                 detail: `${folder.folderName} · ${exe.fileName}`,
                 origin: 'exe',
                 path: exe.path,

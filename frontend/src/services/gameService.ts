@@ -93,4 +93,12 @@ export const gameApi = {
     if (!result) throw new Error('打开游戏文件夹失败：后端未返回结果')
     return result
   },
+
+  /**
+   * #68：用系统默认浏览器打开外链（只允许 http / https）。
+   * 全站外链已由 utils/externalLink.ts 统一拦截调用，这里留给需要显式调用的地方。
+   */
+  async openExternalUrl(url: string): Promise<void> {
+    await GameService.OpenExternalURL(url)
+  },
 }

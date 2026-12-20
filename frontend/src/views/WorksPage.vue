@@ -117,9 +117,11 @@
 
               <!-- ③ 编辑：元数据表单 + 标签（都先改草稿，点各自的「保存」才写库） -->
               <div v-else class="work-panel" role="tabpanel" aria-label="编辑">
-                <n-card size="small">
-                  <WorkEditorForm />
-                </n-card>
+                <!-- #58 / #67：数据源卡片（来源+编号、更换数据源重抓、手动补全缺失字段） -->
+                <WorkDataSourceCard />
+                <!-- #57：元数据表单已按类别拆成多张卡片（基本信息 / 发售与价格 / 内容与链接 / 图像），
+                     顶部一条全局保存/还原；这里不再套外层 n-card。 -->
+                <WorkEditorForm />
                 <n-card size="small">
                   <MetaTagEditor />
                 </n-card>
@@ -198,6 +200,7 @@ import { useWorkInfo } from '../composables/useWorkInfo'
 import MetaEmptyState from '../components/meta/MetaEmptyState.vue'
 import MetaTagEditor from '../components/meta/MetaTagEditor.vue'
 import WorkEditorForm from '../components/works/WorkEditorForm.vue'
+import WorkDataSourceCard from '../components/works/WorkDataSourceCard.vue'
 import WorkHero from '../components/works/WorkHero.vue'
 import WorkInfoPanel from '../components/works/WorkInfoPanel.vue'
 import WorkInfoSidebar from '../components/works/WorkInfoSidebar.vue'
@@ -435,7 +438,7 @@ onMounted(() => {
 }
 
 /* hero 动作栏（WorkTopBar 打在 #actions 插槽里，样式归 WorksPage 作用域）：
-   透明铺开压在 hero 图上；右侧图标按钮与文字按钮改成压在图片上的白色口径 */
+   透明铺开压在 hero 图上；右侧图标按钮与文字按钮用主题玻璃底 + 主题文字色 */
 .work-hero :deep(.work-topbar) {
   background: transparent;
   border: 0;
@@ -448,31 +451,35 @@ onMounted(() => {
   width: 34px;
   height: 34px;
   border-radius: 999px;
-  background: color-mix(in srgb, #000 34%, transparent);
-  border: 1px solid color-mix(in srgb, #fff 24%, transparent);
+  background: color-mix(in srgb, var(--color-bg-card) 72%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-border) 75%, transparent);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
 }
 
-.work-hero :deep(.work-topbar .n-button) {
-  --n-text-color: #fff !important;
-  --n-text-color-hover: #fff !important;
-  --n-text-color-pressed: #fff !important;
-  --n-text-color-focus: #fff !important;
+/* 次要按钮（更换位置 / 图标按钮）的文字/图标跟主题文字色走。
+   ⚠️ 必须排除 primary 类型（启动 / 入库按钮）：它的文字色由 naiveTheme 的
+   textColorPrimary = --color-text-on-brand 决定，与 library hero 的启动按钮同一口径；
+   若一刀切改成主题主文字色，就回到「两处启动按钮文字色调不一致」的老问题。 */
+.work-hero :deep(.work-topbar .n-button:not(.n-button--primary-type)) {
+  --n-text-color: var(--color-text-on-hero) !important;
+  --n-text-color-hover: var(--color-text-on-hero) !important;
+  --n-text-color-pressed: var(--color-text-on-hero) !important;
+  --n-text-color-focus: var(--color-text-on-hero) !important;
 }
 
-/* 收藏占位按钮：压在 hero 图上 → 半透明浅底白字（与主按钮区分） */
+/* 收藏占位按钮：压在 hero 图上 → 主题玻璃底 + 主题文字色（与主按钮区分） */
 .work-fav-btn {
-  --n-color: color-mix(in srgb, #000 34%, transparent) !important;
-  --n-color-hover: color-mix(in srgb, #000 46%, transparent) !important;
-  --n-color-pressed: color-mix(in srgb, #000 52%, transparent) !important;
-  --n-color-focus: color-mix(in srgb, #000 46%, transparent) !important;
-  --n-border: 1px solid color-mix(in srgb, #fff 26%, transparent) !important;
-  --n-border-hover: 1px solid color-mix(in srgb, #fff 44%, transparent) !important;
-  --n-text-color: #fff !important;
-  --n-text-color-hover: #fff !important;
-  --n-text-color-pressed: #fff !important;
-  --n-text-color-focus: #fff !important;
+  --n-color: color-mix(in srgb, var(--color-bg-card) 72%, transparent) !important;
+  --n-color-hover: color-mix(in srgb, var(--color-bg-card) 88%, transparent) !important;
+  --n-color-pressed: color-mix(in srgb, var(--color-bg-card) 96%, transparent) !important;
+  --n-color-focus: color-mix(in srgb, var(--color-bg-card) 88%, transparent) !important;
+  --n-border: 1px solid color-mix(in srgb, var(--color-border) 75%, transparent) !important;
+  --n-border-hover: 1px solid color-mix(in srgb, var(--color-border-dark) 75%, transparent) !important;
+  --n-text-color: var(--color-text-on-hero) !important;
+  --n-text-color-hover: var(--color-text-on-hero) !important;
+  --n-text-color-pressed: var(--color-text-on-hero) !important;
+  --n-text-color-focus: var(--color-text-on-hero) !important;
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
 }

@@ -1,0 +1,329 @@
+// internal/service/library_supplement.go
+//
+// 多源补缺（#67 / 2026-12-20 用户口径）：
+//   - 主源优先、只补空值；
+//   - 入库时与手动刷新时自动按「设置里启用的补源顺序」去其它源按名称搜索，
+//     自动取最佳匹配直接补；补上的字段记 raw_json.filledFrom；
+//   - 编辑页「手动补全缺失字段」走 ApplySupplement（先看候选/由用户确认再补）；
+//   - 用户在编辑页手动改过 / 清空过的字段记在 raw_json.userEdited，补缺时跳过。
+package service
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"SilverRoom/internal/database"
+	getmeta "SilverRoom/internal/service/getMeta"
+)
+
+// supplementFields 是「自动补缺会尝试填充的全部字段」：
+// 通用可补字段 + VNDB 附加区块（角色 / 发行版本 / VNDB 本体）。
+func supplementFields() []string {
+	fields := make([]string, 0, len(fillableFields)+3)
+	fields = append(fields, fillableFields...)
+	fields = append(fields, "vndb", "vndbReleases", "vndbCharacters")
+	return fields
+}
+
+// filledFromMapOf 复制一份 work["filledFrom"]（字段 → 补源标识）。
+func filledFromMapOf(work map[string]any) map[string]any {
+	out := map[string]any{}
+	if work == nil {
+		return out
+	}
+	if existing, ok := work["filledFrom"].(map[string]any); ok {
+		for key, value := range existing {
+			out[key] = value
+		}
+	}
+	return out
+}
+
+// stringSetOf 把 raw_json 里的字符串数组（[]any / []string）收成集合。
+func stringSetOf(value any) map[string]bool {
+	out := map[string]bool{}
+	switch list := value.(type) {
+	case []any:
+		for _, item := range list {
+			if text, ok := item.(string); ok && strings.TrimSpace(text) != "" {
+				out[strings.TrimSpace(text)] = true
+			}
+		}
+	case []string:
+		for _, item := range list {
+			if strings.TrimSpace(item) != "" {
+				out[strings.TrimSpace(item)] = true
+			}
+		}
+	}
+	return out
+}
+
+// markUserEditedFields 把这次编辑页提交过的字段记进 raw_json.userEdited。
+// 用户清空某个字段也会留下记录（换数据源时不会又被新源填回来）。
+func markUserEditedFields(work map[string]any, fields map[string]any) {
+	if work == nil || len(fields) == 0 {
+		return
+	}
+	edited := stringSetOf(work["userEdited"])
+	for key := range fields {
+		key = strings.TrimSpace(key)
+		if key == "" || key == "id" {
+			continue
+		}
+		edited[key] = true
+	}
+	if len(edited) == 0 {
+		return
+	}
+	list := make([]string, 0, len(edited))
+	for key := range edited {
+		list = append(list, key)
+	}
+	sort.Strings(list)
+	work["userEdited"] = list
+}
+
+// countMissingSupplementFields 统计还没补上的字段数量（用户手动改过的字段不算缺）。
+func countMissingSupplementFields(work map[string]any) int {
+	if work == nil {
+		return 0
+	}
+	userEdited := stringSetOf(work["userEdited"])
+	missing := 0
+	for _, field := range supplementFields() {
+		if userEdited[field] {
+			continue
+		}
+		if fieldIsEmpty(work[field]) {
+			missing++
+		}
+	}
+	return missing
+}
+
+// loadSupplementWork 取补缺来源的详情：优先库里的完整 raw_json，没有再联网抓。
+func (s *LibraryService) loadSupplementWork(ctx context.Context, source, workID string, adapter *getmeta.SourceAdapter) (map[string]any, error) {
+	if s.DB != nil {
+		if row, err := s.DB.FindLibraryWork(ctx, source, workID); err == nil && row != nil {
+			if stored, ok := workFromRawJSON(row); ok && workIsComplete(stored) {
+				return stored, nil
+			}
+		}
+	}
+	return adapter.Fetch(ctx, s.ensureMeta(), workID)
+}
+
+// applySupplementWork 把 supWork 里主记录缺失的字段补进 work（只补空值、跳过用户改过的字段）。
+// 与原 fillMissingFromSupplements 的口径完全一致（主源优先、filledFrom 记来源）。
+func applySupplementWork(source string, work, supWork map[string]any, filled map[string]any) {
+	if work == nil || supWork == nil || source == "" {
+		return
+	}
+	userEdited := stringSetOf(work["userEdited"])
+	for _, field := range fillableFields {
+		if userEdited[field] || !fieldIsEmpty(work[field]) {
+			continue
+		}
+		value, has := supWork[field]
+		if !has || fieldIsEmpty(value) {
+			continue
+		}
+		work[field] = value
+		filled[field] = source
+	}
+	// 网上评分：主源没有有效评分时，用其他来源的（0–5 制）
+	if primaryRating, _ := webRatingOf(work); primaryRating <= 0 {
+		if rating, count := webRatingOf(supWork); rating > 0 {
+			work["webRating"] = rating
+			work["webRatingCount"] = count
+			filled["webRating"] = source
+		}
+	}
+	// VNDB 附加区块（角色 / 发行版本 / 截图）：主记录本身不是 VNDB 时，
+	// 只要补缺来源是 VNDB 也把这些区块补进 raw_json（只补空）。
+	if source == database.SourceVNDB {
+		for _, field := range []string{"vndb", "vndbReleases", "vndbCharacters"} {
+			if userEdited[field] {
+				continue
+			}
+			if existing, has := work[field]; has && !isEmptyFieldValue(existing) {
+				continue
+			}
+			value, has := supWork[field]
+			if !has || value == nil {
+				continue
+			}
+			if list, ok := value.([]any); ok && len(list) == 0 {
+				continue
+			}
+			work[field] = value
+			filled[field] = source
+		}
+	}
+}
+
+// fillMissingFromAutoSources 按设置里启用的补源顺序，自动按名称搜索并补缺。
+// 满足「直到没有数据源有相关条目 或 补全相关条目」：每补一个源后重算缺失字段，
+// 全补齐就提前结束；找不到就继续下一个源。
+func (s *LibraryService) fillMissingFromAutoSources(ctx context.Context, primarySource, primaryID string, work map[string]any) {
+	if work == nil || s.DB == nil || countMissingSupplementFields(work) == 0 {
+		return
+	}
+	settings, err := loadSourceSettings(ctx, s.DB)
+	if err != nil || len(settings) == 0 {
+		return
+	}
+	keyword := strings.TrimSpace(strOf(work["name"]))
+	if keyword == "" {
+		return
+	}
+	filled := filledFromMapOf(work)
+	for _, setting := range settings {
+		if !setting.Enabled || !setting.Supplement {
+			continue
+		}
+		src := normalizeWorkSource(setting.ID)
+		if src == primarySource {
+			continue
+		}
+		if countMissingSupplementFields(work) == 0 {
+			break
+		}
+		adapter, ok := getmeta.GetSource(src)
+		if !ok {
+			continue
+		}
+		match, merr := adapter.MatchByName(ctx, s.ensureMeta(), keyword)
+		if merr != nil || match == nil {
+			continue
+		}
+		supID := adapter.NormalizeID(strings.TrimSpace(match.ID))
+		if supID == "" {
+			continue
+		}
+		if src == primarySource && strings.EqualFold(supID, primaryID) {
+			continue
+		}
+		supWork, ferr := s.loadSupplementWork(ctx, src, supID, adapter)
+		if ferr != nil || supWork == nil {
+			continue
+		}
+		applySupplementWork(src, work, supWork, filled)
+	}
+	if len(filled) > 0 {
+		work["filledFrom"] = filled
+	}
+}
+
+// persistRefreshFilledFields 把「手动刷新时补上的缺失字段」写回已入库记录：
+// 只写库里本来就空的字段（不覆盖用户编辑），封面 / 游玩数据等列不受影响。
+func (s *LibraryService) persistRefreshFilledFields(ctx context.Context, source, workID string, work map[string]any) {
+	if s.DB == nil || work == nil || strings.TrimSpace(workID) == "" {
+		return
+	}
+	row, err := s.DB.FindLibraryWork(ctx, source, workID)
+	if err != nil || row == nil {
+		return
+	}
+	stored, ok := workFromRawJSON(row)
+	if !ok {
+		return
+	}
+	userEdited := stringSetOf(stored["userEdited"])
+	workFilled := filledFromMapOf(work)
+	filled := filledFromMapOf(stored)
+	changed := false
+	for _, field := range supplementFields() {
+		if userEdited[field] || !fieldIsEmpty(stored[field]) {
+			continue
+		}
+		value, has := work[field]
+		if !has || fieldIsEmpty(value) {
+			continue
+		}
+		stored[field] = value
+		if rawSrc, ok := workFilled[field]; ok {
+			if src, ok := rawSrc.(string); ok && strings.TrimSpace(src) != "" {
+				filled[field] = src
+			}
+		}
+		changed = true
+	}
+	if !changed {
+		return
+	}
+	if len(filled) > 0 {
+		stored["filledFrom"] = filled
+	}
+	next := rowFromWork(source, stored)
+	if err := s.DB.UpsertLibraryWork(ctx, &next); err != nil {
+		fmt.Printf("刷新补缺写回失败（不影响展示）: %v\n", err)
+	}
+}
+
+// ApplySupplementRequest 是「编辑页手动选择一个补源候选，应用到当前作品」的入参。
+type ApplySupplementRequest struct {
+	WorkID           string `json:"workId"`
+	Source           string `json:"source"` // 主记录来源，空 = dlsite
+	SupplementSource string `json:"supplementSource"`
+	SupplementWorkID string `json:"supplementWorkId"`
+}
+
+// ApplySupplement 把用户选定的某个来源候选补进已入库作品（只补空字段）。
+// 对应 #67 的「先给候选让我确认再补」：前端列出候选，用户确认后调这个方法落库。
+func (s *LibraryService) ApplySupplement(ctx context.Context, req ApplySupplementRequest) (map[string]any, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if s.DB == nil {
+		return nil, fmt.Errorf("数据库未就绪")
+	}
+	source := normalizeWorkSource(req.Source)
+	workID := strings.ToUpper(strings.TrimSpace(req.WorkID))
+	if workID == "" {
+		return nil, fmt.Errorf("作品编号为空")
+	}
+	row, err := s.DB.FindLibraryWork(ctx, source, workID)
+	if err != nil {
+		return nil, err
+	}
+	if row == nil {
+		return nil, fmt.Errorf("作品 %s 不在游戏库中，请先入库", workID)
+	}
+	work, ok := workFromRawJSON(row)
+	if !ok {
+		return nil, fmt.Errorf("作品 %s 的元数据为空，无法补全", workID)
+	}
+	supSrc := normalizeWorkSource(req.SupplementSource)
+	supAdapter, ok := getmeta.GetSource(supSrc)
+	if !ok {
+		return nil, fmt.Errorf("未知的数据源: %s", req.SupplementSource)
+	}
+	supID := supAdapter.NormalizeID(strings.TrimSpace(req.SupplementWorkID))
+	if supID == "" {
+		return nil, fmt.Errorf("%s 来源的作品编号无效: %s", supAdapter.Label, req.SupplementWorkID)
+	}
+	if supSrc == source && strings.EqualFold(supID, workID) {
+		return nil, fmt.Errorf("补源不能选择作品自己")
+	}
+	supWork, err := s.loadSupplementWork(ctx, supSrc, supID, supAdapter)
+	if err != nil {
+		return nil, fmt.Errorf("读取补源详情失败: %w", err)
+	}
+	filled := filledFromMapOf(work)
+	applySupplementWork(supSrc, work, supWork, filled)
+	if len(filled) > 0 {
+		work["filledFrom"] = filled
+	}
+	next := rowFromWork(source, work)
+	if err := s.DB.UpsertLibraryWork(ctx, &next); err != nil {
+		return nil, fmt.Errorf("保存补全结果失败: %w", err)
+	}
+	if saved, ferr := s.DB.FindLibraryWork(ctx, source, workID); ferr == nil && saved != nil {
+		return decorate(work, saved, true), nil
+	}
+	return decorate(work, row, true), nil
+}
