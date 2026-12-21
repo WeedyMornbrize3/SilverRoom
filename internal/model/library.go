@@ -39,6 +39,11 @@ type LibraryWork struct {
 	// 与元数据同表但独立维护 —— 重新抓取/重新入库不会覆盖它，只有用户选程序或
 	// 扫描添加带路径入库时才写；空 = 还没设置。
 	GamePath string `json:"gamePath,omitempty"`
+	// GameFolder 是游戏安装目录（2026-12-21 新增）：扫描添加时带进来的文件夹，或用户在
+	// 「存档 → 重新搜索」里选择的游戏安装文件夹。game_path 是递归找到的深层 exe 时，
+	// 光靠 exe 所在目录不一定能回到游戏根目录，所以单独记一份给本地存档扫描用。
+	// 与 GamePath 一样由独立 setter 维护，Upsert 不会覆盖它。
+	GameFolder string `json:"gameFolder,omitempty"`
 	// LaunchMode 是启动方式（2026-11-23 新增）：空 = 默认（Steam 源走 Steam URL，
 	// 其它源直接跑游戏程序）；"steam" = steam://rungameid/<appid>；"exe" = 本地 exe。
 	// 与 GamePath 一样单独维护，Upsert 不会覆盖它。

@@ -72,6 +72,7 @@
                 @set-launch-mode="meta.setGameLaunchMode"
                 @refetch="refetch"
                 @open-folder="handleOpenGameFolder"
+                @open-save="handleOpenSave"
               />
               <!-- 收藏占位按钮（2026-12-19 用户「收藏功能未来会加 留下 api 空接口 未来实现」）：
                    后端 LibraryService.GetFavorite / SetFavorite 空方法已留；这里先 toast 提示。 -->
@@ -181,6 +182,14 @@
       :original-src="heroCropOriginalSrc"
       @confirm="applyHeroCrop"
     />
+
+    <!-- 2026-12-21 存档管理弹窗：作品顶部栏「打开存档」没有可用存档时弹出 -->
+    <SaveManagerModal
+      v-model:show="saveManagerOpen"
+      :work-id="meta.work?.id ?? ''"
+      :work-name="meta.work?.name ?? ''"
+      :source="meta.source"
+    />
   </div>
 </template>
 
@@ -190,6 +199,7 @@ import { useRouter } from 'vue-router'
 import { NButton, NCard, NDropdown, NSkeleton, NTooltip } from 'naive-ui'
 import { useMetaStore } from '../stores/metaStore'
 import { gameApi } from '../services/gameService'
+import { saveApi } from '../services/saveService'
 import { toastError, toastSuccess, toastWarning } from '../utils/toast'
 import { renderRichDropdownRow } from '../utils/dropdownMenu'
 import { useLibraryStore } from '../stores/libraryStore'
@@ -209,6 +219,7 @@ import WorkSubnav, { type WorkTab } from '../components/works/WorkSubnav.vue'
 import WorkTopBar from '../components/works/WorkTopBar.vue'
 import WorkImageConfirmModal from '../components/works/WorkImageConfirmModal.vue'
 import WorkImageCropModal from '../components/works/WorkImageCropModal.vue'
+import SaveManagerModal from '../components/works/SaveManagerModal.vue'
 
 // 状态与请求全在 store 里；本页面只做排布。
 const router = useRouter()
@@ -220,6 +231,9 @@ const library = useLibraryStore()
  * 默认落在「作品信息」而不是「游戏统计」：从游戏库点封面进来时，第一眼想看的是简介与元数据。
  */
 const activeTab = ref<WorkTab>('info')
+
+/** 存档管理弹窗（顶部栏「打开存档」发现没有可用存档时打开） */
+const saveManagerOpen = ref(false)
 
 /** 滚动容器引用（切换作品时回到顶部，避免停在上一个作品滚下去的位置） */
 const scrollEl = ref<HTMLElement | null>(null)
@@ -317,6 +331,38 @@ async function handleOpenGameFolder() {
     toastSuccess('已打开游戏文件夹', { description: result.folder })
   } catch (err) {
     toastError('打开游戏文件夹失败', {
+      description: err instanceof Error ? err.message : String(err),
+    })
+  }
+}
+
+// ===== 打开游戏存档（2026-12-21 B 组）=====
+/**
+ * 顶部栏「打开存档」（2026-12-21 用户追加口径）：
+ *   - 只有一个可用存档 → 直接打开那个文件夹；
+ *   - 找到多个可用存档 → 打开「存档管理」列表，让用户自己选打开哪一个 / 设为默认；
+ *   - 没有可用存档 → 同样打开存档管理，重新搜索或手动选择。
+ */
+async function handleOpenSave() {
+  const current = meta.work
+  if (!current || !meta.stored) return
+  try {
+    const paths = await saveApi.list(current.id, meta.source)
+    const usable = paths.filter((item) => item.exists)
+    if (usable.length !== 1) {
+      saveManagerOpen.value = true
+      return
+    }
+    const result = await saveApi.openPath(usable[0].path)
+    if (result.missing) {
+      saveManagerOpen.value = true
+      return
+    }
+    if (!result.opened) {
+      toastError('打开游戏存档失败', { description: result.message || undefined })
+    }
+  } catch (err) {
+    toastError('打开游戏存档失败', {
       description: err instanceof Error ? err.message : String(err),
     })
   }

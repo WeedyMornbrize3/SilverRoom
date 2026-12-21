@@ -117,42 +117,57 @@ func (s *LibraryService) loadSupplementWork(ctx context.Context, source, workID 
 	return adapter.Fetch(ctx, s.ensureMeta(), workID)
 }
 
-// applySupplementWork 把 supWork 里主记录缺失的字段补进 work（只补空值、跳过用户改过的字段）。
-// 与原 fillMissingFromSupplements 的口径完全一致（主源优先、filledFrom 记来源）。
-func applySupplementWork(source string, work, supWork map[string]any, filled map[string]any) {
+// supplementPlanItem 是一条补源计划：要么会写进主记录（WillFill=true），
+// 要么因为主记录已有值 / 用户手动改过而跳过（WillFill=false + Reason）。
+//
+// 「应用」和「预览」共用同一份计划（2026-12-21 #73：编辑页候选详情预览），
+// 保证预览里列出的「将补上」与真正应用时写进去的字段完全一致。
+type supplementPlanItem struct {
+	Field    string
+	Value    any
+	Count    int64  // 仅 webRating 用
+	WillFill bool
+	Reason   string // userEdited = 用户改过；exists = 主记录已有值
+}
+
+// planSupplementWork 按「只补空值、不覆盖主源、跳过 userEdited」生成补源计划。
+func planSupplementWork(source string, work, supWork map[string]any) []supplementPlanItem {
+	plan := make([]supplementPlanItem, 0, 8)
 	if work == nil || supWork == nil || source == "" {
-		return
+		return plan
 	}
 	userEdited := stringSetOf(work["userEdited"])
 	for _, field := range fillableFields {
-		if userEdited[field] || !fieldIsEmpty(work[field]) {
-			continue
-		}
 		value, has := supWork[field]
 		if !has || fieldIsEmpty(value) {
 			continue
 		}
-		work[field] = value
-		filled[field] = source
+		if userEdited[field] {
+			plan = append(plan, supplementPlanItem{Field: field, Value: value, Reason: "userEdited"})
+			continue
+		}
+		if !fieldIsEmpty(work[field]) {
+			plan = append(plan, supplementPlanItem{Field: field, Value: value, Reason: "exists"})
+			continue
+		}
+		plan = append(plan, supplementPlanItem{Field: field, Value: value, WillFill: true})
 	}
+
 	// 网上评分：主源没有有效评分时，用其他来源的（0–5 制）
-	if primaryRating, _ := webRatingOf(work); primaryRating <= 0 {
-		if rating, count := webRatingOf(supWork); rating > 0 {
-			work["webRating"] = rating
-			work["webRatingCount"] = count
-			filled["webRating"] = source
+	primaryRating, _ := webRatingOf(work)
+	rating, count := webRatingOf(supWork)
+	if rating > 0 {
+		if primaryRating <= 0 {
+			plan = append(plan, supplementPlanItem{Field: "webRating", Value: rating, Count: count, WillFill: true})
+		} else {
+			plan = append(plan, supplementPlanItem{Field: "webRating", Value: rating, Count: count, Reason: "exists"})
 		}
 	}
+
 	// VNDB 附加区块（角色 / 发行版本 / 截图）：主记录本身不是 VNDB 时，
 	// 只要补缺来源是 VNDB 也把这些区块补进 raw_json（只补空）。
 	if source == database.SourceVNDB {
 		for _, field := range []string{"vndb", "vndbReleases", "vndbCharacters"} {
-			if userEdited[field] {
-				continue
-			}
-			if existing, has := work[field]; has && !isEmptyFieldValue(existing) {
-				continue
-			}
 			value, has := supWork[field]
 			if !has || value == nil {
 				continue
@@ -160,9 +175,37 @@ func applySupplementWork(source string, work, supWork map[string]any, filled map
 			if list, ok := value.([]any); ok && len(list) == 0 {
 				continue
 			}
-			work[field] = value
-			filled[field] = source
+			if userEdited[field] {
+				plan = append(plan, supplementPlanItem{Field: field, Value: value, Reason: "userEdited"})
+				continue
+			}
+			if existing, has := work[field]; has && !isEmptyFieldValue(existing) {
+				plan = append(plan, supplementPlanItem{Field: field, Value: value, Reason: "exists"})
+				continue
+			}
+			plan = append(plan, supplementPlanItem{Field: field, Value: value, WillFill: true})
 		}
+	}
+	return plan
+}
+
+// applySupplementWork 把 supWork 里主记录缺失的字段补进 work（只补空值、跳过用户改过的字段）。
+// 与原 fillMissingFromSupplements 的口径完全一致（主源优先、filledFrom 记来源）。
+func applySupplementWork(source string, work, supWork map[string]any, filled map[string]any) {
+	if work == nil || supWork == nil || source == "" {
+		return
+	}
+	for _, item := range planSupplementWork(source, work, supWork) {
+		if !item.WillFill {
+			continue
+		}
+		if item.Field == "webRating" {
+			work["webRating"] = item.Value
+			work["webRatingCount"] = item.Count
+		} else {
+			work[item.Field] = item.Value
+		}
+		filled[item.Field] = source
 	}
 }
 
@@ -197,11 +240,19 @@ func (s *LibraryService) fillMissingFromAutoSources(ctx context.Context, primary
 		if !ok {
 			continue
 		}
-		match, merr := adapter.MatchByName(ctx, s.ensureMeta(), keyword)
-		if merr != nil || match == nil {
-			continue
+		supID := ""
+		if s.MatchSourceByName != nil {
+			// 测试注入：跳过真实联网搜索，直接用调用方给的候选编号。
+			if matched, ok := s.MatchSourceByName(ctx, src, keyword); ok {
+				supID = adapter.NormalizeID(strings.TrimSpace(matched))
+			}
+		} else {
+			match, merr := adapter.MatchByName(ctx, s.ensureMeta(), keyword)
+			if merr != nil || match == nil {
+				continue
+			}
+			supID = adapter.NormalizeID(strings.TrimSpace(match.ID))
 		}
-		supID := adapter.NormalizeID(strings.TrimSpace(match.ID))
 		if supID == "" {
 			continue
 		}
@@ -271,6 +322,96 @@ type ApplySupplementRequest struct {
 	Source           string `json:"source"` // 主记录来源，空 = dlsite
 	SupplementSource string `json:"supplementSource"`
 	SupplementWorkID string `json:"supplementWorkId"`
+}
+
+// SupplementPreviewField 是「补源预览」里的一项字段：Value 是候选来源的值，
+// Reason 为空表示会补上（在 WillFill 里）；否则说明跳过原因（userEdited / exists）。
+type SupplementPreviewField struct {
+	Field  string `json:"field"`
+	Value  any    `json:"value,omitempty"`
+	Count  int64  `json:"count,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// SupplementPreview 是编辑页点候选「详情」时返回的预览数据（#73，2026-12-21）：
+//   - Work 是补源候选抓到的完整详情，供用户核对；
+//   - WillFill 是点「应用补全」后真正会写进主记录的字段；
+//   - Skipped 是候选里有值、但主记录已有值或用户改过而不会被覆盖的字段（带原因）。
+//
+// 只读：不写库、不应用任何字段。
+type SupplementPreview struct {
+	WorkID          string                   `json:"workId"`
+	MainSource      string                   `json:"mainSource"`
+	SupplementSource string                  `json:"supplementSource"`
+	SupplementWorkID string                  `json:"supplementWorkId"`
+	Work            map[string]any           `json:"work"`
+	WillFill        []SupplementPreviewField `json:"willFill"`
+	Skipped         []SupplementPreviewField `json:"skipped"`
+}
+
+// PreviewSupplement 读取补源候选详情并计算「将补上 / 将跳过」的字段清单。
+// 校验口径与 ApplySupplement 一致（同源同编号不允许当补源）。
+func (s *LibraryService) PreviewSupplement(ctx context.Context, req ApplySupplementRequest) (SupplementPreview, error) {
+	preview := SupplementPreview{}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if s.DB == nil {
+		return preview, fmt.Errorf("数据库未就绪")
+	}
+	source := normalizeWorkSource(req.Source)
+	workID := strings.ToUpper(strings.TrimSpace(req.WorkID))
+	if workID == "" {
+		return preview, fmt.Errorf("作品编号为空")
+	}
+	row, err := s.DB.FindLibraryWork(ctx, source, workID)
+	if err != nil {
+		return preview, err
+	}
+	if row == nil {
+		return preview, fmt.Errorf("作品 %s 不在游戏库中，请先入库", workID)
+	}
+	work, ok := workFromRawJSON(row)
+	if !ok {
+		return preview, fmt.Errorf("作品 %s 的元数据为空，无法预览补全", workID)
+	}
+	supSrc := normalizeWorkSource(req.SupplementSource)
+	supAdapter, ok := getmeta.GetSource(supSrc)
+	if !ok {
+		return preview, fmt.Errorf("未知的数据源: %s", req.SupplementSource)
+	}
+	supID := supAdapter.NormalizeID(strings.TrimSpace(req.SupplementWorkID))
+	if supID == "" {
+		return preview, fmt.Errorf("%s 来源的作品编号无效: %s", supAdapter.Label, req.SupplementWorkID)
+	}
+	if supSrc == source && strings.EqualFold(supID, workID) {
+		return preview, fmt.Errorf("补源不能选择作品自己")
+	}
+	supWork, err := s.loadSupplementWork(ctx, supSrc, supID, supAdapter)
+	if err != nil {
+		return preview, fmt.Errorf("读取补源详情失败: %w", err)
+	}
+
+	preview.WorkID = workID
+	preview.MainSource = source
+	preview.SupplementSource = supSrc
+	preview.SupplementWorkID = supID
+	preview.Work = supWork
+	preview.WillFill = make([]SupplementPreviewField, 0)
+	preview.Skipped = make([]SupplementPreviewField, 0)
+	for _, item := range planSupplementWork(supSrc, work, supWork) {
+		field := SupplementPreviewField{
+			Field:  item.Field,
+			Value:  item.Value,
+			Count:  item.Count,
+			Reason: item.Reason,
+		}
+		if item.WillFill {
+			preview.WillFill = append(preview.WillFill, field)
+		} else {
+			preview.Skipped = append(preview.Skipped, field)
+		}
+	}
+	return preview, nil
 }
 
 // ApplySupplement 把用户选定的某个来源候选补进已入库作品（只补空字段）。

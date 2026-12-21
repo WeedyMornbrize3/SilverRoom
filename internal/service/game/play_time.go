@@ -19,8 +19,11 @@
 //   - work_play_time：按天分桶。跨午夜时按**本地日历日**切开，超出当天的部分记到第二天。
 //
 // 会话怎么判定结束：复用「运行状态」那套进程检测（exe 路径 / PID）。
-// 启动后起一个 5 秒一次的 watcher，进程消失了就结算 —— 不依赖前端页面还开着。
-// Steam 方式且没记录本地 exe 时检测不到进程，会话留到应用退出或下次启动时结算。
+// 启动后起一个 5 秒一次的 watcher，进程消失了就按最后一次看到的时间结算 —— 不依赖前端页面还开着。
+// 2026-12-21 用户口径：
+//   - 只统计通过本应用 Launch 启动的会话；外部启动的进程不显示运行中、不创建会话、不计时；
+//   - Steam 方式需要本地 exe 当监控对象（找不到时由前端提醒用户手动选择）；
+//   - 没有活动会话时不做任何后台进程扫描（#75）；首次看到进程时用进程创建时间校准起点。
 package game
 
 import (
@@ -44,6 +47,10 @@ const (
 	playSessionCap = 24 * time.Hour
 	// playWriteTimeout 是结算/记录时间戳时给数据库的超时。
 	playWriteTimeout = 5 * time.Second
+	// processCreationTolerance 是「进程创建时间早于启动请求多少秒仍算本次启动」的容差。
+	// 超过它说明进程在本次点击之前就存在（外部启动 / 已有实例），按用户 2026-12-21
+	// 的口径「外部启动完全不接管」丢弃会话。
+	processCreationTolerance = 2 * time.Second
 )
 
 // playSession 是一次正在进行的游戏会话的计时状态（只存在内存里）。
@@ -56,6 +63,7 @@ type playSession struct {
 	source  string
 	workID  string
 	started time.Time // = 启动时写进 quit_game_time_stamp 的值，本次时长的起算点
+	lastSeen time.Time // 最近一次观测到进程在跑的时间；退出时以它作为终点结算
 	path    string    // 用于进程检测的 exe 绝对路径（可能为空）
 	pid     uint32    // exe 方式启动时已知的 PID（0 = 靠扫描找）
 	seen    bool      // 是否已经观察到进程在跑（Steam 拉起慢，没见到之前不算退出）
@@ -112,6 +120,7 @@ func (s *GameService) beginPlaySession(source, workID string, start time.Time, p
 		source:  src,
 		workID:  workID,
 		started: start,
+		lastSeen: start,
 		path:    path,
 		pid:     pid,
 		// exe 方式下进程是我们亲手拉起来的，直接算"已见到"；
@@ -157,6 +166,7 @@ func (s *GameService) recoverPlaySession(source, workID string, stats database.G
 		source:  src,
 		workID:  workID,
 		started: stats.LastLaunchAt,
+		lastSeen: time.Now(),
 		path:    path,
 		pid:     pid,
 		// 已经确认在运行（调用方刚检测过），可以直接按"见到进程"处理
@@ -172,7 +182,7 @@ func (s *GameService) recoverPlaySession(source, workID string, stats database.G
 // activePlaySeconds 返回当前会话已经跑了多少秒（Status 里把实时进度加到总时长上）。
 func (s *GameService) activePlaySeconds(source, workID string) int64 {
 	sess, ok := s.peekPlaySession(playSessionKey(sourceOrDefault(source), strings.ToUpper(strings.TrimSpace(workID))))
-	if !ok {
+	if !ok || !sess.seen {
 		return 0
 	}
 	elapsed := time.Since(sess.started)
@@ -198,6 +208,11 @@ func (s *GameService) ServiceShutdown(ctx context.Context, options application.S
 
 	for _, key := range keys {
 		if sess, ok := s.takePlaySession(key); ok {
+			// 还没看到过进程（Steam 启动失败 / 应用退出时游戏还没起来）：
+			// 没有可结算的游玩时间，直接丢弃，别把等待时间写进库。
+			if !sess.seen {
+				continue
+			}
 			s.settlePlaySession(sess, now)
 		}
 	}
@@ -228,61 +243,129 @@ func (s *GameService) takePlaySession(key string) (*playSession, bool) {
 	return sess, ok
 }
 
-// markPlaySessionSeen 标记"已经看到进程在跑"（Steam 拉起慢，见到之前不判退出）。
-func (s *GameService) markPlaySessionSeen(key string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if sess, ok := s.playSessions[key]; ok {
-		sess.seen = true
-	}
-}
-
-// watchPlaySession 是每次会话一个的进程看门狗：看到进程 → 记下；进程消失 → 结算。
-// 没有可检测的程序（Steam 方式且没记本地 exe）直接退出，把结算留给退出/下次启动。
+// watchPlaySession 是每次会话一个的进程看门狗：每 5 秒观测一次；
+// 看到进程 → 记下（并用进程创建时间校准起点）；进程消失 → 按最后一次看到的时间结算。
+// 没有可检测的程序（Steam 方式且没记本地 exe）直接退出 —— 外部启动不接管，
+// 也不靠猜时间结算。没有活动会话时不存在任何后台扫描（用户 2026-12-21 #75 口径）。
 func (s *GameService) watchPlaySession(key string) {
 	ticker := time.NewTicker(playPollInterval)
 	defer ticker.Stop()
 
 	for now := range ticker.C {
-		sess, ok := s.peekPlaySession(key)
-		if !ok {
-			return
-		}
-
-		var running bool
-		switch {
-		case sess.pid != 0:
-			running = processAlive(sess.pid, sess.path)
-		case strings.TrimSpace(sess.path) != "":
-			running, _ = s.isRunning(sess.path)
-		default:
-			return
-		}
-
-		if running {
-			s.markPlaySessionSeen(key)
-			continue
-		}
-
-		// 重新取一次：期间可能已经被 Status / 另一次启动取走并结算了
-		sess, ok = s.peekPlaySession(key)
-		if !ok {
-			return
-		}
-		if sess.seen || now.Sub(sess.started) >= playStartGrace {
-			s.finishPlaySession(key, now)
+		obs := s.observePlaySession(key, now)
+		if !obs.active {
 			return
 		}
 	}
 }
 
-// finishPlaySession 结束一个会话并按"现在"结算。
-func (s *GameService) finishPlaySession(key string, quitAt time.Time) {
-	sess, ok := s.takePlaySession(key)
+// playObservation 是一次会话观测的结果。
+type playObservation struct {
+	active  bool   // 观测后会话是否仍在进行
+	running bool   // 本次观测是否看到进程在跑
+	pid     uint32 // 看到进程时的 PID
+}
+
+// observePlaySession 观测一次会话（watchPlaySession 的 5 秒 tick 与 Status 轮询共用）：
+//
+//   - 进程在跑：首次看到时用进程创建时间校准起点（Steam 拉起耗时不算游玩）；
+//     若进程创建时间早于本次启动请求（外部已有进程），说明启动请求只是聚焦了已有实例，
+//     按口径不接管 → 丢弃会话；随后更新 lastSeen；
+//   - 进程不在且之前见过：按 lastSeen 结算并移除会话；
+//   - 进程一直没出现且超过 playStartGrace：启动没成功 → 丢弃会话（不计时长）；
+//   - 没有可检测 exe（path 为空）：保持活动但永远不算 running/时长（正常启动流程
+//     不会在没有 exe 时创建会话；这里只作为防御）。
+//
+// 注意：只有本应用通过 Launch 创建的会话才会进这里，外部启动的进程不会创建会话。
+func (s *GameService) observePlaySession(key string, now time.Time) playObservation {
+	sess, ok := s.peekPlaySession(key)
 	if !ok {
-		return
+		return playObservation{}
 	}
-	s.settlePlaySession(sess, quitAt)
+	if strings.TrimSpace(sess.path) == "" {
+		return playObservation{active: true}
+	}
+
+	var running bool
+	var pid uint32
+	if sess.pid != 0 {
+		pid = sess.pid
+		running = processAlive(pid, sess.path)
+	} else {
+		running, pid = s.isRunning(sess.path)
+	}
+
+	if running {
+		if !sess.seen {
+			started := sess.started
+			if created, ok := processStartTime(pid); ok {
+				if created.Before(sess.started.Add(-processCreationTolerance)) {
+					// 进程在本次启动请求之前就存在：外部启动的已有实例，不接管。
+					s.dropPlaySession(key)
+					return playObservation{}
+				}
+				// 进程真正启动的时间晚于启动请求（Steam 拉起耗时）：从进程创建开始计时。
+				if created.After(started) && !created.After(now) {
+					started = created
+				}
+			}
+			s.markPlaySessionSeen(key, pid, started, now)
+		} else {
+			s.touchPlaySession(key, pid, now)
+		}
+		return playObservation{active: true, running: true, pid: pid}
+	}
+
+	if sess.seen {
+		// 进程已经退出：按最后一次观测到它还在运行的时间结算（不超过 now）。
+		quitAt := sess.lastSeen
+		if quitAt.IsZero() || quitAt.Before(sess.started) {
+			quitAt = sess.started
+		}
+		if quitAt.After(now) {
+			quitAt = now
+		}
+		if taken, ok := s.takePlaySession(key); ok {
+			s.settlePlaySession(taken, quitAt)
+		}
+		return playObservation{}
+	}
+
+	if now.Sub(sess.started) >= playStartGrace {
+		// 宽限期内一直没看到进程：启动没成功 / 被取消，不计时长直接丢弃。
+		s.dropPlaySession(key)
+		return playObservation{}
+	}
+	return playObservation{active: true}
+}
+
+// markPlaySessionSeen 首次看到进程时写入 PID、校准后的起点与最近观测时间。
+func (s *GameService) markPlaySessionSeen(key string, pid uint32, started, seenAt time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sess, ok := s.playSessions[key]; ok {
+		sess.seen = true
+		sess.pid = pid
+		sess.started = started
+		sess.lastSeen = seenAt
+	}
+}
+
+// touchPlaySession 刷新「最近一次看到进程在跑」的时间与 PID。
+func (s *GameService) touchPlaySession(key string, pid uint32, seenAt time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sess, ok := s.playSessions[key]; ok {
+		sess.pid = pid
+		sess.lastSeen = seenAt
+	}
+}
+
+// dropPlaySession 丢弃一个会话且不写任何游玩记录（外部进程 / 启动失败）。
+func (s *GameService) dropPlaySession(key string) {
+	if sess, ok := s.takePlaySession(key); ok {
+		s.forgetRunning(sess.path)
+	}
 }
 
 // settlePlaySession 把会话写进库：新的退出时间 + 本次秒数 + 按天日桶。

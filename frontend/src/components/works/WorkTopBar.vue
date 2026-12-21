@@ -29,6 +29,28 @@
     </div>
 
     <div class="flex items-center gap-2 shrink-0">
+      <!-- 2026-12-21 用户 B 组：「work界面添加打开游戏存档界面btn」。
+           有可用存档 → 直接打开文件夹；没有 → 由 WorksPage 弹出存档管理（重新搜索/手动选路径）。 -->
+      <n-tooltip trigger="hover">
+        <template #trigger>
+          <span class="work-topbar-icon">
+            <n-button
+              quaternary
+              circle
+              size="small"
+              :disabled="!stored"
+              aria-label="打开游戏存档"
+              @click="emit('openSave')"
+            >
+              <template #icon>
+                <span class="i-lucide-save icon-sm" aria-hidden="true" />
+              </template>
+            </n-button>
+          </span>
+        </template>
+        打开游戏存档
+      </n-tooltip>
+
       <n-tooltip trigger="hover">
         <template #trigger>
           <span class="work-topbar-icon">
@@ -143,6 +165,7 @@ const emit = defineEmits<{
   setLaunchMode: [mode: 'steam' | 'exe']
   refetch: []
   openFolder: []
+  openSave: []
 }>()
 
 const sourceLinkLabel = computed(() =>

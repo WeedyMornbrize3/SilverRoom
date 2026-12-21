@@ -744,6 +744,17 @@ export const useMetaStore = defineStore('meta', () => {
           ? `已入库：${data.id}（元数据已载入数据库，封面存到 covers/，游戏位置已记录）`
           : `已入库：${data.id}（元数据已载入数据库，封面存到 covers/；未记录游戏位置，启动时会再让你选）`
       }
+      // 2026-12-21 用户口径：找不到监控 exe / 存档位置要提醒用户去作品页手动处理。
+      const manualNotes: string[] = []
+      if (source.value === LIBRARY_SOURCE_STEAM && !data.gamePath) {
+        manualNotes.push('未找到用于计时的游戏程序，请到作品页点「选择游戏程序」手动指定')
+      }
+      if (data.saveMissing) {
+        manualNotes.push('未找到存档位置，可到作品页点「打开存档」重新搜索或手动选择')
+      }
+      if (manualNotes.length) {
+        toastWarning('入库成功，但需要手动设置', { description: manualNotes.join('；') })
+      }
       done(status.value)
     } catch (err) {
       fail(`入库失败：${toMessage(err)}`)

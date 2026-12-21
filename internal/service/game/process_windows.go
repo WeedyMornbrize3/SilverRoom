@@ -13,6 +13,7 @@ package game
 import (
 	"path/filepath"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -75,4 +76,30 @@ func processHandleMatches(handle windows.Handle, targetKey string) bool {
 	}
 	full := windows.UTF16ToString(buffer[:size])
 	return normalizePathKey(full) == targetKey
+}
+
+// processStartTime 读取进程创建时间（2026-12-21 用户 A 组口径）：
+// 由本应用发起启动后，用系统记录的进程创建时间把会话起点对齐到游戏真正开始的时刻，
+// 而不是把 Steam 客户端拉起游戏的等待时间也算进游玩时长。
+//
+// 取不到（权限/进程已退出）返回零值 + false，调用方回落到会话自己的启动请求时间。
+func processStartTime(pid uint32) (time.Time, bool) {
+	if pid == 0 {
+		return time.Time{}, false
+	}
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return time.Time{}, false
+	}
+	defer windows.CloseHandle(handle)
+
+	var creation, exit, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(handle, &creation, &exit, &kernel, &user); err != nil {
+		return time.Time{}, false
+	}
+	nanoseconds := creation.Nanoseconds()
+	if nanoseconds <= 0 {
+		return time.Time{}, false
+	}
+	return time.Unix(0, nanoseconds), true
 }

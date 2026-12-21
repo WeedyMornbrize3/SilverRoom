@@ -349,7 +349,7 @@ import { computed, ref } from 'vue'
 import { NButton, NCheckbox, NInput, NModal, NSpin, NTag } from 'naive-ui'
 import { useScanStore } from '../../stores/scanStore'
 import type { FolderScanDepthMode, FolderScanMode, ScanMatch, ScanStoreResult } from '../../stores/scanStore'
-import { toastError } from '../../utils/toast'
+import { toastError, toastWarning } from '../../utils/toast'
 import type { LibrarySource } from '../../services/libraryService'
 import { LIBRARY_SOURCES, sourceLabelOf } from '../../services/sources'
 import SegmentedControl from '../ui/SegmentedControl.vue'
@@ -487,6 +487,16 @@ function reportStoreResult(result: ScanStoreResult) {
   if (result.failed > 0) {
     toastError(`${result.failed} 款入库失败`, {
       description: scan.storeError || '展开结果行可以看到具体原因',
+    })
+  }
+  if (result.exeMissing > 0) {
+    toastWarning(`${result.exeMissing} 款未找到游戏程序`, {
+      description: '未自动匹配到用于监控/计时的 exe，请到作品页点「选择游戏程序」手动指定',
+    })
+  }
+  if (result.saveMissing > 0) {
+    toastWarning(`${result.saveMissing} 款未找到存档位置`, {
+      description: '可到作品页点「打开存档」，在存档管理里重新搜索或手动选择',
     })
   }
 }

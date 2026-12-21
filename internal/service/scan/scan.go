@@ -156,22 +156,87 @@ func (s *ScanService) ScanSubfolderNames(ctx context.Context, root string) ([]st
 	return names, nil
 }
 
-// 挑主程序时优先认的名字（用户要求）。
+// 挑主程序时的规则常量（用户 2026-11-16 定的初版 + 2026-12-21 #88 的递归补充）。
 const (
 	unityCrashHandler64 = "UnityCrashHandler64.exe"
 	preferredGameExe    = "Game.exe"
+	// maxExecutableSearchDepth 递归找主程序的最大深度（游戏根目录 = 0）。
+	// 用户 2026-12-21 选了「最多 4 层」：Steam 游戏的 exe 常在
+	// <游戏目录>\Binaries\Win64\xxx-Win64-Shipping.exe（深度 2~4），
+	// 更深的基本是资源/日志，再往下读只是白扫盘。
+	maxExecutableSearchDepth = 4
 )
+
+// excludedExeDirNames 递归找主程序时整棵跳过的目录（小写，大小写不敏感）。
+//
+// 这些目录里全是安装器/运行库/反作弊/卸载工具，绝不会有游戏主程序；
+// 跳过它们既避免误选，也避免把大游戏里的运行库扫一遍。
+var excludedExeDirNames = map[string]struct{}{
+	"_commonredist":        {},
+	"commonredist":         {},
+	"redist":               {},
+	"redistributable":      {},
+	"redistributables":     {},
+	"support":              {},
+	"_support":             {},
+	"installers":           {},
+	"installer":            {},
+	"__installer":          {},
+	"easyanticheat":        {},
+	"easyanticheat_eossdk": {},
+	"battleye":             {},
+	"directx":              {},
+	"vcredist":             {},
+	"dotnet":               {},
+	"jre":                  {},
+}
+
+// excludedExeNamePrefixes 按文件名前缀排除的非游戏程序（小写）。
+var excludedExeNamePrefixes = []string{
+	"unitycrashhandler",
+	"unins",
+	"uninstall",
+	"vcredist",
+	"ue4prereqsetup",
+	"ueprereqsetup",
+	"crashreportclient",
+	"crashpad_handler",
+	"crashhandler",
+	"steamerrorreporter",
+	"easyanticheat",
+	"eac_",
+	"7z",
+	"sfx",
+}
+
+// excludedExeNameExact 按完整文件名排除的非游戏程序（小写）。
+var excludedExeNameExact = map[string]struct{}{
+	"setup.exe":         {},
+	"dxsetup.exe":       {},
+	"dxwebsetup.exe":    {},
+	"installscript.exe": {},
+	"dotnetfx.exe":      {},
+}
+
+// exeCandidate 是递归找主程序时的内部候选（带深度与所在目录名）。
+type exeCandidate struct {
+	GameExecutable
+	Depth      int    // 0 = 游戏根目录，每下一层 +1
+	ParentName string // 所在目录名（Game.exe 有多个时用来打分）
+}
 
 // PickGameExecutable 从一个游戏文件夹里挑出最可能是「游戏主程序」的 .exe。
 //
-// 规则（用户 2026-11-16 明确要求）：
-//  1. 先排除 Unity 崩溃处理器 UnityCrashHandler64.exe（它在，但绝不是游戏）；
-//  2. 有 Game.exe 就优先选它（最常见的主程序命名）；
-//  3. 否则在剩下的 exe 里，选「文件名与文件夹名匹配字符最多」的那个
-//     （按去掉扩展名后的名字算最长公共子序列，大小写不敏感；并列时取 ReadDir 顺序第一个）。
-//
-// 找不到 exe（或只剩崩溃处理器）时返回空串 + nil：这不是错误 —— 入库照常进行，
-// 位置留空，等用户第一次启动时再选（用户要求里有这条兜底）。
+// 规则（2026-11-16 初版 + 2026-12-21 用户 #88 追加的递归口径）：
+//  1. **默认递归**：游戏目录（Steam common 文件夹常只有子目录、根层没有 exe）
+//     往下找最多 maxExecutableSearchDepth(4) 层；
+//  2. 跳过运行库/安装器/反作弊目录和崩溃处理器、卸载器、安装器等非游戏 exe；
+//  3. 有 Game.exe 就优先选它（最常见的主程序命名；多个时按下方匹配规则挑）；
+//  4. 否则在剩下的 exe 里，选「文件名与文件夹名匹配字符最多」的那个
+//     （按去掉扩展名后的名字算最长公共子序列，大小写不敏感）；
+//     并列时：层级浅优先 → 文件大的优先（更像主程序）→ 路径字典序保证确定性；
+//  5. 找不到任何可用 exe 时返回空串 + nil：这不是错误 —— 入库照常进行，
+//     位置留空，由调用方提醒用户手动选择（用户 2026-12-21 确认）。
 func PickGameExecutable(ctx context.Context, folderPath, folderName string) (string, error) {
 	folderPath = strings.TrimSpace(folderPath)
 	if folderPath == "" {
@@ -186,42 +251,148 @@ func PickGameExecutable(ctx context.Context, folderPath, folderName string) (str
 		folderName = filepath.Base(folderPath)
 	}
 
-	executables, err := executablesIn(ctx, folderPath)
+	candidates, err := collectExeCandidates(ctx, folderPath)
 	if err != nil {
 		return "", fmt.Errorf("读取游戏文件夹 %s 失败: %w", folderPath, err)
-	}
-	if len(executables) == 0 {
-		return "", nil
-	}
-
-	candidates := make([]GameExecutable, 0, len(executables))
-	for _, exe := range executables {
-		if strings.EqualFold(exe.FileName, unityCrashHandler64) {
-			continue
-		}
-		candidates = append(candidates, exe)
 	}
 	if len(candidates) == 0 {
 		return "", nil
 	}
 
+	// Game.exe 优先（可能出现在多个子目录里，此时仍按匹配规则/深度挑）。
+	gameExes := make([]exeCandidate, 0, 1)
 	for _, exe := range candidates {
 		if strings.EqualFold(exe.FileName, preferredGameExe) {
-			return exe.Path, nil
+			gameExes = append(gameExes, exe)
 		}
 	}
+	if len(gameExes) > 0 {
+		return pickBestExeCandidate(gameExes, folderName).Path, nil
+	}
+	return pickBestExeCandidate(candidates, folderName).Path, nil
+}
 
-	target := strings.ToLower(folderName)
+// collectExeCandidates 递归收集 root 下（深度 ≤ maxExecutableSearchDepth）的可用 exe。
+//
+// root 读不动返回错误（调用方的文件夹本身不可用）；子目录读不动只跳过，
+// 不让一个受保护的子目录毁掉整次挑选。
+func collectExeCandidates(ctx context.Context, root string) ([]exeCandidate, error) {
+	candidates := make([]exeCandidate, 0, 8)
+	var walk func(dir string, depth int) error
+	walk = func(dir string, depth int) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			if depth == 0 {
+				return err
+			}
+			return nil
+		}
+		parentName := filepath.Base(dir)
+		for _, entry := range entries {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			name := entry.Name()
+			if isDirectory(dir, entry) {
+				if depth >= maxExecutableSearchDepth {
+					continue
+				}
+				if shouldSkipExeSearchDir(name) {
+					continue
+				}
+				if err := walk(filepath.Join(dir, name), depth+1); err != nil {
+					return err
+				}
+				continue
+			}
+			if !hasExeSuffix(name) || isExcludedExeName(name) {
+				continue
+			}
+			size := int64(0)
+			if info, infoErr := entry.Info(); infoErr == nil {
+				size = info.Size()
+			}
+			candidates = append(candidates, exeCandidate{
+				GameExecutable: GameExecutable{
+					FileName: name,
+					Name:     strings.TrimSuffix(name, filepath.Ext(name)),
+					Path:     filepath.Join(dir, name),
+					Size:     size,
+				},
+				Depth:      depth,
+				ParentName: parentName,
+			})
+		}
+		return nil
+	}
+	if err := walk(root, 0); err != nil {
+		return nil, err
+	}
+	return candidates, nil
+}
+
+// shouldSkipExeSearchDir 判断递归时是否整棵跳过这个子目录。
+func shouldSkipExeSearchDir(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	if lower == "" || strings.HasPrefix(lower, ".") {
+		return true
+	}
+	_, skip := excludedExeDirNames[lower]
+	return skip
+}
+
+// isExcludedExeName 判断一个 exe 是不是明显的非游戏程序（安装器/卸载器/崩溃处理器等）。
+func isExcludedExeName(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	if _, exact := excludedExeNameExact[lower]; exact {
+		return true
+	}
+	for _, prefix := range excludedExeNamePrefixes {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// pickBestExeCandidate 按「与游戏名匹配字符最多 → 层级浅 → 文件大 → 路径字典序」挑一个。
+func pickBestExeCandidate(candidates []exeCandidate, folderName string) exeCandidate {
+	target := strings.ToLower(strings.TrimSpace(folderName))
 	best := candidates[0]
 	bestScore := -1
-	for _, exe := range candidates {
+	for index, exe := range candidates {
 		score := longestCommonSubsequence(strings.ToLower(exe.Name), target)
-		if score > bestScore {
-			best = exe
+		if index == 0 {
 			bestScore = score
+			continue
+		}
+		if score > bestScore {
+			best, bestScore = exe, score
+			continue
+		}
+		if score < bestScore {
+			continue
+		}
+		if exe.Depth != best.Depth {
+			if exe.Depth < best.Depth {
+				best = exe
+			}
+			continue
+		}
+		if exe.Size != best.Size {
+			if exe.Size > best.Size {
+				best = exe
+			}
+			continue
+		}
+		if exe.Path < best.Path {
+			best = exe
 		}
 	}
-	return best.Path, nil
+	return best
 }
 
 // longestCommonSubsequence 是两个字符串的最长公共子序列长度（按 rune 算，

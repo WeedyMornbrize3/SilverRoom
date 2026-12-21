@@ -67,17 +67,17 @@
       </div>
 
       <n-button
-        v-if="gamePath && launchMode !== 'steam'"
+        v-if="stored"
         text
         size="tiny"
         :disabled="launching || running"
-        title="重新选择游戏程序（.exe）"
+        :title="gamePath ? '重新选择游戏程序（.exe）' : '选择游戏程序（.exe）'"
         @click="emit('changePath')"
       >
         <template #icon>
           <span class="i-lucide-folder-search icon-xs" aria-hidden="true" />
         </template>
-        更换位置
+        {{ gamePath ? '更换位置' : '选择游戏程序' }}
       </n-button>
     </template>
 
@@ -197,7 +197,11 @@ function onSelectMode(key: string | number) {
 const launchHint = computed(() => {
   if (launchBlocked.value) return '游戏程序不存在（可能已被删除或移动），请点「更换位置」'
   if (props.running) return '游戏正在运行'
-  if (props.launchMode === 'steam') return '通过 Steam 启动（steam://rungameid/<appid>）'
+  if (props.launchMode === 'steam') {
+    return props.gamePath
+      ? '通过 Steam 启动（steam://rungameid/<appid>）'
+      : '通过 Steam 启动；还没有用于计时的本地程序，可点右侧「选择游戏程序」手动指定'
+  }
   if (!props.gamePath) return '启动游戏（还没记录游戏位置，点击后选择游戏程序）'
   return `启动游戏：${props.gamePath}`
 })

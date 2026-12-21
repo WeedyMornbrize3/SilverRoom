@@ -103,7 +103,7 @@ func NormalizePlayStatus(status string) string {
 // 新列一律**追加在末尾**，这样 diff 最小、也不会有人改乱既有的对齐。
 const workColumns = `source, work_id, name, maker, maker_id, series, series_id,
 	work_type, age_rating, release_date, cover_url, source_url, raw_json, fetched_at,
-	cover_dir, cover_path, cover_abs_path, cover_bytes, cover_suffix, game_path, launch_mode,
+	cover_dir, cover_path, cover_abs_path, cover_bytes, cover_suffix, game_path, game_folder, launch_mode,
 	play_status, hero_dir, hero_path, hero_abs_path, hero_bytes, hero_suffix, hero_url,
 	quit_game_time_stamp, last_launch_at, play_time_total_seconds,
 	web_rating, web_rating_count, user_rating,
@@ -157,6 +157,7 @@ func (s *SQLiteService) ensureLibraryTables(ctx context.Context) error {
 			cover_bytes INTEGER DEFAULT 0,
 			cover_suffix TEXT DEFAULT '',
 			game_path TEXT DEFAULT '',
+			game_folder TEXT DEFAULT '',
 			launch_mode TEXT DEFAULT '',
 			play_status TEXT DEFAULT 'wishlist',
 			hero_dir TEXT DEFAULT '',
@@ -232,6 +233,25 @@ func (s *SQLiteService) ensureLibraryTables(ctx context.Context) error {
 
 		`CREATE INDEX IF NOT EXISTS idx_work_play_sessions_started
 			ON work_play_sessions (started_at)`,
+
+		// 存档路径候选（2026-12-21 存档探测）：一条 = 一个作品的一个候选存档文件夹。
+		// 独立成表是因为一个游戏可能有多处存档，且用户可手动增删/设默认；
+		// 生命周期随作品：删作品一起删，改 source/work_id 一起迁移。
+		`CREATE TABLE IF NOT EXISTS work_save_paths (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			source TEXT NOT NULL DEFAULT 'dlsite',
+			work_id TEXT NOT NULL,
+			path TEXT NOT NULL,
+			kind TEXT NOT NULL DEFAULT 'manual',
+			label TEXT DEFAULT '',
+			is_default INTEGER NOT NULL DEFAULT 0,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+			UNIQUE(source, work_id, path)
+		)`,
+
+		`CREATE INDEX IF NOT EXISTS idx_work_save_paths_work
+			ON work_save_paths (source, work_id)`,
 	}
 
 	for _, query := range queries {
@@ -258,6 +278,7 @@ type libraryColumn struct {
 // 加新列时：这里的 ddl、上面的 CREATE TABLE、workColumns、rowToLibraryWork 四处一起改。
 var libraryWorkColumns = []libraryColumn{
 	{"game_path", `ALTER TABLE library_works ADD COLUMN game_path TEXT DEFAULT ''`},
+	{"game_folder", `ALTER TABLE library_works ADD COLUMN game_folder TEXT DEFAULT ''`},
 	{"launch_mode", `ALTER TABLE library_works ADD COLUMN launch_mode TEXT DEFAULT ''`},
 	{"hero_dir", `ALTER TABLE library_works ADD COLUMN hero_dir TEXT DEFAULT ''`},
 	{"hero_path", `ALTER TABLE library_works ADD COLUMN hero_path TEXT DEFAULT ''`},
@@ -525,6 +546,10 @@ func (s *SQLiteService) DeleteLibraryWork(ctx context.Context, source, workID st
 		return fmt.Errorf("删除封面记录失败: %w", err)
 	}
 	if err := s.Execute(ctx,
+		`DELETE FROM work_save_paths WHERE source = ? AND work_id = ?`, source, workID); err != nil {
+		return fmt.Errorf("删除存档路径记录失败: %w", err)
+	}
+	if err := s.Execute(ctx,
 		`DELETE FROM library_works WHERE source = ? AND work_id = ?`, source, workID); err != nil {
 		return fmt.Errorf("删除作品失败: %w", err)
 	}
@@ -593,6 +618,7 @@ func (s *SQLiteService) ChangeLibraryWorkIdentity(ctx context.Context, oldSource
 			`UPDATE work_play_sessions SET source = ?, work_id = ? WHERE source = ? AND work_id = ?`,
 			`UPDATE work_tags SET source = ?, work_id = ? WHERE source = ? AND work_id = ?`,
 			`UPDATE work_tag_edits SET source = ?, work_id = ? WHERE source = ? AND work_id = ?`,
+			`UPDATE work_save_paths SET source = ?, work_id = ? WHERE source = ? AND work_id = ?`,
 		}
 		for _, query := range children {
 			if err := s.Execute(txCtx, query, newSource, newWorkID, oldSource, oldWorkID); err != nil {
@@ -748,6 +774,64 @@ func (s *SQLiteService) SetGamePath(ctx context.Context, source, workID, path st
 		 WHERE source = ? AND work_id = ?`,
 		path, source, workID); err != nil {
 		return fmt.Errorf("记录游戏位置失败: %w", err)
+	}
+	return nil
+}
+
+// GetGameFolder 读一个作品记录的游戏安装目录（game_folder，2026-12-21 新增）。
+// 没设置时返回空串 + nil；本地存档扫描在 game_path 缺失或 exe 位于深层子目录时靠它找游戏根目录。
+func (s *SQLiteService) GetGameFolder(ctx context.Context, source, workID string) (string, error) {
+	if s == nil || s.DB == nil {
+		return "", nil
+	}
+	workID = normalizeWorkID(workID)
+	if workID == "" {
+		return "", nil
+	}
+	if err := s.ensureLibraryTables(ctx); err != nil {
+		return "", err
+	}
+	rows, err := s.Query(ctx,
+		`SELECT game_folder FROM library_works WHERE source = ? AND work_id = ?`,
+		normalizeSource(source), workID)
+	if err != nil {
+		return "", fmt.Errorf("查询游戏安装目录失败: %w", err)
+	}
+	if len(rows) == 0 {
+		return "", nil
+	}
+	return strings.TrimSpace(textOf(rows[0]["game_folder"])), nil
+}
+
+// SetGameFolder 写入/更新一个作品的游戏安装目录（只更新已在库里的作品，口径同 SetGamePath）。
+func (s *SQLiteService) SetGameFolder(ctx context.Context, source, workID, folder string) error {
+	if s == nil || s.DB == nil {
+		return fmt.Errorf("数据库未就绪")
+	}
+	workID = normalizeWorkID(workID)
+	folder = strings.TrimSpace(folder)
+	if workID == "" {
+		return fmt.Errorf("work_id 为空，无法记录游戏安装目录")
+	}
+	if folder == "" {
+		return fmt.Errorf("游戏安装目录为空")
+	}
+	source = normalizeSource(source)
+	if err := s.ensureLibraryTables(ctx); err != nil {
+		return err
+	}
+	row, err := s.FindLibraryWork(ctx, source, workID)
+	if err != nil {
+		return err
+	}
+	if row == nil {
+		return fmt.Errorf("作品 %s 不在游戏库中，无法记录游戏安装目录（请先入库）", workID)
+	}
+	if err := s.Execute(ctx,
+		`UPDATE library_works SET game_folder = ?, updated_at = CURRENT_TIMESTAMP
+		 WHERE source = ? AND work_id = ?`,
+		folder, source, workID); err != nil {
+		return fmt.Errorf("记录游戏安装目录失败: %w", err)
 	}
 	return nil
 }
@@ -1368,6 +1452,7 @@ func rowToLibraryWork(row map[string]interface{}) model.LibraryWork {
 		CoverBytes:   intOf(row["cover_bytes"]),
 		CoverSuffix:  textOf(row["cover_suffix"]),
 		GamePath:     textOf(row["game_path"]),
+		GameFolder:   textOf(row["game_folder"]),
 		LaunchMode:   strings.ToLower(strings.TrimSpace(textOf(row["launch_mode"]))),
 		PlayStatus:   NormalizePlayStatus(textOf(row["play_status"])),
 		HeroDir:      textOf(row["hero_dir"]),

@@ -18,6 +18,7 @@ import (
 	"SilverRoom/internal/database"
 	"SilverRoom/internal/model"
 	getmeta "SilverRoom/internal/service/getMeta"
+	savesvc "SilverRoom/internal/service/save"
 	"SilverRoom/internal/service/scan"
 	"context"
 	"encoding/base64"
@@ -37,6 +38,9 @@ import (
 type LibraryService struct {
 	DB   *database.SQLiteService
 	Meta *getmeta.MetaApiService
+	// MatchSourceByName 可选：测试注入的「按名字匹配补源」替身；nil = 走各来源 adapter 联网搜索。
+	// 生产路径永远为 nil，只有单元测试会设置它来覆盖入库自动补源逻辑。
+	MatchSourceByName func(ctx context.Context, source, keyword string) (string, bool)
 }
 
 // FetchWorkRequest 是前端取一个作品的入参。
@@ -306,6 +310,9 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 			if perr := s.saveGamePath(ctx, source, workID, gamePath); perr != nil {
 				return nil, perr
 			}
+			if ferr := s.saveGameFolder(ctx, source, workID, req.GameFolder); ferr != nil {
+				return nil, ferr
+			}
 			// Steam 老记录的网上评分还是 0：按日闸门补抓一次
 			if source == database.SourceSteam && row.WebRating <= 0 {
 				backfillSteamWebRating(ctx, s.DB, s.ensureMeta(), workID)
@@ -318,6 +325,8 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 					fmt.Printf("封面处理失败（元数据已入库，稍后可重试）: %v\n", cerr)
 				}
 			}
+			// 2026-12-21：入库后自动探测存档位置；saveMissing 供前端提醒用户。
+			s.applySaveAutoDetect(ctx, source, workID, work)
 			saved, ferr := s.DB.FindLibraryWork(ctx, source, workID)
 			if ferr == nil && saved != nil {
 				return decorate(work, saved, true), nil
@@ -365,6 +374,9 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 	if err := s.saveGamePath(ctx, source, workID, gamePath); err != nil {
 		return nil, err
 	}
+	if err := s.saveGameFolder(ctx, source, workID, req.GameFolder); err != nil {
+		return nil, err
+	}
 
 	// ③ 封面：Steam 从本机 librarycache 导入；其他来源下载 coverUrl 到 covers/。
 	//    （文本已入库，这里失败时前端会提示重试）
@@ -374,10 +386,30 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 		fmt.Printf("封面处理失败（元数据已入库，稍后可重试）: %v\n", cerr)
 	}
 
+	// 2026-12-21：入库后自动探测存档位置（#79 #80 #81 #83 #84 #85 #89 #90）；
+	// saveMissing=true 时前端提醒用户去作品页「打开存档」手动搜索/选择。
+	s.applySaveAutoDetect(ctx, source, workID, work)
+
 	if saved, ferr := s.DB.FindLibraryWork(ctx, source, workID); ferr == nil && saved != nil {
 		return decorate(work, saved, false), nil
 	}
 	return decorate(work, nil, false), nil
+}
+
+// applySaveAutoDetect 入库后自动探测并落库存档路径（失败不影响入库本身）。
+func (s *LibraryService) applySaveAutoDetect(ctx context.Context, source, workID string, work map[string]any) {
+	if work == nil || s.DB == nil {
+		return
+	}
+	dctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	found, err := savesvc.AutoDetectForWork(dctx, s.DB, source, workID)
+	if err != nil {
+		// 探测失败当作"没找到"提醒用户手动选择，但不让入库失败。
+		work["saveMissing"] = true
+		return
+	}
+	work["saveMissing"] = !found
 }
 
 // fillableFields 是允许从其他来源补缺的字段（主源优先、只补空值）。
@@ -1098,12 +1130,15 @@ func (s *LibraryService) SteamHeroImage(ctx context.Context, appID string) (stri
 
 // ===== 内部实现 =====
 
-// resolveStoreGamePath 决定这次入库要记录的游戏程序位置（用户 2026-11-16 要求「入库时便存储相关 exe」）：
+// resolveStoreGamePath 决定这次入库要记录的游戏程序位置（用户 2026-11-16 要求「入库时便存储相关 exe」，
+// 2026-12-21 #88 追加：Steam 导入时根目录可能没有 exe，递归找与游戏名最匹配的 exe）：
 //
 //  1. 直接给了 exe（按 exe 名扫到 / 手动搜索时用户选了程序）→ 用它；
-//  2. 只给了游戏文件夹（按文件夹名扫到，Steam 库或本地文件夹）→ 进文件夹挑主程序：
-//     先排除 UnityCrashHandler64.exe，有 Game.exe 优先，再选与文件夹名匹配字符最多的 exe；
-//  3. 什么都没有（手动搜索且用户取消选择）→ 空串，第一次启动时再让用户选。
+//  2. 只给了游戏文件夹（按文件夹名/Steam 库扫到）→ 进文件夹**递归**挑主程序
+//     （最多 4 层；排除运行库/安装器/崩溃处理器；Game.exe 优先，再按与文件夹名匹配最多）；
+//  3. Steam 源且没给文件夹（手动搜索入库）→ 按 appid 找本机 Steam 安装目录，再走第 2 步；
+//     这样「歧路旅人 II」这类在 Binaries/Win64 下才放 exe 的 Steam 游戏入库即得到监控对象；
+//  4. 都找不到 → 空串，由前端提醒用户手动选择（用户 2026-12-21 确认）。
 //
 // 挑不到 exe 不阻断入库：位置留空即可，别因为一个探测失败把整部作品卡在库外。
 func (s *LibraryService) resolveStoreGamePath(ctx context.Context, req StoreRequest) string {
@@ -1111,14 +1146,43 @@ func (s *LibraryService) resolveStoreGamePath(ctx context.Context, req StoreRequ
 		return path
 	}
 	folder := strings.TrimSpace(req.GameFolder)
+	folderName := strings.TrimSpace(req.GameFolderName)
+	source := normalizeWorkSource(req.Source)
+	if folder == "" && source == database.SourceSteam {
+		folder = s.resolveSteamFolderForStore(ctx, strings.TrimSpace(req.WorkID))
+		if folder != "" {
+			folderName = filepath.Base(folder)
+		}
+	}
 	if folder == "" {
 		return ""
 	}
-	picked, err := scan.PickGameExecutable(ctx, folder, req.GameFolderName)
+	picked, err := scan.PickGameExecutable(ctx, folder, folderName)
 	if err != nil {
 		return ""
 	}
 	return picked
+}
+
+// resolveSteamFolderForStore 按 appid 找本机 Steam 游戏安装目录（入库时补监控对象用）。
+// 先读 appmanifest 的 installdir；读不到再用 Steam 商店英文名去 common 下匹配文件夹名。
+// 任何一步失败都返回空串（不影响入库）。
+func (s *LibraryService) resolveSteamFolderForStore(ctx context.Context, appID string) string {
+	appID = strings.TrimSpace(appID)
+	if appID == "" {
+		return ""
+	}
+	if folder, ok := scan.ResolveSteamAppFolder(appID); ok {
+		return folder
+	}
+	if s.Meta != nil {
+		if englishName, err := s.Meta.FetchSteamEnglishName(ctx, appID); err == nil {
+			if folder, ok := scan.FindSteamCommonFolderByName(englishName); ok {
+				return folder
+			}
+		}
+	}
+	return ""
 }
 
 // saveGamePath 记录「这个作品在本机上的游戏程序位置」（扫描添加带进来的 exe 路径）。
@@ -1137,6 +1201,26 @@ func (s *LibraryService) saveGamePath(ctx context.Context, source, workID, raw s
 	}
 	if err := s.DB.SetGamePath(ctx, source, workID, path); err != nil {
 		return fmt.Errorf("元数据已入库，但记录游戏位置失败: %w", err)
+	}
+	return nil
+}
+
+// saveGameFolder 记录「这个作品的游戏安装目录」（2026-12-21）：
+// 扫描添加带进来的文件夹、或用户在存档管理里选择的游戏安装文件夹都走这里。
+// 空值不覆盖已有记录；只在目录确实存在时写入（目录被删/手填错路径时静默跳过）。
+func (s *LibraryService) saveGameFolder(ctx context.Context, source, workID, raw string) error {
+	folder := strings.TrimSpace(raw)
+	if folder == "" {
+		return nil
+	}
+	if abs, err := filepath.Abs(folder); err == nil {
+		folder = filepath.Clean(abs)
+	}
+	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
+		return nil
+	}
+	if err := s.DB.SetGameFolder(ctx, source, workID, folder); err != nil {
+		return fmt.Errorf("元数据已入库，但记录游戏安装目录失败: %w", err)
 	}
 	return nil
 }
@@ -1160,6 +1244,8 @@ func decorate(work map[string]any, row *model.LibraryWork, cached bool) map[stri
 	// 游戏启动位置与元数据同表（library_works.game_path），一起带给前端：
 	// 详情页据此决定「入库」按钮是否已经变成「游戏启动」并显示在哪个程序上。
 	work["gamePath"] = row.GamePath
+	// 游戏安装目录（library_works.game_folder，2026-12-21）：本地存档扫描靠它定位游戏根目录。
+	work["gameFolder"] = row.GameFolder
 	// 启动方式（library_works.launch_mode，2026-11-23）：空 = 按来源取默认
 	// （steam 源走 steam://rungameid，其它走本地 exe）。详情页据此显示"通过 Steam / 本地程序"。
 	work["launchMode"] = row.LaunchMode

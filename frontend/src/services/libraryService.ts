@@ -11,10 +11,12 @@
 // 新克隆仓库后必须先跑一次生成命令，否则下面的 import 会解析失败。
 import { LibraryService } from '../../bindings/SilverRoom/internal/service'
 import type { LibraryWork, TagSet } from '../../bindings/SilverRoom/internal/model/models.js'
+import type { SupplementPreview, SupplementPreviewField } from '../../bindings/SilverRoom/internal/service'
 import type { WorkMeta } from './metaService'
 import { sourceLabelOf } from './sources'
 
 export type { LibraryWork, TagSet }
+export type { SupplementPreview, SupplementPreviewField }
 
 /** 支持的元数据来源：dlsite（RJ 编号，联网抓页面）/ steam（appid，商店接口 + 本机封面）/ vndb（vndbid，Kana API） */
 export type LibrarySource = 'dlsite' | 'steam' | 'vndb'
@@ -126,6 +128,11 @@ export interface LibraryMeta extends WorkMeta {
   lastLaunchAt?: string
   /** 累计运行总时长（秒） */
   playTimeTotalSeconds?: number
+  /**
+   * 入库后自动探测存档位置的结果（2026-12-21）：true = 没找到任何候选，
+   * 前端据此提醒用户「打开存档」重新搜索或手动选择。只由 Store 返回时带有。
+   */
+  saveMissing?: boolean
 }
 
 /** 辅助函数：确保返回值不为 null（绑定层会返回 `T | null`） */
@@ -313,6 +320,27 @@ export const libraryApi = {
       supplementWorkId: options.supplementWorkId,
     })
     return ensure<LibraryMeta>(result as LibraryMeta | null, '补全缺失字段失败：后端未返回作品数据')
+  },
+
+  /**
+   * #73（2026-12-21）：补源候选详情预览 —— 只读，不写库。
+   * 返回候选完整详情 + 将补上的字段（willFill）+ 不会覆盖的字段及原因（skipped），
+   * 编辑页点候选「详情」时调用；用户确认后才走 applySupplement。
+   */
+  async previewSupplement(options: {
+    workId: string
+    source?: LibrarySource
+    supplementSource: LibrarySource
+    supplementWorkId: string
+  }): Promise<SupplementPreview> {
+    const result = await LibraryService.PreviewSupplement({
+      workId: options.workId,
+      source: options.source ?? LIBRARY_SOURCE_DLSITE,
+      supplementSource: options.supplementSource,
+      supplementWorkId: options.supplementWorkId,
+    })
+    if (!result) throw new Error('读取补源详情失败：后端未返回结果')
+    return result
   },
 
   /**

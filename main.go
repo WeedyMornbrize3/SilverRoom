@@ -7,6 +7,7 @@ import (
 	"SilverRoom/internal/service"
 	"SilverRoom/internal/service/game"
 	"SilverRoom/internal/service/getMeta"
+	"SilverRoom/internal/service/save"
 	"SilverRoom/internal/service/scan"
 	"SilverRoom/internal/service/stats"
 	"log"
@@ -85,6 +86,9 @@ func main() {
 	// 合成「单日运行时长 / 名次统计 / 时段分布 / 总览」四块数据。
 	statsService := &stats.StatsService{DB: dbService}
 
+	// 存档位置服务（2026-12-21）：自动探测 / 手动管理 / 打开游戏存档文件夹。
+	saveService := &save.SaveService{DB: dbService}
+
 	// 应用设置服务（2026-12-20）：主题配置与数据源配置存 app_settings 表。
 	settingsService := &service.SettingsService{DB: dbService}
 
@@ -98,6 +102,7 @@ func main() {
 		application.NewService(dialogService),
 		application.NewService(gameService),
 		application.NewService(statsService),
+		application.NewService(saveService),
 		application.NewService(settingsService),
 	}
 

@@ -100,7 +100,7 @@
                 :loading="stats.loading"
                 :disabled="stats.loading"
                 aria-label="刷新统计"
-                @click="stats.load()"
+                @click="refreshCurrentPage"
               >
                 <template #icon>
                   <span class="i-lucide-refresh-cw icon-sm" aria-hidden="true" />
@@ -644,14 +644,22 @@ const {
 // onMounted 覆盖首次进入，onActivated 覆盖 keep-alive 缓存页面被重新激活。
 // 不判断 loaded —— 用户可能离开后回来玩了游戏，数据已变旧，每次都该拉新的。
 onMounted(() => {
-  void stats.load()
-  // 排名行的 2:3 小封面复用游戏库本地封面缓存（libraryStore.coverFor）
-  void library.load()
+  refreshCurrentPage()
 })
 
 onActivated(() => {
-  void stats.load()
+  refreshCurrentPage()
 })
+
+/**
+ * 重跑当前页面（router）依赖的全部数据（2026-12-21 用户 #71）：
+ * 不只是 stats 的五块统计，还包括游戏库本地封面缓存（排名行的 2:3 小封面）。
+ * 进入页面与点刷新按钮走同一条路径，保证刷新后页面状态与"刚进入页面"完全一致。
+ */
+function refreshCurrentPage() {
+  void stats.load()
+  void library.load()
+}
 </script>
 
 <style scoped>

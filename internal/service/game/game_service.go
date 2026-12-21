@@ -229,14 +229,40 @@ func (s *GameService) Status(ctx context.Context, workID, source string) (GameSt
 	}
 
 	status.Exists = true
-	status.Running, status.PID = s.isRunning(path)
-	if status.Running {
-		// 应用重启过、游戏却还在跑：库里 quit 仍停在启动时间，从这里接着计时
-		if statsErr == nil {
-			s.recoverPlaySession(src, status.WorkID, stats, path, status.PID)
+	// 运行状态只认「本应用通过 Launch 启动的会话」（用户 2026-12-21 口径）：
+	// 外部启动完全不接管 —— 不显示运行中、也不计时。没有活动会话时这里不扫描
+	// 任何进程（#75 开销口径）；只有库里留下「未结算会话」特征时才做一次恢复检查。
+	key := playSessionKey(src, status.WorkID)
+	if _, ok := s.peekPlaySession(key); !ok && statsErr == nil {
+		// 应用被杀/崩溃留下的未结算会话：quit == lastLaunchAt 是唯一特征。
+		// 只有进程确实还在跑、且创建时间与那次启动对得上，才恢复计时
+		// （创建时间早于启动请求说明是外部已有进程，不接管）。
+		if !stats.LastLaunchAt.IsZero() && stats.QuitGameTimeStamp.Equal(stats.LastLaunchAt) {
+			if pid, ok := findRunningProcess(path); ok {
+				recoverable := true
+				if created, ok := processStartTime(pid); ok && created.Before(stats.LastLaunchAt.Add(-processCreationTolerance)) {
+					recoverable = false
+				}
+				if recoverable {
+					s.recoverPlaySession(src, status.WorkID, stats, path, pid)
+				}
+			}
 		}
+	}
+	_, hadSession := s.peekPlaySession(key)
+	obs := s.observePlaySession(key, time.Now())
+	if obs.running {
+		status.Running = true
+		status.PID = obs.pid
 		// 总时长带上当前会话的实时进度（前端每 5 秒轮询一次能看到它在涨）
 		status.PlayTimeTotalSeconds += s.activePlaySeconds(src, status.WorkID)
+	} else if hadSession {
+		// 这次观测刚好结算/丢弃了会话：重读一次库，别让前端多等一轮才看到最新总时长。
+		if fresh, err := s.DB.GetGamePlayStats(ctx, src, status.WorkID); err == nil {
+			status.QuitGameTimeStamp = formatStatusTime(fresh.QuitGameTimeStamp)
+			status.LastLaunchAt = formatStatusTime(fresh.LastLaunchAt)
+			status.PlayTimeTotalSeconds = fresh.PlayTimeTotalSeconds
+		}
 	}
 	return status, nil
 }
@@ -290,14 +316,32 @@ func (s *GameService) Launch(ctx context.Context, workID, source string) (GameLa
 		if appID == "" {
 			return result, fmt.Errorf("作品编号 %q 不是有效的 Steam appid", result.WorkID)
 		}
+		// 2026-12-21 #91：Steam 方式没有 PID，需要本机 exe 当「监控对象」才能知道游戏何时
+		// 启动/退出并计时。库里没记（或记的 exe 已不存在）就现场按 appid 找安装目录并递归
+		// 挑最匹配的主程序（用户口径：安装目录没有 exe 时递归找最匹配游戏名的 exe）。
+		if strings.TrimSpace(path) == "" || !gameFileExists(path) {
+			if folder := s.resolveSteamGameFolder(ctx, result.WorkID, ""); folder != "" {
+				if picked, perr := scan.PickGameExecutable(ctx, folder, filepath.Base(folder)); perr == nil && picked != "" {
+					path = picked
+					result.Path = path
+					_ = s.DB.SetGamePath(ctx, src, result.WorkID, path)
+				}
+			}
+		}
 		url := steamRunGameURL(appID)
 		if err := startURL(url); err != nil {
 			return result, fmt.Errorf("通过 Steam 启动失败: %w", err)
 		}
 		result.Started = true
+		if strings.TrimSpace(path) == "" || !gameFileExists(path) {
+			// 没有监控对象就无法判断游戏何时启动/退出：照常交给 Steam 启动，但不建计时会话，
+			// 并明确提醒用户手动选择 exe（前端作品页也有「选择游戏程序」入口）。
+			result.Message = fmt.Sprintf("已请求 Steam 启动游戏（%s）；未找到用于计时的游戏程序，请手动选择", url)
+			return result, nil
+		}
 		result.Message = fmt.Sprintf("已请求 Steam 启动游戏（%s）", url)
-		// 开始计时（2026-11-27）：Steam 方式没有 PID；如果库里记了本地 exe，
-		// watcher 仍能靠扫描检测进程，否则留到应用退出/下次启动时结算。
+		// 开始计时（2026-11-27）：Steam 方式没有 PID；watcher 扫描这个监控 exe，
+		// 看到进程后按进程创建时间校准起点，进程消失时结算。
 		s.beginPlaySession(src, result.WorkID, time.Now(), path, 0)
 		return result, nil
 	}

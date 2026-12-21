@@ -14,18 +14,22 @@
         这里只留"装 ECharts 的盒子"这一层机械劳动。
 -->
 <template>
-  <div class="stats-chart" :style="{ height: `${height}px` }">
+  <div ref="hostRef" class="stats-chart" :style="{ height: `${height}px` }">
     <n-skeleton v-if="loading" height="100%" :sharp="true" />
-    <VChart v-else class="stats-chart-canvas" :option="option" autoresize />
+    <!-- 2026-12-21 用户 #77：不用自带 autoresize（它每帧都跟着 resize，侧栏 300ms
+         动态过渡时会连续触发 ECharts 重排导致卡顿）；改为监听容器尺寸 + 防抖，
+         连续变化合并成动画结束后的一次 resize。 -->
+    <VChart v-else ref="chartRef" class="stats-chart-canvas" :option="option" :autoresize="false" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { NSkeleton } from 'naive-ui'
 import VChart from 'vue-echarts'
 import type { StatsChartOption } from '../../utils/echartsSetup'
 import { useThemeStore } from '../../stores/Theme'
+import { useResizeObserver } from '../../composables/useResizeObserver'
 import { baseChartOption, chartTooltip } from '../../utils/statsChart'
 
 const props = withDefaults(
@@ -40,6 +44,51 @@ const props = withDefaults(
 )
 
 const theme = useThemeStore()
+
+/** 图表容器 / VChart 实例引用（VChart 暴露 resize 方法） */
+const hostRef = ref<HTMLElement | null>(null)
+const chartRef = ref<{ resize: () => void } | null>(null)
+
+/** 防抖定时器：连续尺寸变化（侧栏 300ms 过渡 / 窗口拖动）只保留最后一次 */
+let resizeTimer: ReturnType<typeof setTimeout> | null = null
+let mounted = false
+
+function scheduleResize(delay = 120) {
+  if (resizeTimer) clearTimeout(resizeTimer)
+  resizeTimer = setTimeout(() => {
+    resizeTimer = null
+    if (!mounted || props.loading) return
+    chartRef.value?.resize()
+  }, delay)
+}
+
+const hostResize = useResizeObserver(() => {
+  if (mounted) scheduleResize()
+})
+
+watch(
+  () => props.loading,
+  (loading) => {
+    // 骨架屏换成真实 VChart 后，容器尺寸没有变化不会触发 ResizeObserver：补一次 resize。
+    if (!loading) {
+      void nextTick(() => scheduleResize(0))
+    }
+  },
+)
+
+onMounted(() => {
+  mounted = true
+  hostResize.observe(hostRef.value)
+  if (!props.loading) scheduleResize(0)
+})
+
+onBeforeUnmount(() => {
+  mounted = false
+  if (resizeTimer) {
+    clearTimeout(resizeTimer)
+    resizeTimer = null
+  }
+})
 
 /**
  * 主题版本号：换主题时（含自定义主题调色）重算 option。

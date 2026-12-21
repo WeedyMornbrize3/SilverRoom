@@ -72,6 +72,10 @@ export interface ScanMatch {
 export interface ScanStoreResult {
   stored: number
   failed: number
+  /** 入库成功但没找到监控 exe 的款数（#88：提醒用户到作品页手动选择程序） */
+  exeMissing: number
+  /** 入库成功但没自动找到存档位置的款数（B 组：提醒用户打开存档管理重搜/手选） */
+  saveMissing: number
 }
 
 /** 并发数（按扫描条目）：3 路足够快又不至于把对方打烦；每个条目会打 Steam + DLsite 两个接口 */
@@ -453,9 +457,9 @@ export const useScanStore = defineStore('scan', () => {
    * 返回本次成功/失败的条数 —— 页面据此弹一次汇总 toast（每行成功不单独弹，否则刷屏）。
    */
   async function storeMany(targets: ScanMatch[]): Promise<ScanStoreResult> {
-    if (storingAll.value) return { stored: 0, failed: 0 }
+    if (storingAll.value) return { stored: 0, failed: 0, exeMissing: 0, saveMissing: 0 }
     const list = targets.filter((m) => m.state === 'matched' && m.workId && !isStored(m) && !m.storing)
-    if (!list.length) return { stored: 0, failed: 0 }
+    if (!list.length) return { stored: 0, failed: 0, exeMissing: 0, saveMissing: 0 }
 
     storingAll.value = true
     storeError.value = ''
@@ -464,6 +468,8 @@ export const useScanStore = defineStore('scan', () => {
     const library = useLibraryStore()
     let stored = 0
     let failed = 0
+    let exeMissing = 0
+    let saveMissing = 0
     try {
       for (const match of list) {
         match.storing = true
@@ -502,6 +508,8 @@ export const useScanStore = defineStore('scan', () => {
           match.cover = saved.coverUrl || match.cover
           match.info = describeWork(saved)
           stored += 1
+          if (!saved.gamePath) exeMissing += 1
+          if (saved.saveMissing) saveMissing += 1
         } catch (err) {
           failed += 1
           match.storeError = `入库失败：${toMessage(err)}`
@@ -516,7 +524,7 @@ export const useScanStore = defineStore('scan', () => {
     } finally {
       storingAll.value = false
     }
-    return { stored, failed }
+    return { stored, failed, exeMissing, saveMissing }
   }
 
   /** 「全部入库」= 主数据源的匹配行（其他来源只补缺，不单独入库） */

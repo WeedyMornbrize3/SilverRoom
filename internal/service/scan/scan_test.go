@@ -302,6 +302,77 @@ func TestPickGameExecutable(t *testing.T) {
 			t.Fatalf("应返回空串，实际 %q", got)
 		}
 	})
+
+	t.Run("Steam 目录根层没有 exe 时递归找匹配最多的", func(t *testing.T) {
+		folder := filepath.Join(t.TempDir(), "Octopath_Traveler2")
+		writeFile(t, filepath.Join(folder, "readme.txt"), "x")
+		writeFile(t, filepath.Join(folder, "Helper.exe"), "x")
+		writeFile(t, filepath.Join(folder, "Binaries", "Win64", "Octopath_Traveler2-Win64-Shipping.exe"), "x")
+		writeFile(t, filepath.Join(folder, "Binaries", "Win64", "Octopath_Traveler2-Win64-Shipping.pdb"), "x")
+
+		got, err := PickGameExecutable(ctx, folder, "Octopath_Traveler2")
+		if err != nil {
+			t.Fatalf("挑程序失败: %v", err)
+		}
+		if filepath.Base(got) != "Octopath_Traveler2-Win64-Shipping.exe" {
+			t.Fatalf("应递归选匹配最多的 exe，实际 %q", got)
+		}
+	})
+
+	t.Run("跳过运行库/反作弊目录和安装器", func(t *testing.T) {
+		folder := filepath.Join(t.TempDir(), "SomeGame")
+		writeFile(t, filepath.Join(folder, "_CommonRedist", "vcredist_x64.exe"), "x")
+		writeFile(t, filepath.Join(folder, "EasyAntiCheat", "SomeGame.exe"), "x")
+		writeFile(t, filepath.Join(folder, "unins000.exe"), "x")
+		writeFile(t, filepath.Join(folder, "setup.exe"), "x")
+		writeFile(t, filepath.Join(folder, "UnityCrashHandler64.exe"), "x")
+		writeFile(t, filepath.Join(folder, "Binaries", "SomeGame.exe"), "x")
+
+		got, err := PickGameExecutable(ctx, folder, "SomeGame")
+		if err != nil {
+			t.Fatalf("挑程序失败: %v", err)
+		}
+		if filepath.Base(got) != "SomeGame.exe" || filepath.Base(filepath.Dir(got)) != "Binaries" {
+			t.Fatalf("应跳过非游戏目录与安装器，实际 %q", got)
+		}
+	})
+
+	t.Run("递归最多 4 层，更深的 exe 不选", func(t *testing.T) {
+		folder := filepath.Join(t.TempDir(), "DeepGame")
+		writeFile(t, filepath.Join(folder, "a", "b", "c", "d", "DeepGame.exe"), "x")
+
+		got, err := PickGameExecutable(ctx, folder, "DeepGame")
+		if err != nil {
+			t.Fatalf("挑程序失败: %v", err)
+		}
+		if got == "" {
+			t.Fatal("深度 4 的 exe 应该能被找到")
+		}
+
+		tooDeep := filepath.Join(t.TempDir(), "TooDeep")
+		writeFile(t, filepath.Join(tooDeep, "a", "b", "c", "d", "e", "TooDeep.exe"), "x")
+		got, err = PickGameExecutable(ctx, tooDeep, "TooDeep")
+		if err != nil {
+			t.Fatalf("挑程序失败: %v", err)
+		}
+		if got != "" {
+			t.Fatalf("深度 5 的 exe 不该被选中，实际 %q", got)
+		}
+	})
+
+	t.Run("多个 Game.exe 时浅层优先", func(t *testing.T) {
+		folder := filepath.Join(t.TempDir(), "MultiGame")
+		writeFile(t, filepath.Join(folder, "Game.exe"), "x")
+		writeFile(t, filepath.Join(folder, "Binaries", "Game.exe"), "x")
+
+		got, err := PickGameExecutable(ctx, folder, "MultiGame")
+		if err != nil {
+			t.Fatalf("挑程序失败: %v", err)
+		}
+		if got != filepath.Join(folder, "Game.exe") {
+			t.Fatalf("多个 Game.exe 应选浅层，实际 %q", got)
+		}
+	})
 }
 
 // TestLongestCommonSubsequence 边界（空串、大小写由调用方处理、中文按 rune）。

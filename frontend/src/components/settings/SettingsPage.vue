@@ -15,6 +15,13 @@
 </template>
 
 <style scoped>
+.settings-page {
+  /* #72（2026-12-21）：数据源卡片内容较长，展开/折叠会让页面高度越过视口，
+     滚动条出现/消失时内容区宽度突然少/多 8px，卡片看起来就"错位"，
+     切换折叠时还会横向抖一下。始终预留滚动条槽位，卡片宽度不再随列表长度变化。 */
+  scrollbar-gutter: stable;
+}
+
 .settings-card-stack {
   gap: 16px;
 }

@@ -7,6 +7,10 @@
 // （与 launch_other.go / scan/steam_other.go 同一套思路）。
 package game
 
+import "time"
+
 func findRunningProcess(path string) (uint32, bool) { return 0, false }
 
 func processAlive(pid uint32, path string) bool { return false }
+
+func processStartTime(pid uint32) (time.Time, bool) { return time.Time{}, false }
