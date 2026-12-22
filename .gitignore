@@ -83,3 +83,6 @@ logs/
 # 本机自测脚本（Wails MCP / 场景脚本），只在开发机使用，不入库
 /scripts/
 /.gocache/
+
+# 本地隐藏的数据源 OAuth 应用凭据（Bangumi App Secret / Hikarinagi Client ID 等，只在构建机使用，绝不提交到 GitHub）
+/internal/service/getMeta/oauth_credentials.local.go

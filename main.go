@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"os"
 
 	"SilverRoom/internal/database"
 	"SilverRoom/internal/service"
@@ -9,6 +10,7 @@ import (
 	"SilverRoom/internal/service/getMeta"
 	"SilverRoom/internal/service/save"
 	"SilverRoom/internal/service/scan"
+	"SilverRoom/internal/service/screenshot"
 	"SilverRoom/internal/service/stats"
 	"log"
 	"time"
@@ -37,12 +39,25 @@ func init() {
 	// This is not required, but the binding generator will pick up registered events
 	// and provide a strongly typed JS/TS API for them.
 	application.RegisterEvent[string]("time")
+	// 截图热键事件（2026-12-22）：热键截图成功/失败时发给前端弹 toast、刷新截图列表。
+	application.RegisterEvent[screenshot.SavedEvent]("screenshot-saved")
+	application.RegisterEvent[screenshot.ErrorEvent]("screenshot-error")
 }
 
 // main function serves as the application's entry point. It initializes the application, creates a window,
 // and starts a goroutine that emits a time-based event every second. It subsequently runs the application and
 // logs any error that might occur.
 func main() {
+	// 自定义协议回调：浏览器跳到 silverroom://callback?code=... 时，Windows 会新起一个
+	// SilverRoom 进程并把回调 URL 作为参数传进来。这里把 URL 转发给正在等待授权的实例
+	// 后立即退出，不启动新窗口（也不启用全局单实例，保留同时开多个窗口 / MCP 测试的能力）。
+	for _, arg := range os.Args[1:] {
+		if !service.IsOAuthCallbackArg(arg) {
+			continue
+		}
+		_ = service.ForwardOAuthCallback(arg)
+		return
+	}
 
 	//注册服务
 	windowService := &service.WindowService{}
@@ -79,7 +94,11 @@ func main() {
 	// 游戏启动服务：游戏库里的作品 → 本机上的游戏程序。
 	// 位置就是 library_works 上的 game_path 列（与元数据同表、互不覆盖）；
 	// 扫描添加入库时会顺手记录 exe 路径，手动入库的作品第一次启动时让用户选一次。
-	gameService := &game.GameService{DB: dbService, SteamNames: metaService}
+	//
+	// 截图服务（2026-12-22）：F11 截图 / 作品页「截图」tab。
+	// 注入到 GameService.Tracker：仅当本应用 Launch 启动的游戏在运行时才跟踪并注册 F11。
+	screenshotService := &screenshot.ScreenshotService{DB: dbService}
+	gameService := &game.GameService{DB: dbService, SteamNames: metaService, Tracker: screenshotService}
 
 	// 数据分析服务（2026-11-28）：游玩时长/次数的聚合，给 /stats 报表页用。
 	// 只读库、不联网：把 work_play_time（日桶）与 work_play_sessions（会话区间）
@@ -101,6 +120,7 @@ func main() {
 		application.NewService(scanService),
 		application.NewService(dialogService),
 		application.NewService(gameService),
+		application.NewService(screenshotService),
 		application.NewService(statsService),
 		application.NewService(saveService),
 		application.NewService(settingsService),

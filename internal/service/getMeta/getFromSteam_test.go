@@ -107,10 +107,10 @@ func TestParseSteamAppDetails(t *testing.T) {
 // TestParseSteamAppDetailsFailures not-found / 下架 / 数据为空都要报错，不能返回空壳。
 func TestParseSteamAppDetailsFailures(t *testing.T) {
 	cases := map[string]string{
-		"没有该 appid": `{"999": {"success": false}}`,
+		"没有该 appid":       `{"999": {"success": false}}`,
 		"success 为 false": `{"999": {"success": false}}`,
-		"data 是空数组":      `{"999": {"success": true, "data": []}}`,
-		"返回不是 json":      `oops`,
+		"data 是空数组":       `{"999": {"success": true, "data": []}}`,
+		"返回不是 json":       `oops`,
 	}
 	for name, body := range cases {
 		if _, err := parseSteamAppDetails("999", []byte(body)); err == nil {

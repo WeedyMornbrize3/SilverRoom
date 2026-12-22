@@ -486,12 +486,13 @@ func (s *LibraryService) fillMissingFromSupplements(ctx context.Context, primary
 				filled["webRating"] = src
 			}
 		}
-		// VNDB 附加区块（角色 / 发行版本 / 制作人员 / 截图）：2026-12-19 用户口径
-		// 「缺失信息优先使用别的数据源查找能不能补全」——主记录本身不是 VNDB（Steam /
-		// DLsite）时，只要补缺来源是 VNDB，也把这几个区块补进 raw_json（只补空）。
-		// 键名与 VNDB 主源完全一致（vndb / vndbReleases / vndbCharacters），前端统一读。
-		if src == "vndb" {
-			for _, field := range []string{"vndb", "vndbReleases", "vndbCharacters"} {
+		// 附加区块（VNDB：vndb / vndbReleases / vndbCharacters；Hikarinagi：hikarinagi /
+		// hikarinagiCharacters / hikarinagiStaff / hikarinagiRelations / hikarinagiDevelopers /
+		// hikarinagiProducers）：2026-12-19 用户口径「缺失信息优先使用别的数据源查找能不能补全」
+		// ——主记录本身不是该来源（如 Steam / DLsite）时，只要补缺来源是它，就把这些区块补进
+		// raw_json（只补空）。键名与各来源主源完全一致，前端统一读。
+		if extras := sourceExtraFields(src); len(extras) > 0 {
+			for _, field := range extras {
 				if existing, has := work[field]; has && !isEmptyFieldValue(existing) {
 					continue
 				}

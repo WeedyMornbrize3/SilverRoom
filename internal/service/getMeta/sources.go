@@ -245,6 +245,58 @@ func init() {
 			return out, nil
 		},
 	})
+
+	// ===== Bangumi =====
+	registerSource(&SourceAdapter{
+		ID:    database.SourceBangumi,
+		Label: "Bangumi",
+		NormalizeID: func(raw string) string {
+			return NormalizeBangumiID(raw)
+		},
+		LooksLikeID: func(raw string) bool {
+			return LooksLikeBangumiID(raw)
+		},
+		Fetch: func(ctx context.Context, api *MetaApiService, workID string) (map[string]any, error) {
+			return api.FetchBangumiWork(ctx, workID)
+		},
+		Search: func(ctx context.Context, api *MetaApiService, keyword string, page int) (*SourceSearchResult, error) {
+			return api.ensure().searchBangumi(ctx, keyword, page)
+		},
+		Match: func(ctx context.Context, api *MetaApiService, keyword string) (*SourceSearchItem, error) {
+			res, err := api.ensure().searchBangumi(ctx, keyword, 1)
+			if err != nil || res == nil || len(res.Results) == 0 {
+				return nil, err
+			}
+			item := res.Results[0]
+			return &item, nil
+		},
+	})
+
+	// ===== Hikarinagi =====
+	registerSource(&SourceAdapter{
+		ID:    database.SourceHikarinagi,
+		Label: "Hikarinagi",
+		NormalizeID: func(raw string) string {
+			return NormalizeHikarinagiID(raw)
+		},
+		LooksLikeID: func(raw string) bool {
+			return LooksLikeHikarinagiID(raw)
+		},
+		Fetch: func(ctx context.Context, api *MetaApiService, workID string) (map[string]any, error) {
+			return api.FetchHikarinagiWork(ctx, workID)
+		},
+		Search: func(ctx context.Context, api *MetaApiService, keyword string, page int) (*SourceSearchResult, error) {
+			return api.searchHikarinagi(ctx, keyword, page)
+		},
+		Match: func(ctx context.Context, api *MetaApiService, keyword string) (*SourceSearchItem, error) {
+			res, err := api.searchHikarinagi(ctx, keyword, 1)
+			if err != nil || res == nil || len(res.Results) == 0 {
+				return nil, err
+			}
+			item := res.Results[0]
+			return &item, nil
+		},
+	})
 }
 
 // GetSource 按来源标识取 adapter（未知来源返回 false）。

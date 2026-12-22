@@ -101,7 +101,7 @@ func NormalizeSteamAppID(raw string) string {
 // ensureClient 兜底：MetaService 零值（单测/直接字面量构造）也要能发请求。
 func (s *MetaService) ensureClient() *http.Client {
 	if s == nil || s.client == nil {
-		return &http.Client{Timeout: defaultTimeout}
+		return newMetaHTTPClient(defaultTimeout)
 	}
 	return s.client
 }

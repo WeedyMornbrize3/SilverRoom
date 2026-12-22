@@ -25,7 +25,7 @@
 </template>
 
 <script lang="ts">
-export type WorkTab = 'info' | 'stats' | 'edit'
+export type WorkTab = 'info' | 'stats' | 'edit' | 'screenshots'
 </script>
 
 <script setup lang="ts">
@@ -33,6 +33,7 @@ const TABS: ReadonlyArray<{ value: WorkTab; label: string }> = [
   { value: 'info', label: '作品信息' },
   { value: 'stats', label: '游戏统计' },
   { value: 'edit', label: '编辑' },
+  { value: 'screenshots', label: '截图' },
 ]
 
 defineProps<{

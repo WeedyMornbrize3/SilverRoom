@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { watch } from 'vue'
+import { onMounted, onUnmounted, watch } from 'vue'
 import { NConfigProvider } from 'naive-ui'
+import { Events } from '@wailsio/runtime'
 import './styles/global.css'
 import { naiveConfig, naiveDateLocale, naiveLocale, syncNaiveTheme } from './styles/naive'
 import { useThemeStore } from './stores/Theme'
+import { toastError, toastSuccess } from './utils/toast'
 
 const themeStore = useThemeStore()
 
@@ -17,6 +19,29 @@ watch(
   () => syncNaiveTheme(themeStore.isDark),
   { immediate: true, flush: 'post' },
 )
+
+// F11 截图结果提示（2026-12-22 #78）：热键由后端全局注册，保存成功后通过事件通知前端。
+let offShotSaved: (() => void) | null = null
+let offShotError: (() => void) | null = null
+
+onMounted(() => {
+  offShotSaved = Events.On('screenshot-saved', (event: { data?: { name?: string; path?: string } }) => {
+    const payload = event?.data
+    toastSuccess('截图已保存', {
+      description: payload?.name ? `已保存到 ${payload.name}` : payload?.path || undefined,
+    })
+  })
+  offShotError = Events.On('screenshot-error', (event: { data?: { message?: string } }) => {
+    toastError('截图失败', { description: event?.data?.message || undefined })
+  })
+})
+
+onUnmounted(() => {
+  offShotSaved?.()
+  offShotError?.()
+  offShotSaved = null
+  offShotError = null
+})
 </script>
 
 <template>

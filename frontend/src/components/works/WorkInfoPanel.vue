@@ -105,6 +105,22 @@
         @open="openVndbRelation"
       />
     </section>
+
+    <!-- Hikarinagi 出场角色：主栏 -->
+    <section
+      v-if="(work.hikarinagiCharacters?.length ?? 0) > 0"
+      class="work-card work-info-section"
+    >
+      <div class="work-info-section-head">
+        <h2 class="work-info-heading">
+          出场角色 <span class="work-info-count">{{ work.hikarinagiCharacters?.length ?? 0 }}</span>
+        </h2>
+      </div>
+      <WorkHikarinagiDetails
+        :characters="work.hikarinagiCharacters"
+        :sections="['characters']"
+      />
+    </section>
   </div>
 </template>
 
@@ -116,6 +132,7 @@ import { useWorkInfo } from '../../composables/useWorkInfo'
 import { useResizeObserver } from '../../composables/useResizeObserver'
 import MetaRatingStars from '../meta/MetaRatingStars.vue'
 import WorkVndbDetails from './WorkVndbDetails.vue'
+import WorkHikarinagiDetails from './WorkHikarinagiDetails.vue'
 
 const emit = defineEmits<{
   /** 点「写短评」/ 引导文字：切到编辑 tab */

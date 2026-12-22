@@ -3,10 +3,10 @@
 // 多源补缺（2026-12-17 用户第 3 条：「work 不足元素由其他数据源补上」）的规则测试。
 //
 // 锁住四件事：
-//   1. 主源已有的字段一律不被覆盖（主源优先）；
-//   2. 主源缺失（空串 / 空数组 / 0）的字段用其他来源补上；
-//   3. 补上的字段在 raw_json 的 filledFrom 里记录来源；
-//   4. 未知来源 / 与主源相同的来源被跳过，不影响主记录。
+//  1. 主源已有的字段一律不被覆盖（主源优先）；
+//  2. 主源缺失（空串 / 空数组 / 0）的字段用其他来源补上；
+//  3. 补上的字段在 raw_json 的 filledFrom 里记录来源；
+//  4. 未知来源 / 与主源相同的来源被跳过，不影响主记录。
 //
 // 补缺来源直接读库里的完整 raw_json，所以测试不联网。
 package service
@@ -140,7 +140,7 @@ func TestFillMissingFromSupplementsPrimaryWins(t *testing.T) {
 
 func TestSourceRegistry(t *testing.T) {
 	ids := getmeta.SourceIDs()
-	want := []string{database.SourceDLsite, database.SourceSteam, database.SourceVNDB}
+	want := []string{database.SourceDLsite, database.SourceSteam, database.SourceVNDB, database.SourceBangumi, database.SourceHikarinagi}
 	if len(ids) != len(want) {
 		t.Fatalf("注册来源数量 = %v，期望 %v", ids, want)
 	}
@@ -164,6 +164,20 @@ func TestSourceRegistry(t *testing.T) {
 	vndb, _ := getmeta.GetSource("vndb")
 	if got := vndb.NormalizeID("17"); got != "V17" {
 		t.Errorf("vndb NormalizeID = %q", got)
+	}
+	bangumi, _ := getmeta.GetSource("bangumi")
+	if got := bangumi.NormalizeID(" 12345 "); got != "12345" {
+		t.Errorf("bangumi NormalizeID = %q", got)
+	}
+	if got := bangumi.NormalizeID("v17"); got != "" {
+		t.Errorf("bangumi 非数字应归一化为空，实际 %q", got)
+	}
+	hikarinagi, _ := getmeta.GetSource("hikarinagi")
+	if got := hikarinagi.NormalizeID(" 42 "); got != "42" {
+		t.Errorf("hikarinagi NormalizeID = %q", got)
+	}
+	if got := hikarinagi.NormalizeID("abc"); got != "" {
+		t.Errorf("hikarinagi 非数字应归一化为空，实际 %q", got)
 	}
 	if _, ok := getmeta.GetSource("nope"); ok {
 		t.Error("未知来源不应命中注册表")

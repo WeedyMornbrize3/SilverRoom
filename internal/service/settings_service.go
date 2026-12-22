@@ -51,8 +51,8 @@ func (s *SettingsService) GetAll(ctx context.Context) (map[string]string, error)
 // SourceSetting 是设置界面里一个数据源的可配置项。
 //
 // 前五项可改（ID 只读，用来对应注册表）；AuthKind / AuthNote / DocsURL
-// 由后端注册表给出（当前三个来源的元数据接口都无需登录，AuthKind=none）。
-// 以后接入需要登录的来源时，在这里追加 oauth / token 说明与文档链接即可。
+// 由后端 sourceAuthMeta 给出：DLsite / Steam / VNDB 无需登录（none），
+// Bangumi 与 Hikarinagi 都是用户级 OAuth 授权码（oauth，回调 silverroom://callback）。
 type SourceSetting struct {
 	ID         string `json:"id"`
 	Label      string `json:"label"`
@@ -88,6 +88,14 @@ func sourceAuthMeta(id string) (kind, note, docs string) {
 		return "none", "Steam 商店公开接口，无需登录", ""
 	case database.SourceVNDB:
 		return "none", "Kana API 公开读取无需登录；API 令牌仅用于个人列表（本应用暂未使用）", "https://api.vndb.org/kana#user-authentication"
+	case database.SourceBangumi:
+		return "oauth",
+			"未登录时仍可匿名读取公开数据（NSFW 条目受限）；点击授权登录会自动打开浏览器，授权完成后自动回到本应用",
+			"https://github.com/bangumi/api/blob/master/docs-raw/How-to-Auth.md"
+	case database.SourceHikarinagi:
+		return "oauth",
+			"点击授权登录会打开浏览器完成用户级授权，授权后令牌自动刷新并加密保存",
+			"https://www.hikarinagi.org/developers/guide/user-flow"
 	default:
 		return "none", "", ""
 	}

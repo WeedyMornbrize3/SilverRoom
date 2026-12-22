@@ -117,7 +117,7 @@
               </div>
 
               <!-- ③ 编辑：元数据表单 + 标签（都先改草稿，点各自的「保存」才写库） -->
-              <div v-else class="work-panel" role="tabpanel" aria-label="编辑">
+              <div v-else-if="activeTab === 'edit'" class="work-panel" role="tabpanel" aria-label="编辑">
                 <!-- #58 / #67：数据源卡片（来源+编号、更换数据源重抓、手动补全缺失字段） -->
                 <WorkDataSourceCard />
                 <!-- #57：元数据表单已按类别拆成多张卡片（基本信息 / 发售与价格 / 内容与链接 / 图像），
@@ -131,6 +131,11 @@
                   标签整份覆盖；清空某项输入框保存后，raw_json 与库里对应的列会一起清掉。
                   想重新抓取原站数据用动作栏右侧的刷新图标（抓取只读，不会覆盖这里的修改）。
                 </p>
+              </div>
+
+              <!-- ④ 截图（2026-12-22 用户 #76 / #56）：F11 截取的本地截图列表 + 灯箱 -->
+              <div v-else class="work-panel" role="tabpanel" aria-label="截图">
+                <WorkScreenshots :work-id="meta.work.id" :source="meta.source" />
               </div>
             </main>
           </div>
@@ -215,6 +220,7 @@ import WorkHero from '../components/works/WorkHero.vue'
 import WorkInfoPanel from '../components/works/WorkInfoPanel.vue'
 import WorkInfoSidebar from '../components/works/WorkInfoSidebar.vue'
 import WorkPlayStats from '../components/works/WorkPlayStats.vue'
+import WorkScreenshots from '../components/works/WorkScreenshots.vue'
 import WorkSubnav, { type WorkTab } from '../components/works/WorkSubnav.vue'
 import WorkTopBar from '../components/works/WorkTopBar.vue'
 import WorkImageConfirmModal from '../components/works/WorkImageConfirmModal.vue'

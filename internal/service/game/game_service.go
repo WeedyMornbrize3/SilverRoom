@@ -37,11 +37,25 @@ type SteamEnglishNameFetcher interface {
 	FetchSteamEnglishName(ctx context.Context, appID string) (string, error)
 }
 
+// GameTracker 由截图服务（internal/service/screenshot.ScreenshotService）实现：
+// GameService 在会话观测到游戏进程运行时上报「正在运行的游戏」，会话结束/丢弃/关闭时清除。
+//
+// 用接口回调而不是让 game 包 import screenshot：两个包互相独立，避免循环依赖；
+// 未注入（nil）时所有上报都是空操作。
+// 约束：所有回调都在释放 GameService.mu 之后调用，避免回调实现再间接调回本服务造成死锁。
+type GameTracker interface {
+	TrackRunningGame(source, workID, title string, pid uint32, exePath string)
+	UntrackRunningGame(source, workID string)
+	ClearTrackedGames()
+}
+
 // GameService 是暴露给前端的游戏启动服务。
 type GameService struct {
 	DB *database.SQLiteService
 	// SteamNames 可选（main.go 注入 MetaApiService）；为 nil 时跳过按英文名匹配的兜底。
 	SteamNames SteamEnglishNameFetcher
+	// Tracker 可选（main.go 注入截图服务）；为 nil 时不上报运行中的游戏。
+	Tracker GameTracker
 
 	// running 是「正在运行的游戏」缓存：key = 归一化后的 exe 绝对路径，value = 进程号。
 	//

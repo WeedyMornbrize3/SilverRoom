@@ -18,18 +18,29 @@
     <n-skeleton v-if="loading" height="100%" :sharp="true" />
     <!-- 2026-12-21 用户 #77：不用自带 autoresize（它每帧都跟着 resize，侧栏 300ms
          动态过渡时会连续触发 ECharts 重排导致卡顿）；改为监听容器尺寸 + 防抖，
-         连续变化合并成动画结束后的一次 resize。 -->
-    <VChart v-else ref="chartRef" class="stats-chart-canvas" :option="option" :autoresize="false" />
+         连续变化合并成动画结束后的一次 resize。
+         （2026-12-22 复查官方文档：vue-echarts 8.3.2 的 autoresize 支持 { throttle }
+         但只有节流、没有防抖，过渡期间仍会 resize 数次，所以保留自写尾防抖。）
+         2026-12-22：加 :key 用于「刷新时重播入场动画」—— key 变化即重建 ECharts 实例。 -->
+    <VChart
+      v-else
+      :key="renderKey"
+      ref="chartRef"
+      class="stats-chart-canvas"
+      :option="renderedOption"
+      :autoresize="false"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { NSkeleton } from 'naive-ui'
 import VChart from 'vue-echarts'
 import type { StatsChartOption } from '../../utils/echartsSetup'
 import { useThemeStore } from '../../stores/Theme'
 import { useResizeObserver } from '../../composables/useResizeObserver'
+import { injectChartReplayKey } from '../../composables/useChartReplay'
 import { baseChartOption, chartTooltip } from '../../utils/statsChart'
 
 const props = withDefaults(
@@ -48,6 +59,8 @@ const theme = useThemeStore()
 /** 图表容器 / VChart 实例引用（VChart 暴露 resize 方法） */
 const hostRef = ref<HTMLElement | null>(null)
 const chartRef = ref<{ resize: () => void } | null>(null)
+/** VChart 的 key：变化时销毁重建，入场动画从头播一遍 */
+const renderKey = ref(0)
 
 /** 防抖定时器：连续尺寸变化（侧栏 300ms 过渡 / 窗口拖动）只保留最后一次 */
 let resizeTimer: ReturnType<typeof setTimeout> | null = null
@@ -60,6 +73,52 @@ function scheduleResize(delay = 120) {
     if (!mounted || props.loading) return
     chartRef.value?.resize()
   }, delay)
+}
+
+// ===== 刷新时重播入场动画（2026-12-22）=====
+//
+// 背景：刷新时旧图保留可见，数据更新走的是 ECharts 的 update 过渡动画，
+// 不会重播入场（加载）动画；要重播只能让 ECharts 重新经历一次「首次 setOption」，
+// 做法是换 VChart 的 key 重建实例。
+//
+// 延时触发：用户要求「等容器稳定后延迟约 120ms 再重播」——
+//   ① 数据到位后先 nextTick 让 DOM 更新完；
+//   ② 如果 resize 防抖还没走完（侧栏/容器还在过渡），等它走完再重新计时；
+//   ③ 稳定后再等 120ms 才换 key，避免过渡期间重建又触发 resize 打断动画。
+//
+// 等待期间旧图保持旧 option（renderedOption 不提前更新），否则会先播半截
+// update 过渡动画、120ms 后被重建打断，看起来像卡了一下。
+const replaySource = injectChartReplayKey()
+let replayTimer: ReturnType<typeof setTimeout> | null = null
+let replayPending = false
+
+function clearReplayTimer() {
+  if (replayTimer) {
+    clearTimeout(replayTimer)
+    replayTimer = null
+  }
+}
+
+/** 排一次「容器稳定后 120ms 重播」；期间新请求会重新排队（只保留最后一次） */
+function scheduleReplay(delay = 120) {
+  replayPending = true
+  clearReplayTimer()
+  void nextTick(() => {
+    if (!mounted) return
+    replayTimer = setTimeout(() => {
+      replayTimer = null
+      if (!mounted) return
+      // 容器尺寸还在变（resize 尾防抖尚未结束）：等它走完再重新排
+      if (resizeTimer) {
+        scheduleReplay(delay)
+        return
+      }
+      replayPending = false
+      // 同一拍里换数据 + 换 key：新实例首次 setOption，播完整入场动画
+      renderedOption.value = themedOption.value
+      renderKey.value += 1
+    }, delay)
+  })
 }
 
 const hostResize = useResizeObserver(() => {
@@ -84,6 +143,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   mounted = false
+  clearReplayTimer()
   if (resizeTimer) {
     clearTimeout(resizeTimer)
     resizeTimer = null
@@ -120,8 +180,37 @@ const themedOption = computed<StatsChartOption>(() => {
   } as StatsChartOption
 })
 
-/** option 变化时不需要手动 setOption：<VChart> 自己监听 option 做增量更新 */
-const option = computed(() => themedOption.value)
+/**
+ * 真正交给 <VChart> 的 option。
+ * 平时跟随 themedOption；重播排队期间保持旧值，等换 key 那一拍才一起更新
+ * （见上面的 scheduleReplay）。用 shallowRef 是因为 option 每次都是新对象，
+ * 不需要深层响应式。
+ */
+const renderedOption = shallowRef<StatsChartOption>(themedOption.value)
+
+// 数据重载（版本号变化）→ 重播；仅 option 变化（换主题等）→ 立即更新。
+// 版本号变化发生在 statsStore.load() 同一拍里数据赋值之后，Vue 会把
+// themedOption 与版本号一起送进这里，所以先看版本号是否变了。
+watch(
+  [() => themedOption.value, () => replaySource?.value ?? 0],
+  ([nextOption, nextToken], [, prevToken]) => {
+    if (nextToken !== prevToken) {
+      // 首屏/骨架阶段（VChart 还没挂载）不排队：VChart 挂载本身就是首次入场动画
+      if (props.loading || !chartRef.value) {
+        replayPending = false
+        clearReplayTimer()
+        renderedOption.value = nextOption
+        return
+      }
+      scheduleReplay()
+      return
+    }
+    // 仅 option 变化：已经在排队重播就等重播时用最新值，否则立即更新
+    if (replayPending) return
+    renderedOption.value = nextOption
+  },
+  { flush: 'pre' },
+)
 
 watch(themeVersion, () => {
   // 主题变了：computed 会自然重算，这里只是把"依赖它"这件事写明白

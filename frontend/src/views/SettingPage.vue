@@ -20,14 +20,6 @@
         <ThemePalettePicker />
       </SettingsItem>
 
-      <!-- 玻璃效果：作品详情页那张模糊 hero 遮罩，按明暗模式分别勾选
-           （用户 2026-11-28：浅色默认不用，可以在设置里调） -->
-      <SettingsItem
-        label="玻璃效果"
-        description="作品页模糊 hero 遮罩：勾选的模式下才使用；默认只开深色"
-      >
-        <GlassEffectSelect />
-      </SettingsItem>
     </SettingsSection>
 
     <!-- 通用设置 -->
@@ -82,7 +74,6 @@ import SettingsItem from '../components/settings/SettingsItem.vue'
 import ThemeToggle from '../components/settings/ThemeToggle.vue'
 import ThemeModeSelector from '../components/settings/ThemeModeSelector.vue'
 import ThemePalettePicker from '../components/settings/ThemePalettePicker.vue'
-import GlassEffectSelect from '../components/settings/GlassEffectSelect.vue'
 import CloseActionSelect from '../components/settings/CloseActionSelect.vue'
 import LanguageSelect from '../components/settings/LanguageSelect.vue'
 import VersionInfo from '../components/settings/VersionInfo.vue'

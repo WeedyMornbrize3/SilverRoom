@@ -31,7 +31,7 @@ export interface ScannedGame {
   /** 游戏文件夹绝对路径（origin='folder' 时有） */
   folderPath?: string
   /** 元数据来源：dlsite（按名字搜索）/ steam（appid 直接取商店详情） */
-  source?: 'dlsite' | 'steam'
+  source?: 'dlsite' | 'steam' | 'vndb' | 'bangumi' | 'hikarinagi'
   /** Steam appid（source='steam' 时有） */
   appId?: string
 }

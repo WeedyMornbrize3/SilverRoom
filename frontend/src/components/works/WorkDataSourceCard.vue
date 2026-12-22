@@ -526,6 +526,12 @@ const FIELD_LABELS: Record<string, string> = {
   vndb: 'VNDB 数据',
   vndbReleases: '发行版本',
   vndbCharacters: '出场角色',
+  hikarinagi: 'Hikarinagi 数据',
+  hikarinagiCharacters: '出场角色',
+  hikarinagiStaff: '制作人员',
+  hikarinagiRelations: '关联作品',
+  hikarinagiDevelopers: '开发商',
+  hikarinagiProducers: '发行商',
 }
 
 function fieldLabel(field: string): string {

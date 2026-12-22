@@ -195,6 +195,10 @@ const searchHint = computed(() => {
       return 'Steam：按游戏名搜索（最多 10 个候选，无分页）；点「详情」核对后再入库。'
     case 'vndb':
       return 'VNDB：按标题 / 别名搜索（每页 10 条），也可输入 v17 或纯数字 17 精确抓取；点「详情」核对后再入库。'
+    case 'bangumi':
+      return 'Bangumi：按游戏名搜索（每页 20 条），也可输入纯数字条目 ID 精确抓取；未登录时 NSFW 条目受限（可在 设置 → 数据源 里 OAuth 登录）。'
+    case 'hikarinagi':
+      return 'Hikarinagi：按游戏名搜索（每页 20 条），也可输入纯数字条目 ID 精确抓取；需先在 设置 → 数据源 配置应用级授权。'
     case 'dlsite':
       return 'DLsite：支持作品名模糊搜索与 RJ / RE / VJ 编号精确抓取；点「详情」核对后再入库。'
     default: {

@@ -59,14 +59,15 @@ const (
 // quit_game_time_stamp == last_launch_at 的特征，下次 Status 看到游戏还在跑就按
 // 那个时间恢复计时（见 recoverPlaySession）。
 type playSession struct {
-	key     string
-	source  string
-	workID  string
-	started time.Time // = 启动时写进 quit_game_time_stamp 的值，本次时长的起算点
+	key      string
+	source   string
+	workID   string
+	title    string    // 作品标题（library_works.name，查不到时为 workID）；上报截图服务用
+	started  time.Time // = 启动时写进 quit_game_time_stamp 的值，本次时长的起算点
 	lastSeen time.Time // 最近一次观测到进程在跑的时间；退出时以它作为终点结算
-	path    string    // 用于进程检测的 exe 绝对路径（可能为空）
-	pid     uint32    // exe 方式启动时已知的 PID（0 = 靠扫描找）
-	seen    bool      // 是否已经观察到进程在跑（Steam 拉起慢，没见到之前不算退出）
+	path     string    // 用于进程检测的 exe 绝对路径（可能为空）
+	pid      uint32    // exe 方式启动时已知的 PID（0 = 靠扫描找）
+	seen     bool      // 是否已经观察到进程在跑（Steam 拉起慢，没见到之前不算退出）
 }
 
 // playSessionKey 归一化成「来源|编号」，与库里的定位口径一致。
@@ -102,6 +103,7 @@ func (s *GameService) beginPlaySession(source, workID string, start time.Time, p
 	// 同一作品又启动了一次（上一段还没结算）：先把上一段按"这次启动的时间"结算掉，
 	// 避免两段叠在一起；重复点击 / Steam 无进程检测时都可能走到这里。
 	if prev, ok := s.takePlaySession(key); ok {
+		s.untrackTrackedGame(prev.source, prev.workID)
 		s.settlePlaySession(prev, start)
 	}
 
@@ -110,25 +112,32 @@ func (s *GameService) beginPlaySession(source, workID string, start time.Time, p
 	if err := s.DB.MarkGameLaunched(ctx, src, workID, start); err != nil {
 		log.Printf("记录游戏启动时间失败: %v", err)
 	}
+	title := s.lookupLibraryWorkTitle(src, workID)
 
 	s.mu.Lock()
 	if s.playSessions == nil {
 		s.playSessions = make(map[string]*playSession)
 	}
 	s.playSessions[key] = &playSession{
-		key:     key,
-		source:  src,
-		workID:  workID,
-		started: start,
+		key:      key,
+		source:   src,
+		workID:   workID,
+		title:    title,
+		started:  start,
 		lastSeen: start,
-		path:    path,
-		pid:     pid,
+		path:     path,
+		pid:      pid,
 		// exe 方式下进程是我们亲手拉起来的，直接算"已见到"；
 		// Steam 方式要等扫描看到游戏进程再开始算，避免把 Steam 启动失败算成游玩。
 		seen: pid != 0,
 	}
 	s.mu.Unlock()
 
+	// exe 方式启动时 PID 已知：立刻上报截图服务（游戏窗口稍后才出现，捕获时按 PID 找窗口）；
+	// Steam 方式 pid == 0，等 watcher 首次观测到进程再上报。
+	if pid != 0 {
+		s.reportTrackedSession(key)
+	}
 	if strings.TrimSpace(path) != "" {
 		go s.watchPlaySession(key)
 	}
@@ -152,6 +161,7 @@ func (s *GameService) recoverPlaySession(source, workID string, stats database.G
 		return
 	}
 	key := playSessionKey(src, workID)
+	title := s.lookupLibraryWorkTitle(src, workID)
 
 	s.mu.Lock()
 	if s.playSessions == nil {
@@ -162,18 +172,22 @@ func (s *GameService) recoverPlaySession(source, workID string, stats database.G
 		return
 	}
 	s.playSessions[key] = &playSession{
-		key:     key,
-		source:  src,
-		workID:  workID,
-		started: stats.LastLaunchAt,
+		key:      key,
+		source:   src,
+		workID:   workID,
+		title:    title,
+		started:  stats.LastLaunchAt,
 		lastSeen: time.Now(),
-		path:    path,
-		pid:     pid,
+		path:     path,
+		pid:      pid,
 		// 已经确认在运行（调用方刚检测过），可以直接按"见到进程"处理
 		seen: true,
 	}
 	s.mu.Unlock()
 
+	if pid != 0 {
+		s.reportTrackedSession(key)
+	}
 	if strings.TrimSpace(path) != "" {
 		go s.watchPlaySession(key)
 	}
@@ -208,6 +222,7 @@ func (s *GameService) ServiceShutdown(ctx context.Context, options application.S
 
 	for _, key := range keys {
 		if sess, ok := s.takePlaySession(key); ok {
+			s.untrackTrackedGame(sess.source, sess.workID)
 			// 还没看到过进程（Steam 启动失败 / 应用退出时游戏还没起来）：
 			// 没有可结算的游玩时间，直接丢弃，别把等待时间写进库。
 			if !sess.seen {
@@ -215,6 +230,10 @@ func (s *GameService) ServiceShutdown(ctx context.Context, options application.S
 			}
 			s.settlePlaySession(sess, now)
 		}
+	}
+	// 清空截图服务的运行跟踪（其内部会注销 F11 全局热键）。
+	if s.Tracker != nil {
+		s.Tracker.ClearTrackedGames()
 	}
 	return nil
 }
@@ -313,6 +332,8 @@ func (s *GameService) observePlaySession(key string, now time.Time) playObservat
 		} else {
 			s.touchPlaySession(key, pid, now)
 		}
+		// 上报截图服务（幂等刷新 PID / 最近观测时间）；必须在释放 s.mu 之后调用。
+		s.reportTrackedSession(key)
 		return playObservation{active: true, running: true, pid: pid}
 	}
 
@@ -326,6 +347,7 @@ func (s *GameService) observePlaySession(key string, now time.Time) playObservat
 			quitAt = now
 		}
 		if taken, ok := s.takePlaySession(key); ok {
+			s.untrackTrackedGame(taken.source, taken.workID)
 			s.settlePlaySession(taken, quitAt)
 		}
 		return playObservation{}
@@ -364,8 +386,50 @@ func (s *GameService) touchPlaySession(key string, pid uint32, seenAt time.Time)
 // dropPlaySession 丢弃一个会话且不写任何游玩记录（外部进程 / 启动失败）。
 func (s *GameService) dropPlaySession(key string) {
 	if sess, ok := s.takePlaySession(key); ok {
+		s.untrackTrackedGame(sess.source, sess.workID)
 		s.forgetRunning(sess.path)
 	}
+}
+
+// reportTrackedSession 把会话当前的运行信息上报给截图服务（Tracker 为 nil 时跳过）。
+// 必须在释放 s.mu 之后调用：Tracker 实现可能注册全局热键 / 触发其它锁。
+func (s *GameService) reportTrackedSession(key string) {
+	if s.Tracker == nil {
+		return
+	}
+	sess, ok := s.peekPlaySession(key)
+	if !ok || sess.pid == 0 {
+		return
+	}
+	title := strings.TrimSpace(sess.title)
+	if title == "" {
+		title = sess.workID
+	}
+	s.Tracker.TrackRunningGame(sess.source, sess.workID, title, sess.pid, sess.path)
+}
+
+// untrackTrackedGame 通知截图服务某个作品的会话已结束/被丢弃。
+func (s *GameService) untrackTrackedGame(source, workID string) {
+	if s.Tracker == nil {
+		return
+	}
+	s.Tracker.UntrackRunningGame(source, workID)
+}
+
+// lookupLibraryWorkTitle 从 library_works.name 取作品标题；查不到 / 出错时回退 workID。
+func (s *GameService) lookupLibraryWorkTitle(source, workID string) string {
+	title := ""
+	if s.DB != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if row, err := s.DB.FindLibraryWork(ctx, source, workID); err == nil && row != nil {
+			title = strings.TrimSpace(row.Name)
+		}
+	}
+	if title == "" {
+		title = workID
+	}
+	return title
 }
 
 // settlePlaySession 把会话写进库：新的退出时间 + 本次秒数 + 按天日桶。

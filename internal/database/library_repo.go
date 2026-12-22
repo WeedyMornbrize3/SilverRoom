@@ -28,9 +28,11 @@ import (
 // SourceDLsite / SourceSteam 是当前支持的元数据来源标识。
 // 加新来源时在这里补常量，入库时把 source 传进来即可（表结构来源无关）。
 const (
-	SourceDLsite = "dlsite"
-	SourceSteam  = "steam" // Steam 商店（appid 当编号），封面取本机 appcache\librarycache
-	SourceVNDB   = "vndb"  // VNDB（vndbid 当编号，如 v17），元数据来自 Kana API
+	SourceDLsite     = "dlsite"
+	SourceSteam      = "steam"      // Steam 商店（appid 当编号），封面取本机 appcache\librarycache
+	SourceVNDB       = "vndb"       // VNDB（vndbid 当编号，如 v17），元数据来自 Kana API
+	SourceBangumi    = "bangumi"    // Bangumi（subject id 当编号，如 12345），元数据来自 api.bgm.tv v0
+	SourceHikarinagi = "hikarinagi" // Hikarinagi（galgame id 当编号），元数据来自 api.hikarinagi.org v3
 )
 
 // LaunchMode* 是「怎么启动这个游戏」的取值（library_works.launch_mode）：

@@ -163,14 +163,14 @@ func WithTagLimit(n int) MetaOption {
 // NewMetaService 创建一个抓取服务；不传选项时用默认客户端与标签上限。
 func NewMetaService(options ...MetaOption) *MetaService {
 	s := &MetaService{
-		client:   &http.Client{Timeout: defaultTimeout},
+		client:   newMetaHTTPClient(defaultTimeout),
 		tagLimit: defaultTagLimit,
 	}
 	for _, opt := range options {
 		opt(s)
 	}
 	if s.client == nil {
-		s.client = &http.Client{Timeout: defaultTimeout}
+		s.client = newMetaHTTPClient(defaultTimeout)
 	}
 	return s
 }

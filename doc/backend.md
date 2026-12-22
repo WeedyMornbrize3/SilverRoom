@@ -168,6 +168,13 @@
 
 ## 前端可调用的绑定
 
+## 截图服务 `internal/service/screenshot/`（`ScreenshotService`，2026-12-22 新增）
+
+- 口径：F11 全局热键**仅在本应用通过 `GameService.Launch` 启动的游戏运行期间**注册（`GameTracker` 接口回调，游戏退出/会话结算/关闭时注销）；只截当前游戏窗口客户区（PrintWindow `PW_RENDERFULLCONTENT` 优先，失败/全黑回退屏幕 BitBlt）；保存到 `%USERPROFILE%\Pictures\SilverRoom\<作品标题>\<标题>_YYYYMMDD_HHmmss.png`（标题清洗 + `app_settings` 记录 `screenshots.dir.<source>|<workID>` 文件夹映射，标题改名不丢旧图）。
+- 导出方法：`List(ctx, workID, source)`（缩略图 360px JPEG data URL + 原图宽高）、`Read(ctx, path)`（原图 data URL，校验路径在根目录内）、`Delete(ctx, path)`、`OpenFolder(ctx, workID, source)`、`CaptureNow(ctx)`（调试/测试用；无运行中游戏返回 `saved=false`）；另实现 `TrackRunningGame` / `UntrackRunningGame` / `ClearTrackedGames` / `ServiceShutdown` 供 `GameService` 与 Wails 关闭钩子调用。
+- 事件：`screenshot-saved`（`{path,title,source,workId,name}`）、`screenshot-error`（`{message}`）；前端 `App.vue` 监听弹 toast，`WorkScreenshots` 监听刷新列表。
+- 依赖：`golang.org/x/sys/windows`（RegisterHotKey / EnumWindows / GDI）与 `golang.org/x/image/draw`（缩略图缩放），未新增依赖；非 Windows 有 `_other.go` 空实现。
+
 `frontend/bindings/SilverRoom/internal/service/`（**自动生成，勿手改**）
 - `TodoService.*`：`Create, GetByID, GetAll, GetByStatus, Update, ToggleComplete, Delete, DeleteAll, GetStats`
 - `WindowService.*`：`MinimizeWindow, ToggleMaximizeWindow, CloseWindow, IsWindowMaximised`
@@ -175,3 +182,30 @@
 - `DialogService.*`：`PickDirectory`
 
 导出名规则：Go 方法名首字母大写即前端函数名。
+
+## 数据源授权（OAuth，2026-12-22）
+
+文件：`internal/service/getMeta/source_auth.go`（令牌存取 / 换取 / 刷新 / DPAPI 加解密入口）、
+`internal/service/getMeta/secret_dpapi_windows.go`（`CryptProtectData` 封装，非 Windows 为 `secret_dpapi_other.go`）、
+`internal/service/settings_source_auth.go`（保存/读取/授权/登出状态 + 本机回调转发服务）、
+`internal/service/oauth_protocol_windows.go`（写 `HKCU\Software\Classes\<scheme>` 协议注册）、
+`main.go`（启动时识别 `silverroom://` 回调参数并转发给等待中的实例）。
+
+- 两个来源都是用户级授权码流程：Bangumi（bgm.tv OAuth）与 Hikarinagi（OIDC + PKCE S256，公共客户端）。
+- 回调按来源区分（`getmeta.RedirectURIForSource`）：Hikarinagi = `silverroom://callback`（浏览器唤起第二个进程 POST 到 `127.0.0.1:47820/oauth/relay` 后立即退出，不启用 Wails 全局单实例）；Bangumi = `http://127.0.0.1:47820/callback`（等待时临时监听 `/callback` 并直接返回中文结果页）。两种回调形态代码都支持。
+- 取消与端口释放：`SettingsService.CancelAuthorizeSource` 投递取消并等待流程收尾；超时/回调/取消都会立即关闭监听并清空 pending，之后才换令牌；`AuthorizeSource` 开始前先取消残留流程。前端等待期间显示「取消授权」按钮。
+- 后端默认 HTTP 客户端 `newMetaHTTPClient` 自动跟随代理：先环境变量，否则 Windows 系统代理（`http_proxy_windows.go` 读注册表 Internet Settings，回环直连）；`getMeta` 的 DLsite/Steam/VNDB/Bangumi/Hikarinagi 与令牌端点共用。
+- Hikarinagi 固定配置（更换应用时只改 `source_auth.go` 顶部常量并同步控制台）：
+  - `HikarinagiPublicClientID = "hkn_GgvUt6hQBr82ubbi"`（测试用公共客户端 ID，非密钥）
+  - `HikarinagiRedirectURI = "silverroom://callback"`、`BangumiRedirectURI = "http://127.0.0.1:47820/callback"`（控制台需登记对应地址）
+  - `HikarinagiDefaultScope = "openid profile offline_access catalog:full"`（授权 URL 自动带 `prompt=consent`）
+  - 授权端点 `HikarinagiAuthorizeURL`、令牌端点 `HikarinagiTokenURL`、撤销端点 `HikarinagiRevokeURL`（包级变量，单测可覆盖）
+- Bangumi：`BangumiOAuthAuthorizeURL` / `BangumiOAuthTokenURL`；refresh 必须带 `redirect_uri`；登录后用 `GET /v0/me` 取昵称与头像。
+- 应用凭据（`oauth_credentials.go` + 本机隐藏文件）：`BangumiBuiltinAppID / BangumiBuiltinAppSecret / HikarinagiBuiltinClientID` 是 var，支持 `-ldflags -X` 注入；本机隐藏文件 `oauth_credentials.local.go`（已被 `.gitignore` 忽略，绝不提交 GitHub）的 `init()` 负责填入真实值，模板见 `oauth_credentials.local.go.example`。`BangumiEffectiveCredentials()` / `HikarinagiEffectiveClientID()` 优先用内置值，未内置时分别退回设置里保存的 App ID/Secret 与 `source_auth.go` 的测试常量；内置 Secret 不会写进数据库。设置页已隐藏所有开发者配置（Client ID/Secret/回调/scope），只保留授权状态与授权/重新授权/退出登录按钮。
+- 令牌端点认证：公共客户端只传 `client_id`（不带 Basic / client_secret）；Hikarinagi refresh_token 每次轮换并覆盖保存；
+  `invalid_grant` 等失效错误会清掉本地令牌，网络错误保留令牌以便重试。
+- 存储：`app_settings` 的 `sources.auth.bangumi` / `sources.auth.hikarinagi`；`clientSecret / accessToken / refreshToken / idToken`
+  落库前用 Windows DPAPI（当前用户）加密成 `dpapi:<base64>`，读取时自动解密；无前缀的旧明文值兼容读取。
+  `SourceAuthConfig` 另存 `accountName / accountAvatar / userId` 供设置页展示（非敏感）。
+- 安全口径：`GetSourceAuth` / `SourceAuthState` 绝不返回 secret 或任何 token；token 交换与刷新只由后端 HTTPS 请求完成；
+  Bangumi App Secret 与 Hikarinagi Client ID 由本地隐藏文件提供（不进仓库、设置页不展示），公共客户端 ID 不是密钥。

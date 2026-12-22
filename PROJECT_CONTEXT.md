@@ -90,7 +90,7 @@ components/
                                 TagSharePieChart / WorkSharePieChart / TagWordCloud / WorkRankList / StatsSplitBar
   todo/                         TodoList / TodoInput / TodoItem / TodoStats / FilterBar / FilterChipGroup
   settings/                     SettingsPage(壳) / SettingsSection / SettingsItem / ThemePalettePicker / ThemeModeSelector /
-                                ThemeToggle / GlassEffectSelect / CloseActionSelect / LanguageSelect(占位) / TagLimitInput / CacheCleanup / VersionInfo
+                                ThemeToggle / CloseActionSelect / LanguageSelect(占位) / TagLimitInput / CacheCleanup / VersionInfo
 utils/                          storage（localStorage 封装）、ripple（全站按钮波纹）、scrollFade（v-scroll-fade）、
                                 dropdownMenu（richOption + 富行渲染）、toast、color、clipboard、metaFormat、
                                 statsChart（时长格式/主题取色/tooltip 底座）、chartColors（10 色图表调色）、
@@ -109,7 +109,27 @@ styles/                         global.css（全局规则/动画/naive 覆盖）
   SetWorkImage·SetWorkImageData·RemoveWorkImage（换图/裁剪写 covers/、原图备份 `.orig`）/ WorkImageCropSource /
   PickImageFile / UpdateTags 等。
 - **MetaApiService**：fetch / search / multiSearch（流式：谁先返回先显示）/ fetchSteamStats / fetchVndb 等；
-  `getMeta/sources.go` 用 `SourceAdapter{ID,Label,NormalizeID,LooksLikeID,Fetch,Search,Match}` 注册 DLsite / Steam / VNDB。
+  `getMeta/sources.go` 用 `SourceAdapter{ID,Label,NormalizeID,LooksLikeID,Fetch,Search,Match}` 注册 DLsite / Steam / VNDB / Bangumi / Hikarinagi。
+  - Bangumi（`getMeta/bangumi.go`，api.bgm.tv v0）：匿名可读公开条目（NSFW 受限）；OAuth 授权码登录后带 Bearer（`settings_source_auth.go`，回调 `http://127.0.0.1:47820/callback`，令牌自动 refresh 且刷新时带 redirect_uri，登录后 GET /v0/me 取昵称+头像）；编号纯数字 subject id；字段映射 name/name_cn、infobox 开发/发行、tags、rating/2。
+  - Hikarinagi（`getMeta/hikarinagi.go`，api.hikarinagi.org v3）：用户级 OAuth 授权码 + PKCE（公共客户端，scope `openid profile offline_access catalog:full`，令牌 1h、refresh 每次轮换，401 失效重试）；编号纯数字 galgame id；封面 covers[0]、截图 images[]、tags 按 likes、rating/2；除详情 `/galgames/{id}` 外还会抓 `/characters /staff /relations /developers /producers` 五个附加端点（各自容错），存 raw_json 的 `hikarinagiCharacters / hikarinagiStaff / hikarinagiRelations / hikarinagiDevelopers / hikarinagiProducers`；统一表补 maker/makerId/price/currency 与 outline（原名/别名/平台/游戏类型/引擎/发售状态/开发状态）；补源逻辑与 VNDB 附加区块同口径（`sourceExtraFields`）。
+  - 授权配置/令牌存 app_settings（`sources.auth.bangumi` / `sources.auth.hikarinagi`），敏感字段用 Windows DPAPI 加密（`dpapi:` 前缀）；`SettingsService.GetSourceAuth/SaveSourceAuth/AuthorizeSource/LogoutSource` 供设置页授权表单调用（不回传 secret/token）。
+
+### OAuth 与数据源授权（2026-12-22）
+
+- 两个来源都是**用户级**授权码流程：打开系统浏览器 → 用户在官方页面登录授权 → 浏览器跳回控制台登记的回调地址：
+  - **Bangumi**：回环 `http://127.0.0.1:47820/callback`（等待时临时监听 `/callback` 并返回中文结果页）；
+  - **Hikarinagi**：自定义协议 `silverroom://callback`（`internal/service/oauth_protocol_windows.go` 写 `HKCU\Software\Classes\silverroom`；浏览器唤起的第二个进程在 `main.go` 识别参数并 POST 到 `127.0.0.1:47820/oauth/relay` 后退出；**不启用 Wails 全局单实例**，保留多窗口 / MCP 双实例测试）。
+- 取消/重试：等待授权期间前端有「取消授权」按钮（`SettingsService.CancelAuthorizeSource`），取消或超时/拿到回调后立即关闭 `127.0.0.1:47820` 监听并清空 pending，再换令牌；下次 `AuthorizeSource` 也会先取消上一次残留流程，保证端口不被长时间占用。
+- 后端 HTTP 客户端（`getMeta/http_proxy*.go`）自动跟随代理：先看 `HTTP(S)_PROXY` 环境变量，否则读 Windows 系统代理（注册表 `Internet Settings` 的 `ProxyEnable/ProxyServer/ProxyOverride`），回环地址永远直连；解决浏览器走系统代理而 Go 后端直连导致令牌接口超时的问题。
+- **更换 Hikarinagi 应用时改这些位置**（都在 `internal/service/getMeta/source_auth.go` 顶部常量 + 对应控制台登记）：
+  - `HikarinagiPublicClientID = "hkn_GgvUt6hQBr82ubbi"`：公共客户端 client_id（当前为测试应用；client_id 不是密钥）。
+  - `HikarinagiRedirectURI = "silverroom://callback"` / `BangumiRedirectURI = "http://127.0.0.1:47820/callback"`：各自的回调地址（与对应控制台登记逐字符一致；`RedirectURIForSource()` 按来源取）。
+  - `HikarinagiDefaultScope = "openid profile offline_access catalog:full"`：用户级 scope（控制台要先勾同样的 scope；带 offline_access 时授权 URL 会带 `prompt=consent`）。
+- Hikarinagi 控制台：创建应用 → 客户端类型选**公共客户端** → 回调地址填 `silverroom://callback` → 勾选 `openid / profile / offline_access / catalog:full` → 先配回调再开授权码流程。Bangumi：回调地址填 `http://127.0.0.1:47820/callback`，应用凭据已内置（见下）。
+- **应用凭据全部内置在隐藏文件**（用户 2026-12-22 决定）：`getMeta.BangumiBuiltinAppID / BangumiBuiltinAppSecret / HikarinagiBuiltinClientID` 由被 `.gitignore` 忽略的本地文件 `internal/service/getMeta/oauth_credentials.local.go` 的 `init()` 填充（模板 `oauth_credentials.local.go.example` 在仓库里；也可用 `-ldflags -X` 注入）；设置页已隐藏所有开发者配置（App ID/Secret 输入、回调地址、scope、Client ID 展示），只保留授权状态 + 授权登录 / 重新授权 / 退出登录。修改凭据只改这个本地文件（或重建时注入）；注意二进制可被反编译，公开分发风险由项目自行承担。
+- 账号展示：Bangumi 用 `/v0/me`，Hikarinagi 解析 ID token 的 `profile` 声明（nickname/name/preferred_username/picture），校验 `nonce`；用户名/头像存 `SourceAuthConfig.AccountName / AccountAvatar`。
+- 图标：Hikarinagi 官方 `https://www.hikarinagi.org/brand/hikarinagi-icon.webp`、Bangumi 官网 favicon，缩到 48×48 PNG 内联在 `frontend/src/assets/sources/officialIcons.ts`；`SourceIcon.vue` 的 `iconMode: 'image'` 原色 `<img>` 显示（品牌规范禁止改色）。作品信息栏按 Hikarinagi 品牌要求显示「数据来源 Hikarinagi」并链接条目页。
+- 参考资料：Hikarinagi `https://www.hikarinagi.org/developers/guide/user-flow`、`/guide/scopes`、`/guide/tokens`、`/guide/brand`；Bangumi `https://github.com/bangumi/api/blob/master/docs-raw/How-to-Auth.md` 与 `user agent.md`。
 - **ScanService**：扫描目录/Steam 库（层级 depth：默认 1 不记住，超深返回 err）/ 拖入 exe。
 - **GameService**：launch（steam://rungameid 或 exe）/ status / running 检测（Toolhelp+QueryFullProcessImageName）/ openGameFolder / pickExecutable。
 - **StatsService**：按区间统计（总览 / 日桶 / 小时桶 / 标签计数 / 作品时长排名）；区间补洞在后端做；
@@ -163,7 +183,8 @@ styles/                         global.css（全局规则/动画/naive 覆盖）
 
 - `fullBleed` 页面，`max-width` 无；整页滚动 `.work-scroll`（隐藏滚动条，`workpage` 容器）。
 - 布局：`WorkHero`（全幅 hero，平均色 → `--work-dyn-base/bg/card/border` 动态配色；左叠层信息 + 右 2:3 封面 260px；#actions 插槽放 `WorkTopBar` + 收藏占位按钮；右键菜单换/裁剪 hero）
-  → `WorkSubnav`（sticky 58px 下划线 tab：作品信息/游戏统计/编辑；无迷你封面/无状态徽章）
+  → `WorkSubnav`（sticky 58px 下划线 tab：作品信息/游戏统计/编辑/截图；无迷你封面/无状态徽章）
+  → 截图 tab = `WorkScreenshots`（缩略图网格 + 灯箱：FLIP 放大 300ms / 关闭 240ms / 切图 180ms 淡入、← → 切换、Esc、删除二次确认、打开文件夹；数据来自 `screenshotService.ts`）
   → `.work-below`（info tab 为 300px 左栏 + 右主栏；其它 tab 单栏）：
     - `WorkInfoSidebar`（作品信息表 / 库与游玩 / 标签 / 同社团作品 / 制作信息 VNDB；sticky，超长内部滚）
     - `WorkInfoPanel`（简介 + 我的评价/网上评分 + 展开收起 / 信息表 / 短评 / 出场角色）

@@ -92,6 +92,13 @@ export interface WorkMeta {
   vndb?: VndbVn
   vndbReleases?: VndbRelease[]
   vndbCharacters?: VndbCharacter[]
+  /** Hikarinagi 源专有：本体原始数据 + 角色/制作人员/关联作品/开发商/发行商（详情页附加区块读取） */
+  hikarinagi?: Record<string, unknown>
+  hikarinagiCharacters?: HikarinagiCharacterEntry[]
+  hikarinagiStaff?: HikarinagiStaffEntry[]
+  hikarinagiRelations?: HikarinagiRelationEntry[]
+  hikarinagiDevelopers?: HikarinagiDeveloper[]
+  hikarinagiProducers?: HikarinagiProducerEntry[]
   /** VNDB 原始平均分（未加权，0–100）；webRating 用的是贝叶斯 rating/20 */
   averageRating?: number
   [key: string]: unknown
@@ -232,6 +239,75 @@ export interface VndbCharacter {
   gender?: string[] | null
   vns?: Array<{ id: string; role?: string; spoiler?: number }>
   traits?: VndbCharacterTrait[]
+}
+
+/** Hikarinagi 媒体对象（封面 / 截图 / 角色图 / 厂商 logo 共用） */
+export interface HikarinagiMedia {
+  url: string
+  width?: number
+  height?: number
+  thumb_hash?: string
+  kind?: string
+  language?: string
+  sexual?: number
+  violence?: number
+  votes?: number
+}
+
+export interface HikarinagiEntityRef {
+  id: number
+  name: string
+  trans_name?: string
+  image?: HikarinagiMedia | null
+}
+
+export interface HikarinagiCharacterEntry {
+  role?: string
+  character: HikarinagiEntityRef
+  actors?: HikarinagiEntityRef[]
+}
+
+export interface HikarinagiStaffEntry {
+  code?: string
+  role?: string
+  person: HikarinagiEntityRef
+}
+
+export interface HikarinagiRelationEntry {
+  relation?: string
+  galgame: {
+    id: number
+    origin_title?: string
+    trans_title?: string
+    nsfw?: boolean
+    release_date?: string | null
+    release_date_precision?: string | null
+    covers?: HikarinagiMedia[]
+  }
+}
+
+export interface HikarinagiProducerEntry {
+  code?: string
+  note?: string
+  role?: string
+  producer: HikarinagiEntityRef
+}
+
+export interface HikarinagiDeveloper {
+  id: number
+  name: string
+  aliases?: string[]
+  country?: string
+  established?: string | null
+  established_precision?: string | null
+  intro?: string | null
+  trans_intro?: string | null
+  en_intro?: string | null
+  logo?: HikarinagiMedia | null
+  note?: string
+  organization_type?: string | null
+  type?: string | null
+  website?: string | null
 }
 
 export interface SearchCandidate {

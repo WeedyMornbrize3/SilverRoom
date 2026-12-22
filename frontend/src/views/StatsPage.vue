@@ -303,7 +303,7 @@
               <n-scrollbar v-else class="stats-ranks-scroll flex-1 min-h-0">
                 <WorkRankList
                   :ranks="stats.ranks"
-                  :loading="stats.loading && !stats.loaded"
+                  :loading="stats.loading"
                   @select="openRankWork"
                 />
               </n-scrollbar>
@@ -321,6 +321,7 @@ import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { NButton, NGi, NGrid, NScrollbar, NSplit, NTooltip } from 'naive-ui'
 import { useStatsSplit } from '../composables/useStatsSplit'
+import { provideChartReplayKey } from '../composables/useChartReplay'
 import AppDatePicker from '../components/ui/AppDatePicker.vue'
 import SourceSelect from '../components/ui/SourceSelect.vue'
 import StatsCard from '../components/stats/StatsCard.vue'
@@ -347,6 +348,8 @@ import {
 } from '../utils/statsFormat'
 
 const stats = useStatsStore()
+// 图表重播信号（2026-12-22）：stats.load() 每次完成让本页子树里的 ECharts 重播入场动画
+provideChartReplayKey(computed(() => stats.loadVersion))
 const router = useRouter()
 const meta = useMetaStore()
 const library = useLibraryStore()

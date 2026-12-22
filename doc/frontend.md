@@ -27,7 +27,7 @@
 
 | Store | 负责 |
 | --- | --- |
-| `App.ts` (`useAppStore`) | 关闭行为 `close-action`、标签显示数 `tag-limit`、玻璃效果明暗开关 `glass-effect`、旧 `works-split` 兼容字段；偏好走 `utils/storage.ts` |
+| `App.ts` (`useAppStore`) | 关闭行为 `close-action`、标签显示数 `tag-limit`、旧 `works-split` 兼容字段；偏好走 `utils/storage.ts`（2026-12-22 起玻璃效果开关及相关逻辑已彻底移除） |
 | `Sidebar.ts` (`useSidebarStore`) | 折叠状态（`sidebar-collapsed`）、宽度常量 72 / 250 |
 | `Theme.ts` (`useThemeStore`) | 主题模式 `theme-mode`、四色主题 `theme-id`、自定义四色 `theme-custom`；`applyTheme` 写 CSS 变量；`themeSignature` 供图表/naive 响应换肤 |
 | `todoStore.ts` | TODO 列表/统计/筛选/拖拽排序（`sort_order`）、草稿由 TodoInput 自己读写 `todo-draft` |
@@ -68,9 +68,11 @@
 ### `layout/`
 `MainLayout.vue`（`layouts/`）组合 `TitleBar` + `Sidebar` + `router-view`；`SidebarBrand` 读 `config/brand.ts`。
 
+> 2026-12-22 侧栏折叠动画（#95）：`.content-viewport`（可见视口，`overflow-hidden`）宽度随侧栏槽位 300ms 过渡；`.content-sizer`（排布画布）宽度立刻取「窗口宽 − 目标侧栏宽」，页面内 `@container` 断点/网格/分栏在点击瞬间按目标宽度排好，动画期间不变——折叠时右侧被裁切、展开时右侧留白逐渐收窄，条目位置与宽高不再逐帧重排。
+
 ### `ui/`
 - `SegmentedControl.vue`：分段滑块（互斥 2~5 项；键盘可达、滑块指示条），供 stats/todo/library 工具条使用。
-- `SourceIcon.vue`：数据源本地图标（CSS mask + currentColor）。
+- `SourceIcon.vue`：数据源本地图标；Steam / DLsite / VNDB 用 CSS mask + currentColor，Bangumi / Hikarinagi 用官网原色图标 `<img>`（`officialIcons.ts` 内联的 48×48 PNG，不改色）。
 - `AppSelect.vue` / `AppDatePicker.vue`：统一 `to="body"`、默认 `size="large"`；`AppDatePicker` 的 `capsule` 提供 999px 胶囊圆角。
 - `SourceSelect.vue`：数据源下拉（LIBRARY_SOURCES + SourceIcon，`include-all` 加「全部来源」）。
 
@@ -87,7 +89,8 @@
 | `WorkPlayStats.vue` | 游戏统计 tab（总览 4 格 + 时间运行分析 + 单日运行时长 split） |
 | `WorkEditorForm.vue`、`MetaTagEditor.vue` | 编辑 tab：元数据表单（打补丁保存）、标签编辑 |
 | `WorkVndbDetails.vue` | VNDB 发行版本 / 制作人员 / 关联作品 / 出场角色 |
-| `WorkSubnav.vue` | 吸顶 tab 条（作品信息/游戏统计/编辑） |
+| `WorkSubnav.vue` | 吸顶 tab 条（作品信息/游戏统计/编辑/截图） |
+| `WorkScreenshots.vue` | 截图 tab：缩略图网格 + 图片灯箱（FLIP 放大/左右切换/删除/Esc）+ 打开文件夹（`services/screenshotService.ts`） |
 | `WorkInfoSidebar.vue` | 左窄栏：作品信息 / 库与游玩 / 标签 / 同社团 / 制作信息 |
 | `WorkInfoPanel.vue` | 作品信息 tab 右主栏：简介评分 / 信息表 / 短评 / 出场角色 |
 | `WorkImageConfirmModal.vue` / `WorkImageCropModal.vue` | 换图确认 / 裁剪弹窗（封面 2:3 或 hero 自由+快捷比例） |
@@ -97,13 +100,15 @@
 `LibraryHeroCarousel`（最近游玩 hero 轮播）、`LibraryToolbar`（搜索/数量/操作/添加游戏）、`LibraryGrid`（骨架屏/卡片/空态）、`LibraryCard`（单卡 + 水纹）、`LibraryBatchBar`（批量胶囊，Teleport body）、`LibraryAddGameModal`（扫描/手动搜索）、`LibraryContextMenu`（右键菜单）、`LibraryFilterDrawer`（筛选抽屉）、`ScanPanel`（扫描面板）、`TagFilterInput`（标签多选输入）、`FilterChipMultiGroup`（多选 chip 组）。
 
 ### `stats/`
-`StatsChart`（唯一图表出口，主题重置 + base/tooltip 合并）、`StatsCard`（MetaSection + fill）、`StatsStatCell`（总览数字格）、`StatsTimeAnalysisCard`（时间运行分析卡片）、`StatsDayDurationCard`（单日运行时长卡片）、`DayDurationChart`、`DayHeatmapChart`、`HourDistributionChart`、`WeekdayDurationChart`、`TagSharePieChart`、`WorkSharePieChart`、`TagWordCloud`、`WorkRankList`、`StatsSplitBar`（1px 可拖分割条）。
+`StatsChart`（唯一图表出口，主题重置 + base/tooltip 合并）、`StatsCard`（MetaSection + fill）、`StatsStatCell`（总览数字格）、`RollingNumber`（逐位数字滚动，460ms / cubic-bezier(.2,.8,.25,1) / 闪品牌色 + 2px 回弹，reduced-motion 直接落定）、`StatsTimeAnalysisCard`（时间运行分析卡片）、`StatsDayDurationCard`（单日运行时长卡片）、`DayDurationChart`、`DayHeatmapChart`、`HourDistributionChart`、`WeekdayDurationChart`、`TagSharePieChart`、`WorkSharePieChart`、`TagWordCloud`、`WorkRankList`（刷新时 30ms/行 stagger 淡入上移）、`StatsSplitBar`（1px 可拖分割条）。
 
 ### `todo/`
 `TodoList`（列表容器/筛选/拖拽/批量）、`TodoInput`（标题+描述+草稿）、`TodoItem`（卡片）、`TodoStats`、`FilterBar`、`FilterChipGroup`（单选 chip 组，UnoCSS shortcut 提供 `.filter-label`）。
 
 ### `settings/`
-`SettingsPage`（页面外壳）、`SettingsSection` / `SettingsItem`、`ThemePalettePicker`（四色圆盘 + 自定义）、`ThemeModeSelector` / `ThemeToggle`、`GlassEffectSelect` / `CloseActionSelect` / `LanguageSelect`（占位）/ `TagLimitInput` / `CacheCleanup` / `VersionInfo`。
+`SettingsPage`（页面外壳）、`SettingsSection` / `SettingsItem`、`ThemePalettePicker`（四色圆盘 + 自定义）、`ThemeModeSelector` / `ThemeToggle`、`CloseActionSelect` / `LanguageSelect`（占位）/ `TagLimitInput` / `CacheCleanup` / `VersionInfo`、`SourceSettingsPanel`（数据源开关/顺序 + Bangumi / Hikarinagi 用户级 OAuth 授权区：只显示授权状态+授权登录/重新授权/退出登录，隐藏全部开发者配置（凭据/回调/scope）；`GlassEffectSelect` 已随玻璃效果设置一起移除）。
+
+`WorkHikarinagiDetails.vue`：Hikarinagi 附加区块（角色+声优 / 制作人员 / 开发发行 / 关联作品，样式对齐 `WorkVndbDetails.vue`）；`WorkInfoPanel` 主栏放角色，`WorkInfoSidebar` 左栏放制作信息。
 
 ## Utils（`src/utils/`）
 

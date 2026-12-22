@@ -87,6 +87,61 @@ func TestApplySupplementFromStoredCandidate(t *testing.T) {
 	}
 }
 
+func TestApplySupplementFromHikarinagiExtras(t *testing.T) {
+	db := newTestDB(t)
+	svc := &LibraryService{DB: db}
+	ctx := context.Background()
+
+	blob, _ := json.Marshal(map[string]any{
+		"id":   "RJ00000002",
+		"name": "主作品二",
+	})
+	if err := db.UpsertLibraryWork(ctx, &model.LibraryWork{
+		Source:  database.SourceDLsite,
+		WorkID:  "RJ00000002",
+		Name:    "主作品二",
+		RawJSON: string(blob),
+	}); err != nil {
+		t.Fatalf("准备主记录失败: %v", err)
+	}
+	seedSupplementWork(t, db, database.SourceHikarinagi, "42", `{
+		"id":"42",
+		"name":"Hikari 名称",
+		"maker":"Hikari 开发商",
+		"hikarinagi":{"id":42},
+		"hikarinagiCharacters":[{"role":"MAIN","character":{"id":1,"name":"A"}}],
+		"hikarinagiStaff":[{"role":"SCENARIO","person":{"id":2,"name":"B"}}],
+		"hikarinagiRelations":[{"relation":"SEQUEL","galgame":{"id":43}}],
+		"hikarinagiDevelopers":[{"id":5,"name":"Hikari 开发商"}],
+		"hikarinagiProducers":[{"role":"PUBLISHER","producer":{"id":6,"name":"P"}}]
+	}`)
+
+	got, err := svc.ApplySupplement(ctx, ApplySupplementRequest{
+		WorkID:           "RJ00000002",
+		Source:           database.SourceDLsite,
+		SupplementSource: database.SourceHikarinagi,
+		SupplementWorkID: "42",
+	})
+	if err != nil {
+		t.Fatalf("ApplySupplement 失败: %v", err)
+	}
+	if got["maker"] != "Hikari 开发商" {
+		t.Errorf("maker 应被补上: %v", got["maker"])
+	}
+	for _, field := range []string{
+		"hikarinagi", "hikarinagiCharacters", "hikarinagiStaff",
+		"hikarinagiRelations", "hikarinagiDevelopers", "hikarinagiProducers",
+	} {
+		if _, ok := got[field]; !ok {
+			t.Errorf("Hikarinagi 附加区块 %s 应被补上", field)
+		}
+	}
+	filled, ok := got["filledFrom"].(map[string]any)
+	if !ok || filled["hikarinagiCharacters"] != database.SourceHikarinagi {
+		t.Errorf("filledFrom 记录不对: %#v", got["filledFrom"])
+	}
+}
+
 func TestMigrateLegacyTags(t *testing.T) {
 	db := newTestDB(t)
 	svc := &LibraryService{DB: db}

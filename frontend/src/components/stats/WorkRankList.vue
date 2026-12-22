@@ -23,9 +23,11 @@
     <template v-else-if="ranks.length">
       <button
         v-for="(item, index) in ranks"
-        :key="`${item.source}:${item.workId}`"
+        :key="`${item.source}:${item.workId}:${animSeq}`"
         type="button"
         class="rank-row rank-row--link"
+        :class="{ 'rank-row--enter': animSeq > 0 }"
+        :style="{ '--rank-delay': `${Math.min(index, 9) * 30}ms` }"
         :aria-label="`查看 ${item.name} 的作品详情`"
         @click="emit('select', item)"
       >
@@ -79,7 +81,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { NSkeleton } from 'naive-ui'
 import { formatDuration } from '../../utils/statsChart'
 import { chartSeriesColors } from '../../utils/chartColors'
@@ -104,6 +106,24 @@ const emit = defineEmits<{
   /** 点整行：跳到该作品的 /works 详情（由 StatsPage 负责 loadById + 路由跳转） */
   select: [item: PlayWorkRank]
 }>()
+
+/**
+ * 刷新动画（#92）：每次「加载结束」（loading true→false）自增一次，
+ * 用作排名行的 key 与入场类——行会重新挂载并逐条淡入上移（30ms/行，封顶 9 行延迟）。
+ * 首次挂载时若已有数据也播一次；reduced-motion 由 CSS 关闭动画。
+ */
+const animSeq = ref(0)
+
+watch(
+  () => props.loading,
+  (loading, prev) => {
+    if (prev && !loading && props.ranks.length) animSeq.value++
+  },
+)
+
+onMounted(() => {
+  if (!props.loading && props.ranks.length) animSeq.value++
+})
 
 /** 排名行用的本地封面：与游戏库卡片同源（libraryStore.coverFor 的缓存） */
 function coverOf(item: PlayWorkRank): string {
@@ -181,6 +201,29 @@ function lastPlayedText(raw: string): string {
 .rank-row--link:focus-visible {
   outline: 2px solid var(--color-ring);
   outline-offset: -2px;
+}
+
+/* 刷新入场：只动 opacity / transform，不触发布局；逐条错峰 30ms */
+.rank-row--enter {
+  animation: rank-row-in 360ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
+  animation-delay: var(--rank-delay, 0ms);
+}
+
+@keyframes rank-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rank-row--enter {
+    animation: none;
+  }
 }
 
 /* 行之间只用 1px 分隔线，最后一行不画（与全站卡片堆栈口径一致） */

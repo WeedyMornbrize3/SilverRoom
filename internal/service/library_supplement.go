@@ -19,12 +19,27 @@ import (
 	getmeta "SilverRoom/internal/service/getMeta"
 )
 
+// sourceExtraFields 返回某个来源的专属附加区块字段（跨源补缺时一并带入主记录 raw_json）：
+//   - VNDB：VNDB 本体 / 发行版本 / 角色；
+//   - Hikarinagi：本体 / 角色 / 制作人员 / 关联作品 / 开发商 / 发行商。
+func sourceExtraFields(source string) []string {
+	switch strings.ToLower(strings.TrimSpace(source)) {
+	case database.SourceVNDB:
+		return []string{"vndb", "vndbReleases", "vndbCharacters"}
+	case database.SourceHikarinagi:
+		return []string{"hikarinagi", "hikarinagiCharacters", "hikarinagiStaff", "hikarinagiRelations", "hikarinagiDevelopers", "hikarinagiProducers"}
+	default:
+		return nil
+	}
+}
+
 // supplementFields 是「自动补缺会尝试填充的全部字段」：
-// 通用可补字段 + VNDB 附加区块（角色 / 发行版本 / VNDB 本体）。
+// 通用可补字段 + 各来源的附加区块（VNDB / Hikarinagi）。
 func supplementFields() []string {
-	fields := make([]string, 0, len(fillableFields)+3)
+	fields := make([]string, 0, len(fillableFields)+len(sourceExtraFields(database.SourceVNDB))+len(sourceExtraFields(database.SourceHikarinagi)))
 	fields = append(fields, fillableFields...)
-	fields = append(fields, "vndb", "vndbReleases", "vndbCharacters")
+	fields = append(fields, sourceExtraFields(database.SourceVNDB)...)
+	fields = append(fields, sourceExtraFields(database.SourceHikarinagi)...)
 	return fields
 }
 
@@ -125,7 +140,7 @@ func (s *LibraryService) loadSupplementWork(ctx context.Context, source, workID 
 type supplementPlanItem struct {
 	Field    string
 	Value    any
-	Count    int64  // 仅 webRating 用
+	Count    int64 // 仅 webRating 用
 	WillFill bool
 	Reason   string // userEdited = 用户改过；exists = 主记录已有值
 }
@@ -164,10 +179,10 @@ func planSupplementWork(source string, work, supWork map[string]any) []supplemen
 		}
 	}
 
-	// VNDB 附加区块（角色 / 发行版本 / 截图）：主记录本身不是 VNDB 时，
-	// 只要补缺来源是 VNDB 也把这些区块补进 raw_json（只补空）。
-	if source == database.SourceVNDB {
-		for _, field := range []string{"vndb", "vndbReleases", "vndbCharacters"} {
+	// 附加区块（VNDB 的角色/发行版本；Hikarinagi 的角色/制作人员/关联作品/开发商/发行商）：
+	// 主记录本身不是该来源时，只要补缺来源是它也把这些区块补进 raw_json（只补空）。
+	if extras := sourceExtraFields(source); len(extras) > 0 {
+		for _, field := range extras {
 			value, has := supWork[field]
 			if !has || value == nil {
 				continue
@@ -340,13 +355,13 @@ type SupplementPreviewField struct {
 //
 // 只读：不写库、不应用任何字段。
 type SupplementPreview struct {
-	WorkID          string                   `json:"workId"`
-	MainSource      string                   `json:"mainSource"`
-	SupplementSource string                  `json:"supplementSource"`
-	SupplementWorkID string                  `json:"supplementWorkId"`
-	Work            map[string]any           `json:"work"`
-	WillFill        []SupplementPreviewField `json:"willFill"`
-	Skipped         []SupplementPreviewField `json:"skipped"`
+	WorkID           string                   `json:"workId"`
+	MainSource       string                   `json:"mainSource"`
+	SupplementSource string                   `json:"supplementSource"`
+	SupplementWorkID string                   `json:"supplementWorkId"`
+	Work             map[string]any           `json:"work"`
+	WillFill         []SupplementPreviewField `json:"willFill"`
+	Skipped          []SupplementPreviewField `json:"skipped"`
 }
 
 // PreviewSupplement 读取补源候选详情并计算「将补上 / 将跳过」的字段清单。

@@ -18,12 +18,18 @@ import { sourceLabelOf } from './sources'
 export type { LibraryWork, TagSet }
 export type { SupplementPreview, SupplementPreviewField }
 
-/** 支持的元数据来源：dlsite（RJ 编号，联网抓页面）/ steam（appid，商店接口 + 本机封面）/ vndb（vndbid，Kana API） */
-export type LibrarySource = 'dlsite' | 'steam' | 'vndb'
+/**
+ * 支持的元数据来源：
+ *   dlsite（RJ 编号，联网抓页面）/ steam（appid，商店接口 + 本机封面）/ vndb（vndbid，Kana API）/
+ *   bangumi（纯数字条目 ID，bgm.tv API；可 OAuth 登录）/ hikarinagi（纯数字 galgame ID，开放 API；应用级 OAuth）。
+ */
+export type LibrarySource = 'dlsite' | 'steam' | 'vndb' | 'bangumi' | 'hikarinagi'
 
 export const LIBRARY_SOURCE_DLSITE: LibrarySource = 'dlsite'
 export const LIBRARY_SOURCE_STEAM: LibrarySource = 'steam'
 export const LIBRARY_SOURCE_VNDB: LibrarySource = 'vndb'
+export const LIBRARY_SOURCE_BANGUMI: LibrarySource = 'bangumi'
+export const LIBRARY_SOURCE_HIKARINAGI: LibrarySource = 'hikarinagi'
 
 /** 来源显示名（界面统一用它，避免各组件各写一套三元判断；元数据在 services/sources.ts） */
 export function librarySourceLabel(source: string): string {

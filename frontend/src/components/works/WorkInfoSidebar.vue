@@ -28,6 +28,11 @@
         <code class="font-mono">{{ work.id }}</code>
         <n-tag v-if="meta.cached" size="small" :bordered="true">本地缓存</n-tag>
       </div>
+      <!-- Hikarinagi 品牌规范要求：展示其条目数据时标注数据来源并链接到 Hikarinagi 条目页 -->
+      <p v-if="hikarinagiAttributionUrl" class="work-info-attribution">
+        数据来源
+        <a :href="hikarinagiAttributionUrl" target="_blank" rel="noreferrer noopener">Hikarinagi</a>
+      </p>
       <n-button
         v-if="work.sourceUrl"
         size="small"
@@ -104,6 +109,18 @@
         @open="openVndbRelation"
       />
     </section>
+
+    <!-- Hikarinagi 制作信息：制作人员 / 开发发行 / 关联作品（左窄栏） -->
+    <section v-if="hikarinagiExtraAvailable" class="work-side-card">
+      <h2 class="work-side-title">制作信息</h2>
+      <WorkHikarinagiDetails
+        :staff="work.hikarinagiStaff"
+        :producers="work.hikarinagiProducers"
+        :relations="work.hikarinagiRelations"
+        :sections="['staff', 'producers', 'relations']"
+        @open="openHikarinagiRelation"
+      />
+    </section>
   </aside>
 </template>
 
@@ -115,6 +132,7 @@ import { useAppStore } from '../../stores/App'
 import { useWorkInfo } from '../../composables/useWorkInfo'
 import MetaTags from '../meta/MetaTags.vue'
 import WorkVndbDetails from './WorkVndbDetails.vue'
+import WorkHikarinagiDetails from './WorkHikarinagiDetails.vue'
 import SourceIcon from '../ui/SourceIcon.vue'
 import { sourceLabelOf } from '../../services/sources'
 
@@ -130,12 +148,15 @@ const app = useAppStore()
 const {
   sourceLabel,
   vndbAvailable,
+  hikarinagiExtraAvailable,
+  hikarinagiAttributionUrl,
   infoRows,
   statusRows,
   sameMakerWorks,
   yearOf,
   openWork,
   openVndbRelation,
+  openHikarinagiRelation,
 } = useWorkInfo()
 </script>
 
@@ -236,6 +257,19 @@ const {
   gap: 8px;
   font-size: 11px;
   color: var(--color-text-tertiary);
+}
+
+.work-info-attribution {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--color-text-tertiary);
+}
+
+.work-info-attribution a {
+  color: var(--color-brand);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .work-info-open-btn {

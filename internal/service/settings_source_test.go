@@ -14,7 +14,8 @@ func TestSourceSettingsDefaultsAndSave(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读取默认数据源配置失败: %v", err)
 	}
-	if len(got) != 3 || got[0].ID != "dlsite" || got[1].ID != "steam" || got[2].ID != "vndb" {
+	if len(got) != 5 || got[0].ID != "dlsite" || got[1].ID != "steam" || got[2].ID != "vndb" ||
+		got[3].ID != "bangumi" || got[4].ID != "hikarinagi" {
 		t.Fatalf("默认数据源顺序不对: %+v", got)
 	}
 	for _, item := range got {
@@ -27,6 +28,9 @@ func TestSourceSettingsDefaultsAndSave(t *testing.T) {
 	}
 	if got[2].DocsURL == "" {
 		t.Error("VNDB 应带 API 文档链接")
+	}
+	if got[3].AuthKind != "oauth" || got[4].AuthKind != "oauth" {
+		t.Errorf("新数据源授权类型不对: bangumi=%s hikarinagi=%s", got[3].AuthKind, got[4].AuthKind)
 	}
 
 	// 调整：Steam 排第一、VNDB 禁用且不作补源、DLsite 不作自动补源

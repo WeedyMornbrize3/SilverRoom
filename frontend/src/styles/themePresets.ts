@@ -49,31 +49,14 @@ export interface ThemePreset {
 
 export const THEME_PRESETS: readonly ThemePreset[] = [
   {
-    id: 'nightfall',
-    name: '夜岚',
-    description: '雾紫灰四阶，四色决定整体层次',
+    id: 'ember',
+    name: '默认',
+    description: '难道你们不觉得这很神圣吗',
     light: {
       bgPrimary: '#f2f1f6',
       bgSecondary: '#e6e5ee',
       bgTertiary: '#dad9e6',
       brand: '#6b728e',
-    },
-    dark: {
-      bgPrimary: '#404258',
-      bgSecondary: '#474e68',
-      bgTertiary: '#50577a',
-      brand: '#6b728e',
-    },
-  },
-  {
-    id: 'ember',
-    name: '暖砂',
-    description: '迁移前的暖米色 + 青绿（旧观感）',
-    light: {
-      bgPrimary: '#f3eee5',
-      bgSecondary: '#e6ddcc',
-      bgTertiary: '#e6decf',
-      brand: '#52621f',
     },
     dark: {
       bgPrimary: '#101418',

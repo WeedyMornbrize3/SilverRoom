@@ -25,41 +25,33 @@
       class="stat-value text-primary stat-value--split"
     >
       <template v-if="stat.split.hours > 0">
-        <n-number-animation :from="0" :to="stat.split.hours" :duration="800" :active="active">
-          <template #default="{ value }">{{ Math.round(value) }}</template>
-        </n-number-animation>
+        <RollingNumber :value="stat.split.hours" />
         <span class="stat-unit">h</span>
       </template>
       <template v-if="stat.split.minutes > 0">
-        <n-number-animation class="stat-value--minutes" :from="0" :to="stat.split.minutes" :duration="800" :active="active">
-          <template #default="{ value }">{{ Math.round(value) }}</template>
-        </n-number-animation>
+        <RollingNumber class="stat-value--minutes" :value="stat.split.minutes" />
         <span class="stat-unit">min</span>
       </template>
     </span>
     <!-- 第三种零：有记录但不足一分钟（秒数 > 0 却四舍五入到 0 min） -->
     <span v-else-if="stat.subMinuteText" class="stat-value text-primary">{{ stat.subMinuteText }}</span>
-    <!-- 其余格子：一个整数动画 + 后缀 -->
-    <n-number-animation
+    <!-- 其余格子：数字逐位滚动 + 静态后缀（#92，组件见 RollingNumber.vue） -->
+    <RollingNumber
       v-else
       class="stat-value text-primary"
-      :from="0"
-      :to="stat.animationValue"
-      :duration="800"
-      :active="active"
-    >
-      <template #default="{ value }">{{ stat.format(value) }}</template>
-    </n-number-animation>
+      :value="stat.animationValue"
+      :suffix="suffixOf(stat)"
+    />
     <span v-if="stat.hint" class="text-[11px] text-tertiary">{{ stat.hint }}</span>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import { NNumberAnimation, NSkeleton } from 'naive-ui'
+import { NSkeleton } from 'naive-ui'
+import RollingNumber from './RollingNumber.vue'
 import type { StatsOverviewItem } from '../../utils/statsFormat'
 
-const props = withDefaults(
+withDefaults(
   defineProps<{
     stat: StatsOverviewItem
     loading?: boolean
@@ -68,8 +60,10 @@ const props = withDefaults(
   { loading: false, loaded: false },
 )
 
-/** 数字动画只在「已加载完且不在加载中」时跑，避免刷新时反复从 0 跳 */
-const active = computed(() => props.loaded && !props.loading)
+/** 非时长格的后缀（如 " 次" / " 天" / " 款"）：format(0) 去掉开头的 0 就是静态单位 */
+function suffixOf(stat: StatsOverviewItem): string {
+  return stat.format(0).replace(/^0/, '')
+}
 </script>
 
 <style scoped>

@@ -106,6 +106,14 @@ export const useStatsStore = defineStore('stats', () => {
   const loading = ref(false)
   /** 至少成功加载过一次（骨架屏用：第一次才铺骨架，之后换区间保持旧数据可见） */
   const loaded = ref(false)
+  /**
+   * 数据加载完成版本号（2026-12-22 新增）：每次 load() 跑完（无论成功失败）就 +1。
+   * 页面用它通知图表「数据刷新完了，可以重播一遍入场动画」——
+   * 见 composables/useChartReplay.ts 与 components/stats/StatsChart.vue。
+   * 用版本号而不是 loading 的 true→false：刷新时旧图要保留可见，
+   * loading 开关只覆盖首屏骨架，图表需要另一个「这次数据是新的」的信号。
+   */
+  const loadVersion = ref(0)
   /** 整页级错误（四块全挂时才有意义；单块失败走各自的 xxxError） */
   const error = ref('')
   const overviewError = ref('')
@@ -195,6 +203,7 @@ export const useStatsStore = defineStore('stats', () => {
 
     loaded.value = true
     loading.value = false
+    loadVersion.value += 1
   }
 
   /**
@@ -292,6 +301,7 @@ export const useStatsStore = defineStore('stats', () => {
     tagCounts,
     loading,
     loaded,
+    loadVersion,
     error,
     overviewError,
     daysError,

@@ -41,7 +41,7 @@ export type {
 }
 
 /** 分析页来源过滤：空串 = 所有来源一起看 */
-export type StatsSource = '' | 'dlsite' | 'steam' | 'vndb'
+export type StatsSource = '' | 'dlsite' | 'steam' | 'vndb' | 'bangumi' | 'hikarinagi'
 
 /** 区间（本地日期 YYYY-MM-DD，闭区间；空串 = 不限那一侧） */
 export interface StatsRange {

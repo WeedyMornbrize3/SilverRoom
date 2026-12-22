@@ -56,6 +56,39 @@ export function useWorkInfo() {
     return out
   })
 
+  /** 是否有 Hikarinagi 附加区块（制作人员 / 开发发行 / 关联作品）可显示在左栏 */
+  const hikarinagiExtraAvailable = computed(() => {
+    const work = meta.work
+    if (!work) return false
+    return Boolean(
+      (work.hikarinagiStaff?.length ?? 0) ||
+        (work.hikarinagiRelations?.length ?? 0) ||
+        (work.hikarinagiProducers?.length ?? 0),
+    )
+  })
+
+  /** Hikarinagi 数据署名链接（主源是 Hikarinagi，或由 Hikarinagi 补源补过字段时显示） */
+  const hikarinagiAttributionUrl = computed(() => {
+    const work = meta.work
+    if (!work) return ''
+    const filled = filledFromMap.value
+    const usedFromHikarinagi =
+      meta.source === 'hikarinagi' ||
+      Object.values(filled).includes('hikarinagi') ||
+      Boolean(
+        (work.hikarinagiCharacters?.length ?? 0) ||
+          (work.hikarinagiStaff?.length ?? 0) ||
+          (work.hikarinagiRelations?.length ?? 0) ||
+          (work.hikarinagiDevelopers?.length ?? 0) ||
+          (work.hikarinagiProducers?.length ?? 0),
+      )
+    if (!usedFromHikarinagi) return ''
+    if (meta.source === 'hikarinagi' && work.sourceUrl) return work.sourceUrl
+    const raw = work.hikarinagi as { id?: number | string } | undefined
+    const id = raw?.id !== undefined && raw?.id !== null ? String(raw.id) : ''
+    return id ? `https://www.hikarinagi.org/galgames/${id}` : ''
+  })
+
   /** 左栏信息表：只列"有值"的项（没抓到的字段不占一行，避免一堆空白） */
   const infoRows = computed<WorkInfoRow[]>(() => {
     const work = meta.work
@@ -264,6 +297,12 @@ export function useWorkInfo() {
     void meta.loadById(id, false, 'vndb')
   }
 
+  /** 点击 Hikarinagi 关联作品：加载对应 Hikarinagi 条目并留在 /works 查看 */
+  function openHikarinagiRelation(id: string) {
+    if (!id) return
+    void meta.loadById(id, false, 'hikarinagi')
+  }
+
   /** 短评（存在 raw_json 的 review 键里，编辑页写入；重新抓取不会覆盖） */
   const reviewText = computed(() => {
     const value = meta.work?.review
@@ -282,6 +321,8 @@ export function useWorkInfo() {
     coverSrc,
     heroSubtitle,
     vndbAvailable,
+    hikarinagiExtraAvailable,
+    hikarinagiAttributionUrl,
     infoRows,
     savedAtText,
     savedDateText,
@@ -299,6 +340,7 @@ export function useWorkInfo() {
     yearOf,
     openWork,
     openVndbRelation,
+    openHikarinagiRelation,
     reviewText,
     steamReviewText,
   }
