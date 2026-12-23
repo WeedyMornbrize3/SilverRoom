@@ -39,6 +39,9 @@ export const useMetaStore = defineStore('meta', () => {
   const downloading = ref(false)
   const error = ref('')
   const status = ref('')
+  /** DLsite 被代理/地区拦截时的提示（非空时 App.vue 弹出切换直连/网络设置入口） */
+  const blockedMessage = ref('')
+  let blockedRetry: (() => void) | null = null
   const work = ref<WorkMeta | null>(null)
   const saved = ref<DownloadResult | null>(null)
   const coversPath = ref('')
@@ -285,9 +288,32 @@ export const useMetaStore = defineStore('meta', () => {
   //   · done  → 非编辑类的成功（入库 / 启动 / 换程序 / 切启动方式），只写 status 不弹，
   //             页面本身的状态变化（按钮变「运行中」、库状态变已入库）就是反馈；
   //   · 只有「删除成功 / 编辑保存（saveMeta / saveTags）/ 换图成功」这三类会弹成功 toast。
-  function fail(message: string) {
+  /** 判断错误是否是「DLsite 被重定向回首页」的代理/地区拦截 */
+  function isBlockedMessage(message: string): boolean {
+    return message.includes('重定向回首页') || message.includes('代理或地区限制拦截')
+  }
+
+  function fail(message: string, retry?: () => void) {
     error.value = message
+    if (isBlockedMessage(message)) {
+      blockedMessage.value = message
+      blockedRetry = retry ?? null
+    }
     toastError(message)
+  }
+
+  /** 关闭拦截提示（不重试） */
+  function dismissBlocked() {
+    blockedMessage.value = ''
+    blockedRetry = null
+  }
+
+  /** 重试被拦截的请求（通常由「切换为直接连接并重试」触发） */
+  function retryBlocked() {
+    const retry = blockedRetry
+    blockedMessage.value = ''
+    blockedRetry = null
+    retry?.()
   }
 
   function note(message: string) {
@@ -400,7 +426,9 @@ export const useMetaStore = defineStore('meta', () => {
       if (resp.work) applyWork(resp.work)
       return true
     } catch (err) {
-      fail(toMessage(err))
+      fail(toMessage(err), () => {
+        void runMultiSearch(keyword.value)
+      })
       return false
     } finally {
       loading.value = false
@@ -481,7 +509,9 @@ export const useMetaStore = defineStore('meta', () => {
     } catch (err) {
       if (token === searchToken) {
         searchFailed.value = { ...searchFailed.value, [chosen]: true }
-        fail(toMessage(err))
+        fail(toMessage(err), () => {
+          void runMultiSearch(q)
+        })
       }
       return false
     } finally {
@@ -582,7 +612,9 @@ export const useMetaStore = defineStore('meta', () => {
         : `按编号 ${id} 精确抓取成功（还没入库，点「入库」才收进游戏库）`
       note(status.value)
     } catch (err) {
-      fail(toMessage(err))
+      fail(toMessage(err), () => {
+        void loadById(id, refresh, fromSource)
+      })
     } finally {
       loading.value = false
     }
@@ -685,7 +717,9 @@ export const useMetaStore = defineStore('meta', () => {
       }
       done(status.value)
     } catch (err) {
-      fail(`入库失败：${toMessage(err)}`)
+      fail(`入库失败：${toMessage(err)}`, () => {
+        void storeIn()
+      })
     } finally {
       downloading.value = false
     }
@@ -1245,6 +1279,7 @@ export const useMetaStore = defineStore('meta', () => {
     downloading,
     error,
     status,
+    blockedMessage,
     work,
     saved,
     coversPath,
@@ -1323,6 +1358,8 @@ export const useMetaStore = defineStore('meta', () => {
     refreshCoversDir,
     ensureCoversDir,
     clearResult,
+    dismissBlocked,
+    retryBlocked,
   }
 })
 

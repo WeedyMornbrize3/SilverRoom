@@ -92,6 +92,8 @@ export const useScanStore = defineStore('scan', () => {
   const status = ref('')
   const entries = ref<ScannedGame[]>([])
   const done = ref(false)
+  /** 结果视图开关：开始扫描后为 true（隐藏设置 UI，只显示进度与结果），返回设置或重置时为 false */
+  const resultsView = ref(false)
   /**
    * 本次条目来自「拖入 exe 文件」：条目已由 loadDroppedExes 建好，
    * scan() 不再读磁盘 / Steam，直接进入多源搜索。
@@ -538,6 +540,26 @@ export const useScanStore = defineStore('scan', () => {
     error.value = ''
     status.value = ''
     done.value = false
+    resultsView.value = false
+    storingAll.value = false
+    storeProgress.value = 0
+    storeTotal.value = 0
+    storeError.value = ''
+  }
+
+  /** 从结果视图回到扫描设置：停掉还在跑的搜索并清空本次结果，保留路径/模式/拖入条目等输入 */
+  function backToSetup() {
+    searchToken += 1
+    searching.value = false
+    detailing.value = false
+    searched.value = 0
+    detailed.value = 0
+    detailTotal.value = 0
+    entryResults.value = []
+    error.value = ''
+    status.value = ''
+    done.value = false
+    resultsView.value = false
     storingAll.value = false
     storeProgress.value = 0
     storeTotal.value = 0
@@ -676,10 +698,12 @@ export const useScanStore = defineStore('scan', () => {
       storeTotal.value = 0
       storeError.value = ''
       done.value = true
+      resultsView.value = true
       void searchAll()
       return
     }
     resetResults()
+    resultsView.value = true
     scanning.value = true
     try {
       if (source.value === 'steam') {
@@ -768,6 +792,7 @@ export const useScanStore = defineStore('scan', () => {
     status,
     entries,
     done,
+    resultsView,
     dropped,
     searching,
     searched,
@@ -796,6 +821,7 @@ export const useScanStore = defineStore('scan', () => {
     loadDroppedExes,
     pickFolder,
     scan,
+    backToSetup,
     searchAll,
     stopSearch,
     retryMatch,

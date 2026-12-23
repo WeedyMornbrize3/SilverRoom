@@ -57,7 +57,7 @@
                 :loading="stats.loading"
                 :disabled="stats.loading"
                 aria-label="刷新统计"
-                @click="refreshCurrentPage"
+                @click="refreshCurrentPage(true)"
               >
                 <template #icon>
                   <span class="i-lucide-refresh-cw icon-sm" aria-hidden="true" />
@@ -77,7 +77,11 @@
                  n-number-animation，不合并成一个"12.3 小时"的数字。 -->
         <n-grid :cols="'1 480:2 900:5'" :x-gap="12" :y-gap="12">
           <n-gi v-for="stat in overviewCards" :key="stat.key">
-            <StatsStatCell :stat="stat" :loading="stats.loading" :loaded="stats.loaded" />
+            <StatsStatCell
+              :stat="stat"
+              :loading="stats.loading || enterLoading"
+              :loaded="stats.loaded && !enterLoading"
+            />
           </n-gi>
         </n-grid>
 
@@ -92,8 +96,8 @@
       <!-- ② 单日运行时长：柱状图 / 热力图（卡片与切换逻辑在 StatsDayDurationCard） -->
       <StatsDayDurationCard
         :days="stats.days"
-        :loading="!stats.loaded"
-        :loaded="stats.loaded"
+        :loading="!stats.loaded || enterLoading"
+        :loaded="stats.loaded && !enterLoading"
         :error="stats.daysError"
         :summary="daysSummary"
         empty-text="这段时间还没有游玩记录。"
@@ -136,17 +140,17 @@
                   <TagSharePieChart
                     v-show="tagView === 'pie'"
                     :tags="stats.tagCounts"
-                    :loading="!stats.loaded"
+                    :loading="!stats.loaded || enterLoading"
                   />
                   <TagWordCloud
                     v-if="tagView === 'cloud'"
                     :tags="stats.tagCounts"
-                    :loading="!stats.loaded"
+                    :loading="!stats.loaded || enterLoading"
                   />
                 </div>
                 <!-- 空态说明原因：标签分布同时统计抓取来的标签与手动整理过的标签，
                      这里为空只可能是这段时间玩的游戏没入库、或库里那几部确实没带任何标签。 -->
-                <div v-else-if="stats.loaded" class="stats-pie-empty">
+                <div v-else-if="stats.loaded && !enterLoading" class="stats-pie-empty">
                   <span class="i-lucide-tags icon-lg text-tertiary" aria-hidden="true" />
                   <p class="m-0 text-xs text-tertiary text-center leading-relaxed max-w-[42ch]">
                     这段时间还没有带标签的游玩记录。<br />
@@ -170,10 +174,10 @@
                 </template>
                 <p v-if="stats.ranksError" class="m-0 text-xs text-tertiary">{{ stats.ranksError }}</p>
                 <div v-else-if="stats.ranks.some((r) => r.seconds > 0)" class="stats-pie-chart">
-                  <WorkSharePieChart :ranks="stats.ranks" :loading="!stats.loaded" />
+                  <WorkSharePieChart :ranks="stats.ranks" :loading="!stats.loaded || enterLoading" />
                 </div>
                 <!-- 没有数据时不画空环图（只会让人以为加载失败），直接说一句 -->
-                <p v-else class="stats-pie-empty">这段时间还没有游玩记录。</p>
+                <p v-else-if="!enterLoading" class="stats-pie-empty">这段时间还没有游玩记录。</p>
               </StatsCard>
             </div>
           </template>
@@ -203,7 +207,7 @@
               :hours="stats.hours"
               :days="stats.days"
               :has-session-data="stats.hasSessionData"
-              :loading="!stats.loaded"
+              :loading="!stats.loaded || enterLoading"
               :hours-error="stats.hoursError"
               :days-error="stats.daysError"
             />
@@ -226,7 +230,7 @@
               <n-scrollbar v-else class="stats-ranks-scroll flex-1 min-h-0">
                 <WorkRankList
                   :ranks="stats.ranks"
-                  :loading="stats.loading"
+                  :loading="stats.loading || enterLoading"
                   @select="openRankWork"
                 />
               </n-scrollbar>
@@ -271,8 +275,11 @@ import {
 } from '../utils/statsFormat'
 
 const stats = useStatsStore()
-// 图表重播信号：stats.load() 每次完成让本页子树里的 ECharts 重播入场动画
+// 图表重播信号：仅手动刷新 / 换区间 / 换来源（load({ replay: true })）完成时让本页子树里的 ECharts 重播入场动画；
+// 进入页面的自动加载不递增重播版本，图表保留旧图并平滑更新
 provideChartReplayKey(computed(() => stats.loadVersion))
+/** 进入页面期间铺骨架：数据就绪后再挂载图表，让图表 / 数字从零播一次入场动画且不出现「先完整→归零」 */
+const enterLoading = ref(true)
 const router = useRouter()
 const meta = useMetaStore()
 const library = useLibraryStore()
@@ -555,20 +562,35 @@ const {
 // 每次进入页面都自动刷新：onMounted 覆盖首次进入，onActivated 覆盖 keep-alive 缓存页面重新激活。
 // 不判断 loaded：离开期间数据可能已变化，每次都应重新拉取。
 onMounted(() => {
-  refreshCurrentPage()
+  void enterPage()
 })
 
 onActivated(() => {
-  refreshCurrentPage()
+  void enterPage()
 })
+
+/**
+ * 进入页面：先进入加载态，等数据就绪后再挂载图表与数字，播一次入场动画。
+ * 不递增重播版本，避免旧图先完整显示再被清空归零。
+ */
+async function enterPage() {
+  enterLoading.value = true
+  try {
+    await stats.load()
+  } finally {
+    enterLoading.value = false
+  }
+  void library.load()
+}
 
 /**
  * 重跑当前页面（router）依赖的全部数据：
  * 不只是 stats 的统计，还包括游戏库本地封面缓存（排名行的 2:3 小封面）。
  * 进入页面与点刷新按钮走同一条路径，保证刷新后页面状态与刚进入页面一致。
+ * replay=true（点刷新按钮）时通知图表重播入场动画；默认只平滑更新。
  */
-function refreshCurrentPage() {
-  void stats.load()
+function refreshCurrentPage(replay = false) {
+  void stats.load({ replay })
   void library.load()
 }
 </script>

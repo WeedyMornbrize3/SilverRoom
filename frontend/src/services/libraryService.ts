@@ -1,12 +1,22 @@
 // frontend/src/services/libraryService.ts
 // 声明文件：类型 + LibraryApi 接口 + 再导出，实现见 ./libraryService.impl.ts。
 
-import type { LibraryWork, TagSet } from '../../bindings/SilverRoom/internal/model/models.js'
-import type { SupplementPreview, SupplementPreviewField } from '../../bindings/SilverRoom/internal/service'
+import type {
+  LibraryCollection,
+  LibraryHomeShelf,
+  LibraryHomeView,
+  LibraryWork,
+  TagSet,
+} from '../../bindings/SilverRoom/internal/model/models.js'
+import type {
+  HomeShelfCreateRequest,
+  SupplementPreview,
+  SupplementPreviewField,
+} from '../../bindings/SilverRoom/internal/service'
 import type { WorkMeta } from './metaService'
 
-export type { LibraryWork, TagSet }
-export type { SupplementPreview, SupplementPreviewField }
+export type { LibraryCollection, LibraryHomeShelf, LibraryHomeView, LibraryWork, TagSet }
+export type { HomeShelfCreateRequest, SupplementPreview, SupplementPreviewField }
 
 /**
  * 支持的元数据来源：
@@ -234,6 +244,51 @@ export interface LibraryApi {
 
   /** 设置收藏状态；暂未实现。 */
   setFavorite(workId: string, favorite: boolean, source?: LibrarySource): Promise<void>
+
+  /** 列出全部手动收藏库（含成员键）。 */
+  listCollections(): Promise<LibraryCollection[]>
+
+  /** 新建手动收藏库。 */
+  createCollection(name: string): Promise<LibraryCollection>
+
+  /** 重命名收藏库。 */
+  renameCollection(id: number, name: string): Promise<void>
+
+  /** 删除收藏库（成员关系与绑定它的首页陈列架一起删除）。 */
+  deleteCollection(id: number): Promise<void>
+
+  /** 用给定成员键整份替换收藏库成员。 */
+  setCollectionWorkKeys(id: number, keys: string[]): Promise<LibraryCollection>
+
+  /** 保存收藏库的排序方式、陈列形式与折叠状态。 */
+  updateCollectionView(
+    id: number,
+    sortKey: string,
+    sortOrder: string,
+    displayForm: string,
+    collapsed: boolean,
+  ): Promise<void>
+
+  /** 列出首页陈列架。 */
+  listHomeShelves(): Promise<LibraryHomeShelf[]>
+
+  /** 在首页添加陈列架：绑定已有收藏库（collectionId >= 0，0 = 我的游戏），或新建收藏库并绑定（newCollectionName） */
+  createHomeShelf(req: HomeShelfCreateRequest): Promise<LibraryHomeShelf>
+
+  /** 保存首页陈列架设置（绑定收藏库、排序、折叠、位置）。 */
+  updateHomeShelf(shelf: LibraryHomeShelf): Promise<void>
+
+  /** 按给定 id 顺序重排首页陈列架。 */
+  reorderHomeShelves(ids: number[]): Promise<void>
+
+  /** 删除首页陈列架（保留收藏库）。 */
+  deleteHomeShelf(id: number): Promise<void>
+
+  /** 读取首页视图设置。 */
+  getHomeView(): Promise<LibraryHomeView>
+
+  /** 保存首页视图设置。 */
+  setHomeView(view: LibraryHomeView): Promise<void>
 }
 
 export {

@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 
+	"SilverRoom/internal/applog"
 	"SilverRoom/internal/database"
 	getmeta "SilverRoom/internal/service/getMeta"
 )
@@ -37,7 +38,17 @@ func (s *SettingsService) Set(ctx context.Context, key, value string) error {
 	if s == nil || s.DB == nil {
 		return errors.New("数据库未就绪")
 	}
-	return s.DB.SetSetting(ctx, key, value)
+	if err := s.DB.SetSetting(ctx, key, value); err != nil {
+		return err
+	}
+	if strings.TrimSpace(key) == "ui.theme" {
+		applog.Debug("settings", "设置变更: %s", key)
+	} else if strings.HasPrefix(strings.TrimSpace(key), "sources.auth.") {
+		applog.Info("settings", "设置变更: %s（内容已隐藏）", key)
+	} else {
+		applog.Info("settings", "设置变更: %s", key)
+	}
+	return nil
 }
 
 // GetAll 读取全部设置项。
@@ -218,5 +229,9 @@ func (s *SettingsService) SetSourceSettings(ctx context.Context, settings []Sour
 	if err != nil {
 		return err
 	}
-	return s.DB.SetSetting(ctx, sourceSettingsKey, string(blob))
+	if err := s.DB.SetSetting(ctx, sourceSettingsKey, string(blob)); err != nil {
+		return err
+	}
+	applog.Info("settings", "数据源设置已更新（%d 项）", len(stored))
+	return nil
 }

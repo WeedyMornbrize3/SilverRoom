@@ -1,9 +1,9 @@
 <!-- frontend/src/components/library/LibraryToolbar.vue
-     游戏库顶部工具条：左侧胶囊搜索框 + 数量小字；右侧刷新 / 批量 / 筛选（带条件数徽标）/「添加游戏」下拉。
-     搜索框回车 / 清空立即生效、停止输入 1.5s 自动生效；无卡片外壳，class 透传到根 .lib-toolbar。 -->
+     游戏库顶部工具条：搜索框 + 视图切换（三横菜单：首页 / 所有游戏 / 收藏库）+ 数量小字 + 排序下拉 + 陈列形式切换 + 批量 / 筛选 / 添加游戏。
+     视图切换与收藏库管理事件由 frontend/src/views/LibraryPage.vue 处理；排序与陈列形式通过 v-model 事件写回当前视图。 -->
 <template>
   <div class="lib-toolbar">
-    <!-- 搜索框：胶囊形 + 淡色背景（仿参考 UI）。回车才搜，clearable 自带右侧清除按钮。 -->
+    <!-- 搜索框：胶囊形 + 淡色背景。回车才搜，clearable 自带右侧清除按钮。 -->
     <n-input
       :value="searchText"
       class="lib-search"
@@ -22,8 +22,121 @@
       </template>
     </n-input>
 
-    <!-- 数量：批量模式下显示选择进度，平时显示「可见 / 总数」。
-         平时也显示分母，避免开着筛选时误以为库里的东西丢了。 -->
+    <!-- 三横视图菜单：首页 / 所有游戏 / 自建收藏库（可重命名、删除）/ 新建收藏库 -->
+    <n-popover
+      v-model:show="viewMenuOpen"
+      trigger="click"
+      placement="bottom-start"
+      :show-arrow="false"
+      :content-style="{ padding: '6px', width: '272px' }"
+    >
+      <template #trigger>
+        <n-button
+          :style="toolButtonStyle"
+          :disabled="loading"
+          aria-label="切换视图与收藏库"
+          data-view-menu-trigger
+        >
+          <template #icon>
+            <span class="i-lucide-menu icon-sm" aria-hidden="true" />
+          </template>
+        </n-button>
+      </template>
+
+      <div class="lib-view-menu" role="menu" aria-label="视图与收藏库">
+        <button
+          type="button"
+          class="lib-view-item"
+          :class="{ 'lib-view-item--on': viewKey === 'home' }"
+          role="menuitem"
+          @click="selectView('home')"
+        >
+          <span class="i-lucide-house icon-sm" aria-hidden="true" />
+          <span class="lib-view-name">首页</span>
+          <span class="lib-view-count tabular-nums">{{ totalCount }}</span>
+          <span v-if="viewKey === 'home'" class="i-lucide-check icon-xs text-brand" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          class="lib-view-item"
+          :class="{ 'lib-view-item--on': viewKey === 'all' }"
+          role="menuitem"
+          @click="selectView('all')"
+        >
+          <span class="i-lucide-library icon-sm" aria-hidden="true" />
+          <span class="lib-view-name">所有游戏</span>
+          <span class="lib-view-count tabular-nums">{{ totalCount }}</span>
+          <span v-if="viewKey === 'all'" class="i-lucide-check icon-xs text-brand" aria-hidden="true" />
+        </button>
+
+        <div class="lib-view-divider" role="separator" />
+
+        <div
+          v-for="collection in collections"
+          :key="collection.id"
+          class="lib-view-row"
+          :class="{ 'lib-view-row--on': viewKey === `collection:${collection.id}` }"
+        >
+          <button
+            type="button"
+            class="lib-view-item lib-view-item--inrow"
+            role="menuitem"
+            @click="selectView(`collection:${collection.id}`)"
+          >
+            <span class="i-lucide-folder icon-sm" aria-hidden="true" />
+            <span class="lib-view-name" :title="collection.name">{{ collection.name }}</span>
+            <span class="lib-view-count tabular-nums">{{ (collection.workKeys ?? []).length }}</span>
+            <span
+              v-if="viewKey === `collection:${collection.id}`"
+              class="i-lucide-check icon-xs text-brand"
+              aria-hidden="true"
+            />
+          </button>
+          <n-dropdown
+            trigger="click"
+            placement="right-start"
+            :options="collectionMenuOptions"
+            @select="(key: string | number) => onCollectionMenu(key, collection)"
+          >
+            <button
+              type="button"
+              class="lib-view-more"
+              :aria-label="`${collection.name} 的更多操作`"
+              @click.stop
+            >
+              <span class="i-lucide-ellipsis icon-sm" aria-hidden="true" />
+            </button>
+          </n-dropdown>
+        </div>
+
+        <p v-if="!collections.length" class="lib-view-empty">还没有收藏库</p>
+
+        <div class="lib-view-divider" role="separator" />
+
+        <button
+          type="button"
+          class="lib-view-item"
+          role="menuitem"
+          @click="startCreateCollection"
+        >
+          <span class="i-lucide-plus icon-sm" aria-hidden="true" />
+          <span class="lib-view-name">新建收藏库</span>
+        </button>
+
+        <button
+          type="button"
+          class="lib-view-item"
+          role="menuitem"
+          @click="startAddShelf"
+        >
+          <span class="i-lucide-gallery-vertical-end icon-sm" aria-hidden="true" />
+          <span class="lib-view-name">添加新陈列架</span>
+        </button>
+      </div>
+    </n-popover>
+
+    <!-- 数量：批量模式下显示选择进度，平时显示「可见 / 总数」 -->
     <span v-if="batchMode" class="lib-count">
       点击封面选择 · 已选
       <span class="text-primary font-medium tabular-nums">{{ selectedCount }}</span>
@@ -39,23 +152,17 @@
       </template>
     </span>
 
-    <!-- 右侧按钮组：浅色底图标按钮（刷新 / 批量 / 筛选）+ 带图标与文字的「添加游戏」下拉 -->
+    <!-- 右侧：排序下拉 + 批量 / 筛选 / 添加游戏 -->
     <div class="lib-toolbar-actions">
-      <n-tooltip trigger="hover">
-        <template #trigger>
-          <n-button
-            :style="toolButtonStyle"
-            :disabled="loading"
-            aria-label="刷新游戏库"
-            @click="emit('refresh')"
-          >
-            <template #icon>
-              <span class="i-lucide-refresh-cw icon-sm" aria-hidden="true" />
-            </template>
-          </n-button>
-        </template>
-        {{ loading ? '刷新中…' : '刷新游戏库' }}
-      </n-tooltip>
+      <LibrarySortControl
+        v-if="showSort"
+        class="lib-toolbar-sort"
+        :sort-key="sortKey"
+        :sort-order="sortOrder"
+        label="排序方式："
+        @update:sort-key="(value) => emit('update:sortKey', value)"
+        @update:sort-order="(value) => emit('update:sortOrder', value)"
+      />
 
       <n-tooltip v-if="!batchMode" trigger="hover">
         <template #trigger>
@@ -83,12 +190,7 @@
         退出批量操作
       </n-tooltip>
 
-      <n-badge
-        :value="filterActiveCount"
-        :max="99"
-        :offset="[2, -2]"
-        class="lib-filter-badge"
-      >
+      <n-badge :value="filterActiveCount" :max="99" :offset="[2, -2]" class="lib-filter-badge">
         <n-tooltip trigger="hover">
           <template #trigger>
             <n-button
@@ -125,7 +227,6 @@
             <span class="i-lucide-plus icon-sm" aria-hidden="true" />
           </template>
           <span class="lib-add-game-label">添加游戏</span>
-          <!-- 箭头随菜单开合上下旋转 -->
           <span
             class="i-lucide-chevron-down icon-xs ml-1 lib-add-game-arrow"
             :class="{ 'lib-add-game-arrow--open': addMenuOpen }"
@@ -139,8 +240,11 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { NBadge, NButton, NDropdown, NInput, NTooltip } from 'naive-ui'
+import { NBadge, NButton, NDropdown, NInput, NPopover, NTooltip } from 'naive-ui'
 import { richOption, renderRichDropdownRow } from '../../utils/dropdownMenu'
+import type { LibraryCollection } from '../../services/libraryService'
+import type { SortKey, SortOrder } from '../../composables/useLibraryFilter'
+import LibrarySortControl from './LibrarySortControl.vue'
 
 /** 「添加游戏」下拉菜单能触发的三种模式 */
 export type AddGameMenuKey = 'manual' | 'folder' | 'steam'
@@ -157,18 +261,40 @@ withDefaults(
     loading: boolean
     /** 当前是否有可见作品可进入批量模式 */
     canBatch?: boolean
+    /** 全部收藏库（下拉列表与计数用） */
+    collections?: LibraryCollection[]
+    /** 当前视图：home | all | collection:<id> */
+    viewKey?: string
+    /** 当前视图的排序 */
+    sortKey?: SortKey
+    sortOrder?: SortOrder
+    /** 是否显示排序下拉（陈列架视图的排序在架子标题栏里） */
+    showSort?: boolean
   }>(),
-  { canBatch: true },
+  {
+    canBatch: true,
+    collections: () => [],
+    viewKey: 'home',
+    sortKey: 'createdAt',
+    sortOrder: 'desc',
+    showSort: true,
+  },
 )
 
 const emit = defineEmits<{
   'update:searchText': [value: string]
   'submit-search': []
-  refresh: []
   'enter-batch': []
   'exit-batch': []
   'open-filter': []
   'add-game': [mode: AddGameMenuKey]
+  'select-view': [key: string]
+  'create-collection': []
+  'add-shelf': []
+  'rename-collection': [id: number, name: string]
+  'delete-collection': [id: number, name: string]
+  'update:sortKey': [value: SortKey]
+  'update:sortOrder': [value: SortOrder]
 }>()
 
 /** 工具条浅底图标按钮 / 添加游戏按钮的内联主题变量（naive 会把按钮色写成内联变量，class 盖不住） */
@@ -196,14 +322,16 @@ const addGameButtonStyle: Record<string, string> = {
   padding: '0 14px',
   fontSize: '13px',
   fontWeight: '500',
-  // 下拉触发器与 stats 的 n-select 对齐：hover/pressed/focus 不改变底色与描边，
-  // 反馈只由「按下缩放 + 波纹」给出 —— 统一由 global.css 的 [data-dropdown-trigger] 变量锁回静息值。
 }
 
-/** 下拉菜单开合状态：控制「添加游戏」箭头上下旋转 */
 const addMenuOpen = ref(false)
+const viewMenuOpen = ref(false)
 
-/** 「添加游戏」下拉菜单 */
+const collectionMenuOptions = [
+  { label: '重命名', key: 'rename' },
+  { label: '删除', key: 'delete' },
+]
+
 const addGameMenuOptions = [
   richOption({
     key: 'manual',
@@ -230,26 +358,44 @@ function handleAddGameMenuSelect(key: string | number) {
     emit('add-game', key)
   }
 }
+
+function selectView(key: string) {
+  viewMenuOpen.value = false
+  emit('select-view', key)
+}
+
+function startCreateCollection() {
+  viewMenuOpen.value = false
+  emit('create-collection')
+}
+
+function startAddShelf() {
+  viewMenuOpen.value = false
+  emit('add-shelf')
+}
+
+function onCollectionMenu(key: string | number, collection: LibraryCollection) {
+  viewMenuOpen.value = false
+  if (key === 'rename') emit('rename-collection', collection.id, collection.name)
+  if (key === 'delete') emit('delete-collection', collection.id, collection.name)
+}
+
 </script>
 
 <style scoped>
 /* ===== 顶部工具条 =====
-   胶囊搜索框 + 浅色底图标按钮 + 带图标与文字的「添加游戏」下拉按钮。
-   搜索框与按钮都是 36px 高，整行垂直居中对齐。 */
+   胶囊搜索框 + 视图菜单 + 排序 + 浅色底图标按钮 + 带图标与文字的「添加游戏」下拉按钮。 */
 .lib-toolbar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   padding: 2px 0;
 }
 
 .lib-search {
   flex: 1 1 auto;
   min-width: 160px;
-  max-width: 560px;
-}
-
-.lib-search {
+  max-width: 520px;
   border-radius: 999px !important;
   background: color-mix(in srgb, var(--color-bg-card) 62%, transparent) !important;
 }
@@ -277,6 +423,10 @@ function handleAddGameMenuSelect(key: string | number) {
   margin-left: auto;
 }
 
+.lib-toolbar-sort :deep(.lib-sort-select) {
+  width: 132px;
+}
+
 /* 筛选按钮有生效条件时：品牌色描边 */
 .lib-filter-btn {
   position: relative;
@@ -293,7 +443,6 @@ function handleAddGameMenuSelect(key: string | number) {
   pointer-events: none;
 }
 
-/* 徽标容器：让 naive 的圆点压在按钮右上角而不把这一行撑高 */
 .lib-filter-badge {
   display: inline-flex;
   align-items: center;
@@ -308,7 +457,98 @@ function handleAddGameMenuSelect(key: string | number) {
   transform: rotate(180deg);
 }
 
-/* 窄窗：隐藏添加游戏按钮的文字只留图标，避免工具条折成两行（容器查询块放最末尾） */
+/* ===== 三横视图菜单（popover 内容） ===== */
+.lib-view-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lib-view-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-enter);
+}
+.lib-view-item:hover,
+.lib-view-item--on {
+  background: var(--color-bg-hover);
+}
+.lib-view-item--inrow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lib-view-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.lib-view-row--on .lib-view-name {
+  color: var(--color-brand-text);
+}
+
+.lib-view-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib-view-count {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+}
+
+.lib-view-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+.lib-view-more:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.lib-view-divider {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--color-border);
+}
+
+.lib-view-empty {
+  margin: 2px 0;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+}
+
+/* 窄窗：隐藏「排序方式」文字与添加游戏文字，避免工具条折成两行 */
+@container lib-body (max-width: 760px) {
+  .lib-toolbar-sort :deep(.lib-sort-label) {
+    display: none;
+  }
+}
+
 @container lib-body (max-width: 620px) {
   .lib-toolbar .lib-add-game-label {
     display: none;

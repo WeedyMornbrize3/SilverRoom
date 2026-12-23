@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"SilverRoom/internal/applog"
 	"SilverRoom/internal/database"
 	"SilverRoom/internal/service/scan"
 )
@@ -347,11 +348,13 @@ func (s *GameService) Launch(ctx context.Context, workID, source string) (GameLa
 
 	pid, err := startDetached(path)
 	if err != nil {
+		applog.Error("game", "启动游戏失败: %s/%s path=%s err=%v", src, result.WorkID, path, err)
 		return result, fmt.Errorf("启动游戏失败: %w", err)
 	}
 	s.rememberRunning(path, pid)
 	result.Started = true
 	result.Running = true
+	applog.Info("game", "启动游戏: %s/%s pid=%d path=%s", src, result.WorkID, pid, path)
 	// 开始计时：PID 已知，watcher 5 秒一次确认进程是否还在，退出就结算
 	s.beginPlaySession(src, result.WorkID, time.Now(), path, pid)
 	return result, nil

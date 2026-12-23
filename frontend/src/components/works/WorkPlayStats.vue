@@ -15,13 +15,13 @@
           v-for="stat in overviewCards"
           :key="stat.key"
           :stat="stat"
-          :loading="play.loading"
-          :loaded="play.loaded"
+          :loading="enterLoading || play.loading"
+          :loaded="play.loaded && !enterLoading"
         />
       </div>
 
       <!-- 老数据说明：只有日桶、没有会话记录的那些天，次数/时段是缺的 -->
-      <p v-if="play.loaded && !play.hasSessionData && play.overview.totalSeconds > 0"
+      <p v-if="play.loaded && !enterLoading && !play.hasSessionData && play.overview.totalSeconds > 0"
          class="m-0 mt-3 text-[11px] text-tertiary leading-relaxed">
         <span class="i-lucide-info icon-xs align-middle" aria-hidden="true" />
         这个作品的时长记录早于「会话记录」上线，所以次数、最长一次与时段分布显示为 0；
@@ -49,7 +49,7 @@
               :hours="play.hours"
               :days="play.days"
               :has-session-data="play.hasSessionData"
-              :loading="play.loading && !play.loaded"
+              :loading="enterLoading || (play.loading && !play.loaded)"
               :hours-error="play.hoursError"
               :days-error="play.daysError"
               always-show-charts
@@ -67,8 +67,8 @@
             <StatsDayDurationCard
               fill
               :days="play.days"
-              :loading="play.loading && !play.loaded"
-              :loaded="play.loaded"
+              :loading="enterLoading || (play.loading && !play.loaded)"
+              :loaded="play.loaded && !enterLoading"
               :error="play.daysError"
               :summary="play.daysSpan"
               empty-text="这个作品还没有游玩记录。"
@@ -107,16 +107,25 @@ const props = defineProps<{
 }>()
 
 const play = useWorkPlayStatsStore()
+/** 进入 / 切到本 tab 时的加载态：数据就绪后再挂载图表和数字，每次进入都播一次入场动画 */
+const enterLoading = ref(true)
 
-/** 换作品就重新拉（同一个作品来回切 tab 不重复请求：store 里按 key 判断） */
+/** 换作品 / 每次切到本 tab 都重新拉，加载期间铺骨架，加载完再挂载图表（播放入场动画） */
 watch(
   () => [props.workId, props.source] as const,
-  ([workId, source]) => {
+  async ([workId, source]) => {
     if (!workId) {
       play.reset()
+      enterLoading.value = false
       return
     }
-    void play.load(workId, source)
+    enterLoading.value = true
+    try {
+      await play.load(workId, source)
+    } finally {
+      // 等待期间已切到别的作品：保留新请求自己的加载态
+      if (props.workId === workId && props.source === source) enterLoading.value = false
+    }
   },
   { immediate: true }
 )

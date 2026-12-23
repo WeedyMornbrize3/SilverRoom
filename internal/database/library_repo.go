@@ -259,7 +259,10 @@ func (s *SQLiteService) ensureLibraryTables(ctx context.Context) error {
 	// 旧库文件里 library_works 可能缺后补的列（game_path、launch_mode、hero_*、游玩统计三列、评分、play_status 等）。
 	// CREATE TABLE IF NOT EXISTS 不会补列，所以这里显式迁移一次：
 	// 一条 PRAGMA 查清现有列，只 ALTER 缺的那几列（每次读写都要走，别做成一列一次）。
-	return s.ensureLibraryWorkColumns(ctx, libraryWorkColumns)
+	if err := s.ensureLibraryWorkColumns(ctx, libraryWorkColumns); err != nil {
+		return err
+	}
+	return s.ensureCollectionTables(ctx)
 }
 
 // libraryColumn 是给旧库文件的 library_works 补的一列。
@@ -536,6 +539,10 @@ func (s *SQLiteService) DeleteLibraryWork(ctx context.Context, source, workID st
 		return fmt.Errorf("删除存档路径记录失败: %w", err)
 	}
 	if err := s.Execute(ctx,
+		`DELETE FROM library_collection_works WHERE source = ? AND work_id = ?`, source, workID); err != nil {
+		return fmt.Errorf("删除收藏库成员记录失败: %w", err)
+	}
+	if err := s.Execute(ctx,
 		`DELETE FROM library_works WHERE source = ? AND work_id = ?`, source, workID); err != nil {
 		return fmt.Errorf("删除作品失败: %w", err)
 	}
@@ -610,6 +617,17 @@ func (s *SQLiteService) ChangeLibraryWorkIdentity(ctx context.Context, oldSource
 			if err := s.Execute(txCtx, query, newSource, newWorkID, oldSource, oldWorkID); err != nil {
 				return fmt.Errorf("迁移作品关联数据失败: %w", err)
 			}
+		}
+		if err := s.Execute(txCtx,
+			`INSERT OR IGNORE INTO library_collection_works (collection_id, source, work_id)
+			 SELECT collection_id, ?, ? FROM library_collection_works WHERE source = ? AND work_id = ?`,
+			newSource, newWorkID, oldSource, oldWorkID); err != nil {
+			return fmt.Errorf("迁移收藏库成员失败: %w", err)
+		}
+		if err := s.Execute(txCtx,
+			`DELETE FROM library_collection_works WHERE source = ? AND work_id = ?`,
+			oldSource, oldWorkID); err != nil {
+			return fmt.Errorf("迁移收藏库成员失败: %w", err)
 		}
 		return nil
 	})

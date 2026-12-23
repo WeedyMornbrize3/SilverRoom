@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"strings"
 
+	"SilverRoom/internal/applog"
+
 	"SilverRoom/internal/database"
 )
 
@@ -359,7 +361,18 @@ func (s *MetaApiService) SearchSource(ctx context.Context, source, keyword strin
 	if page < 1 {
 		page = 1
 	}
-	return adapter.Search(ctx, s, strings.TrimSpace(keyword), page)
+	term := strings.TrimSpace(keyword)
+	result, err := adapter.Search(ctx, s, term, page)
+	if err != nil {
+		applog.Warn("meta", "搜索失败: source=%s keyword=%q page=%d err=%v", adapter.ID, term, page, err)
+		return nil, err
+	}
+	count := 0
+	if result != nil {
+		count = len(result.Results)
+	}
+	applog.Info("meta", "搜索完成: source=%s keyword=%q page=%d results=%d", adapter.ID, term, page, count)
+	return result, nil
 }
 
 // MatchSource 是统一的按名字匹配入口（扫描添加用；Wails 方法）：
@@ -373,7 +386,17 @@ func (s *MetaApiService) MatchSource(ctx context.Context, source, keyword string
 	if keyword == "" {
 		return nil, nil
 	}
-	return adapter.MatchByName(ctx, s, keyword)
+	item, err := adapter.MatchByName(ctx, s, keyword)
+	if err != nil {
+		applog.Warn("meta", "按名匹配失败: source=%s keyword=%q err=%v", adapter.ID, keyword, err)
+		return nil, err
+	}
+	if item != nil {
+		applog.Info("meta", "按名匹配命中: source=%s keyword=%q id=%s", adapter.ID, keyword, item.ID)
+	} else {
+		applog.Info("meta", "按名匹配无结果: source=%s keyword=%q", adapter.ID, keyword)
+	}
+	return item, nil
 }
 
 // FetchSource 是统一的按来源抓详情入口（Wails 方法）。
@@ -386,7 +409,13 @@ func (s *MetaApiService) FetchSource(ctx context.Context, source, workID string)
 	if id == "" {
 		return nil, errors.New(adapter.Label + " 来源的作品编号无效: " + workID)
 	}
-	return adapter.Fetch(ctx, s, id)
+	work, err := adapter.Fetch(ctx, s, id)
+	if err != nil {
+		applog.Warn("meta", "详情抓取失败: source=%s id=%s err=%v", adapter.ID, id, err)
+		return nil, err
+	}
+	applog.Info("meta", "详情抓取完成: source=%s id=%s", adapter.ID, id)
+	return work, nil
 }
 
 // sourceTextOf 把任意值转成字符串（与 service 包的 strOf 同义，这里单独放一份避免跨包依赖）。

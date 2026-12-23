@@ -33,7 +33,7 @@
     <n-empty
       v-if="totalCount && !works.length && !loading"
       class="py-8"
-      :description="filterActive ? '没有符合条件的游戏' : '游戏库还是空的'"
+      :description="filterActive ? '没有符合条件的游戏' : emptyTitle"
     >
       <template #extra>
         <p v-if="filterActive" class="m-0 mb-3 text-xs text-tertiary max-w-[46ch] text-center">
@@ -51,11 +51,11 @@
     <n-empty
       v-else-if="!loading && !totalCount"
       class="py-8"
-      description="游戏库还是空的"
+      :description="emptyTitle"
     >
       <template #extra>
         <p class="m-0 text-xs text-tertiary max-w-[46ch] text-center">
-          点顶部工具栏的「添加游戏」：扫描 Steam 库 / 本地文件夹，也可以手动输入 RJ 编号或作品名；点开详情、再点「入库」才会收进这里。
+          {{ emptyHint }}
         </p>
       </template>
     </n-empty>
@@ -80,8 +80,22 @@ withDefaults(
     totalCount?: number
     /** 搜索框里是否有未提交的词（决定是否显示「清除搜索与筛选」） */
     hasSearchText?: boolean
+    /** 空态标题（收藏库视图可覆盖） */
+    emptyTitle?: string
+    /** 空态说明（收藏库视图可覆盖） */
+    emptyHint?: string
   }>(),
-  { loading: false, batchMode: false, selectedKeys: () => [], filterActive: false, totalCount: 0, hasSearchText: false },
+  {
+    loading: false,
+    batchMode: false,
+    selectedKeys: () => [],
+    filterActive: false,
+    totalCount: 0,
+    hasSearchText: false,
+    emptyTitle: '游戏库还是空的',
+    emptyHint:
+      '点顶部工具栏的「添加游戏」：扫描 Steam 库 / 本地文件夹，也可以手动输入 RJ 编号或作品名；点开详情、再点「入库」才会收进这里。',
+  },
 )
 
 const emit = defineEmits<{

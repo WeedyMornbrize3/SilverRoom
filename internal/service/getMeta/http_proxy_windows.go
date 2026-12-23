@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path"
 	"strings"
 
 	"golang.org/x/sys/windows/registry"
@@ -17,7 +16,7 @@ import (
 
 const internetSettingsKey = `Software\Microsoft\Windows\CurrentVersion\Internet Settings`
 
-// systemProxy 返回请求应使用的代理：
+// systemProxy 在「系统默认」模式下返回请求应使用的代理：
 //   - 只要设置了 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY 等环境变量，按 Go 标准环境变量规则走（含 NO_PROXY）；
 //   - 否则读取 Windows 当前用户的系统代理（Internet Settings 的 ProxyEnable / ProxyServer /
 //     ProxyOverride），本机回环地址（127.0.0.1 / localhost / ::1）永远直连；
@@ -63,11 +62,6 @@ func envProxyConfigured() bool {
 		}
 	}
 	return false
-}
-
-func isLoopbackHost(host string) bool {
-	host = strings.ToLower(strings.Trim(host, "[]"))
-	return host == "localhost" || host == "127.0.0.1" || host == "::1" || strings.HasPrefix(host, "127.")
 }
 
 // readWindowsProxySettings 读取当前用户的系统代理（注册表），返回 ProxyServer 与 ProxyOverride 原值。
@@ -127,42 +121,4 @@ func selectProxyForScheme(raw, scheme string) string {
 		return fallback
 	}
 	return perScheme["http"]
-}
-
-// matchesProxyOverride 判断目标主机是否命中系统代理的「请勿对以下列条目开头的地址使用代理」列表：
-// 支持 <local>（不带点的主机名）、精确主机名、*.example.com 通配与 host:port 写法。
-func matchesProxyOverride(host, port, overrideRaw string) bool {
-	host = strings.ToLower(strings.Trim(strings.TrimSpace(host), "[]"))
-	if host == "" || strings.TrimSpace(overrideRaw) == "" {
-		return false
-	}
-	hostPort := host
-	if port != "" {
-		hostPort = host + ":" + port
-	}
-	for _, item := range strings.Split(overrideRaw, ";") {
-		pattern := strings.ToLower(strings.TrimSpace(item))
-		if pattern == "" {
-			continue
-		}
-		if pattern == "<local>" {
-			if !strings.Contains(host, ".") && !strings.Contains(host, ":") {
-				return true
-			}
-			continue
-		}
-		target := host
-		if strings.Contains(pattern, ":") {
-			target = hostPort
-		}
-		if pattern == "*" || pattern == target {
-			return true
-		}
-		if strings.ContainsAny(pattern, "*?") {
-			if matched, err := path.Match(pattern, target); err == nil && matched {
-				return true
-			}
-		}
-	}
-	return false
 }

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"os"
 
+	"SilverRoom/internal/applog"
 	"SilverRoom/internal/database"
 	"SilverRoom/internal/service"
 	"SilverRoom/internal/service/game"
@@ -60,6 +62,16 @@ func main() {
 	dbService := &database.SQLiteService{
 		DB: sqliteService,
 	}
+	// 日志与代理设置尽早读取：之后的抓取与写库都会用到。
+	startupCtx := context.Background()
+	logService := &service.LogService{DB: dbService}
+	if logCfg, err := logService.GetConfig(startupCtx); err == nil {
+		applog.Configure(applog.Config{Enabled: logCfg.Enabled, Level: logCfg.Level, Retention: logCfg.Retention})
+	}
+	log.SetOutput(applog.StandardWriter())
+	log.SetFlags(0)
+	getmeta.LoadProxyConfig(startupCtx, dbService)
+	applog.Info("app", "应用启动，代理模式=%s", getmeta.CurrentProxyConfig().Mode)
 	todoService := &service.TodoService{
 		DB: dbService,
 	}
@@ -106,6 +118,7 @@ func main() {
 		application.NewService(statsService),
 		application.NewService(saveService),
 		application.NewService(settingsService),
+		application.NewService(logService),
 	}
 
 	app := application.New(application.Options{
@@ -193,6 +206,12 @@ func main() {
 	app.OnShutdown(func() {
 		if err := getmeta.ClearCacheDir(); err != nil {
 			log.Printf("清理缩略图缓存失败: %v", err)
+		}
+		applog.Info("app", "应用退出")
+		if applog.CurrentConfig().Retention == applog.RetentionExit {
+			applog.RemoveAllOnExit()
+		} else {
+			applog.Close()
 		}
 	})
 

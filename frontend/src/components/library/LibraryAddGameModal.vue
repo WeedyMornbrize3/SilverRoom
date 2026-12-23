@@ -15,7 +15,7 @@
   >
     <div
       class="flex min-h-0 flex-1 flex-col gap-4"
-      :class="mode === 'manual' ? 'overflow-hidden' : 'overflow-y-auto scrollbar-theme pr-1'"
+      :class="mode === 'manual' || resultMode ? 'overflow-hidden' : 'overflow-y-auto scrollbar-theme pr-1'"
     >
       <!-- 添加方式由「添加游戏」下拉菜单锁定：
            点手动搜索只能手动搜索，点从 Steam/本地文件夹导入只能扫描，弹窗内不提供切换。 -->
@@ -120,6 +120,7 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { NButton, NModal, NProgress, NSkeleton } from 'naive-ui'
 import { useMetaStore } from '../../stores/metaStore'
+import { useScanStore } from '../../stores/scanStore'
 import type { LibrarySource } from '../../services/libraryService'
 import { sourceMeta } from '../../services/sources'
 import MetaCandidateList from '../meta/MetaCandidateList.vue'
@@ -142,6 +143,7 @@ const emit = defineEmits<{
 }>()
 
 const meta = useMetaStore()
+const scan = useScanStore()
 const router = useRouter()
 
 /** 当前来源是否已经进入可见阶段（还在搜或已结束） */
@@ -151,7 +153,11 @@ const manualResultVisible = computed(() => meta.multiSearching || meta.searchSet
  * 手动搜索进入搜索/结果阶段时切「结果视图」：隐藏上部说明 UI，
  * 只保留一行（返回 + 来源 + 搜索框），候选区占满并放大弹窗。
  */
-const resultMode = computed(() => props.mode === 'manual' && manualResultVisible.value)
+const resultMode = computed(
+  () =>
+    (props.mode === 'manual' && manualResultVisible.value) ||
+    (props.mode === 'scan' && scan.resultsView),
+)
 
 /** 结果视图把弹窗放大到接近全屏；普通视图保持原宽度 */
 const modalStyle = computed(() =>

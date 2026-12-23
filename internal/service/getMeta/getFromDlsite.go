@@ -21,6 +21,8 @@ import (
 	"time"
 	"unicode"
 
+	"SilverRoom/internal/applog"
+
 	"github.com/PuerkitoBio/goquery"
 )
 
@@ -51,6 +53,9 @@ const (
 
 // RJ/RE/VJ + 至少 4 位数字；新编号是 8 位数字（含前导零）
 var dlsiteIDRegex = regexp.MustCompile(`(?i)\b(RJ|RE|VJ)\d{4,}\b`)
+
+// ErrDLsiteBlocked 表示 DLsite 把作品/搜索请求重定向回首页（常见于代理出口或地区限制拦截）。
+var ErrDLsiteBlocked = errors.New("DLsite 把请求重定向回首页，可能被代理或地区限制拦截")
 
 // 系列编号在嵌入 JSON 里（"series_id":"SRI0000043774"）
 var seriesIDRegex = regexp.MustCompile(`"series_id"\s*:\s*"(SRI\d+)"`)
@@ -184,7 +189,13 @@ func (s *MetaService) GetWorkByID(ctx context.Context, id string) (*DLsiteWork, 
 	if status != http.StatusOK {
 		return nil, fmt.Errorf("DLsite 返回状态码 %d（编号 %s 不存在或页面结构变化）", status, normalized)
 	}
-	return s.parseWork(doc, normalized)
+	work, err := s.parseWork(doc, normalized)
+	if err != nil {
+		applog.Warn("meta", "DLsite 作品详情解析失败: %s: %v", normalized, err)
+		return nil, err
+	}
+	applog.Info("meta", "DLsite 作品详情抓取成功: %s %s", normalized, work.Name)
+	return work, nil
 }
 
 // SearchWorkByName 按关键词搜索，返回第一页候选（不抓详情）。
@@ -315,6 +326,12 @@ func (s *MetaService) fetchDocument(ctx context.Context, reqURL string) (*goquer
 	}
 	defer resp.Body.Close()
 
+	// 被重定向回首页：DLsite 常见于代理出口或地区限制拦截，单独识别给明确提示。
+	if resp.Request != nil && resp.Request.URL != nil && isDLsiteBlockedRedirect(reqURL, resp.Request.URL) {
+		applog.Warn("meta", "DLsite 请求被重定向回首页: %s -> %s", reqURL, resp.Request.URL.String())
+		return nil, resp.StatusCode, fmt.Errorf("%w（请到「设置 → 网络」切换直接连接或更换代理后重试）", ErrDLsiteBlocked)
+	}
+
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
 	if err != nil {
 		return nil, resp.StatusCode, fmt.Errorf("读取响应失败: %w", err)
@@ -328,6 +345,22 @@ func (s *MetaService) fetchDocument(ctx context.Context, reqURL string) (*goquer
 		return nil, resp.StatusCode, fmt.Errorf("解析 HTML 失败: %w", err)
 	}
 	return doc, resp.StatusCode, nil
+}
+
+// isDLsiteBlockedRedirect 判断请求是否被 DLsite 重定向到了首页。
+func isDLsiteBlockedRedirect(requestURL string, finalURL *url.URL) bool {
+	if finalURL == nil {
+		return false
+	}
+	path := strings.TrimSuffix(strings.ToLower(finalURL.Path), "/")
+	if path != "/home" {
+		return false
+	}
+	req, err := url.Parse(requestURL)
+	if err != nil {
+		return false
+	}
+	return strings.TrimSuffix(strings.ToLower(req.Path), "/") != path
 }
 
 // ===== 解析 =====

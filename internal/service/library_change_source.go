@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"SilverRoom/internal/applog"
 	getmeta "SilverRoom/internal/service/getMeta"
 )
 
@@ -54,6 +55,7 @@ func (s *LibraryService) ChangeSource(ctx context.Context, req ChangeSourceReque
 	if newID == "" {
 		return nil, fmt.Errorf("%s 来源的作品编号无效: %s", adapter.Label, req.NewWorkID)
 	}
+	applog.Info("library", "更换数据源开始: %s/%s -> %s/%s", oldSource, oldID, newSource, newID)
 	if newSource == oldSource && strings.EqualFold(newID, oldID) {
 		return nil, errors.New("新旧数据源和编号相同；要重新抓取请用动作栏的刷新")
 	}
@@ -118,7 +120,9 @@ func (s *LibraryService) ChangeSource(ctx context.Context, req ChangeSourceReque
 	}
 
 	if saved, ferr := s.DB.FindLibraryWork(ctx, newSource, newID); ferr == nil && saved != nil {
+		applog.Info("library", "更换数据源完成: %s/%s -> %s/%s", oldSource, oldID, newSource, newID)
 		return decorate(newWork, saved, false), nil
 	}
+	applog.Info("library", "更换数据源完成: %s/%s -> %s/%s", oldSource, oldID, newSource, newID)
 	return decorate(newWork, nil, false), nil
 }

@@ -3,6 +3,9 @@
 // 颜色只从 frontend/src/styles/naiveTheme.ts 的 readDesignTokens() 取（跟随四色主题），不在此硬编码色值；关联：各统计图表组件。
 import { readDesignTokens } from '../styles/naiveTheme'
 
+/** 图表入场动画时长（ms）：分析页与作品统计页的所有 ECharts 图表共用 */
+export const CHART_ANIMATION_DURATION = 1200
+
 /** 时长格式化的档位：秒 → 人话（中文口径，与全站一致） */
 export function formatDuration(seconds: number): string {
   const total = Math.max(0, Math.round(seconds || 0))
@@ -132,9 +135,8 @@ export function baseChartOption() {
   return {
     backgroundColor: 'transparent',
     textStyle: { color: p.text, fontFamily: 'inherit' },
-    // 折线/条形动画与饼图同速：ECharts 饼图 series 自带 animationDuration 1000ms
-    // （会覆盖这里），而折线/条形没设 series 级、继承底座值；统一写 1000ms。
-    animationDuration: 1000,
+    // 柱状 / 折线 / 饼图统一使用同一入场时长与缓动（饼图 series 也显式使用 CHART_ANIMATION_DURATION）
+    animationDuration: CHART_ANIMATION_DURATION,
     animationEasing: 'cubicOut' as const,
   }
 }

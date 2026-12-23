@@ -7,6 +7,7 @@
 package service
 
 import (
+	"SilverRoom/internal/applog"
 	"SilverRoom/internal/database"
 	"SilverRoom/internal/model"
 	getmeta "SilverRoom/internal/service/getMeta"
@@ -255,6 +256,7 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 	if workID == "" {
 		return nil, fmt.Errorf("%s 来源的作品编号无效: %s", adapter.Label, rawID)
 	}
+	applog.Info("library", "入库开始: source=%s id=%s", source, workID)
 	// 入库时就确定要记录的游戏程序位置（直接给 exe / 从文件夹里挑 / 留空）
 	gamePath := s.resolveStoreGamePath(ctx, req)
 
@@ -338,6 +340,7 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 	if cerr := s.ensureSourceCover(ctx, source, workID, work); cerr != nil {
 		// 文本与位置已入库：封面失败只记日志并返回成功；封面由自动补缺或右键重试补。
 		fmt.Printf("封面处理失败（元数据已入库，稍后可重试）: %v\n", cerr)
+		applog.Warn("library", "封面处理失败（元数据已入库）: source=%s id=%s err=%v", source, workID, cerr)
 	}
 	storeLogTiming("封面下载", coverStart)
 
@@ -352,8 +355,10 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 	s.startAutoSupplementBackground(source, workID)
 
 	if saved, ferr := s.DB.FindLibraryWork(ctx, source, workID); ferr == nil && saved != nil {
+		applog.Info("library", "入库完成: source=%s id=%s name=%s 耗时=%s", source, workID, saved.Name, time.Since(storeStart).Round(time.Millisecond))
 		return decorate(work, saved, false), nil
 	}
+	applog.Info("library", "入库完成: source=%s id=%s 耗时=%s", source, workID, time.Since(storeStart).Round(time.Millisecond))
 	return decorate(work, nil, false), nil
 }
 
@@ -718,7 +723,12 @@ func (s *LibraryService) Remove(ctx context.Context, workID, source string) erro
 	removeWorkImageBackups(s.ensureMeta().CoversDir(), imageKindCover, source, workID)
 	// hero 原图是可再生成的缓存，删不掉也不该阻止移除作品
 	s.removeHeroCache(workID, source)
-	return s.DB.DeleteLibraryWork(ctx, source, workID)
+	if err := s.DB.DeleteLibraryWork(ctx, source, workID); err != nil {
+		applog.Warn("library", "删除作品失败: source=%s id=%s err=%v", source, workID, err)
+		return err
+	}
+	applog.Info("library", "已删除作品: source=%s id=%s", source, workID)
+	return nil
 }
 
 // ===== 作品标签 =====

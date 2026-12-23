@@ -2,8 +2,9 @@
 // 声明文件：类型 + SettingsApi 接口 + 再导出，实现见 ./settingsService.impl.ts。
 
 import type { SourceAuthRequest, SourceAuthState, SourceSetting } from '../../bindings/SilverRoom/internal/service'
+import type { ProxyConfig, ProxyTestResult } from '../../bindings/SilverRoom/internal/service/getMeta/models.js'
 
-export type { SourceAuthRequest, SourceAuthState, SourceSetting }
+export type { ProxyConfig, ProxyTestResult, SourceAuthRequest, SourceAuthState, SourceSetting }
 
 /** 应用设置接口（对应后端 SettingsService） */
 export interface SettingsApi {
@@ -36,6 +37,15 @@ export interface SettingsApi {
 
   /** 取消正在等待/进行中的授权流程（立即释放回调端口，可重新授权） */
   cancelSourceAuth(source: string): Promise<void>
+
+  /** 读取代理设置（未配置时为系统默认）。 */
+  getProxyConfig(): Promise<ProxyConfig>
+
+  /** 保存代理设置并立即生效。 */
+  setProxyConfig(cfg: ProxyConfig): Promise<ProxyConfig>
+
+  /** 用给定配置测试代理连通性（不改变当前设置）。 */
+  testProxyConfig(cfg: ProxyConfig): Promise<ProxyTestResult>
 }
 
 export { settingsApi } from './settingsService.impl'

@@ -31,6 +31,7 @@ import (
 	"sync"
 	"time"
 
+	"SilverRoom/internal/applog"
 	"SilverRoom/internal/database"
 	getmeta "SilverRoom/internal/service/getMeta"
 )
@@ -214,6 +215,7 @@ func (s *SettingsService) AuthorizeSource(ctx context.Context, source string) (S
 	if !sourceAuthSourceValid(source) {
 		return SourceAuthState{}, errors.New("仅支持授权 Bangumi 与 Hikarinagi 数据源")
 	}
+	applog.Info("auth", "开始授权: source=%s", source)
 	// 若上一次授权还卡在等待/换令牌，先让它结束并释放监听端口，保证可以立即重试。
 	cancelPendingOAuthFlow()
 	cfg, err := getmeta.LoadSourceAuthConfig(ctx, s.DB, source)
@@ -234,6 +236,7 @@ func (s *SettingsService) AuthorizeSource(ctx context.Context, source string) (S
 		cfg.RedirectURI = getmeta.BangumiRedirectURI
 	}
 	if _, err := s.runOAuthFlow(ctx, source, cfg); err != nil {
+		applog.Warn("auth", "授权失败: source=%s err=%v", source, err)
 		return SourceAuthState{}, err
 	}
 	state, err := s.buildSourceAuthState(ctx, source)
@@ -246,6 +249,7 @@ func (s *SettingsService) AuthorizeSource(ctx context.Context, source string) (S
 	} else {
 		state.Message = "Bangumi 授权登录成功"
 	}
+	applog.Info("auth", "授权成功: source=%s account=%s", source, state.AccountName)
 	return state, nil
 }
 
@@ -253,6 +257,7 @@ func (s *SettingsService) AuthorizeSource(ctx context.Context, source string) (S
 func (s *SettingsService) CancelAuthorizeSource(source string) error {
 	_ = source
 	cancelPendingOAuthFlow()
+	applog.Info("auth", "已取消授权流程: source=%s", source)
 	return nil
 }
 
@@ -289,7 +294,12 @@ func (s *SettingsService) LogoutSource(ctx context.Context, source string) error
 	cfg.UserID = ""
 	cfg.AccountName = ""
 	cfg.AccountAvatar = ""
-	return getmeta.SaveSourceAuthConfig(ctx, s.DB, source, cfg)
+	if err := getmeta.SaveSourceAuthConfig(ctx, s.DB, source, cfg); err != nil {
+		applog.Warn("auth", "退出登录保存失败: source=%s err=%v", source, err)
+		return err
+	}
+	applog.Info("auth", "已退出登录: source=%s", source)
+	return nil
 }
 
 // ===== OAuth 授权码流程（自定义协议 silverroom://callback） =====

@@ -41,6 +41,23 @@
             {{ allSelected ? '取消全选' : '全选' }}
           </n-tooltip>
 
+          <n-tooltip placement="left" :delay="300">
+            <template #trigger>
+              <n-button
+                size="small"
+                quaternary
+                :disabled="!selectedCount || removing"
+                aria-label="加入收藏库"
+                @click="emit('add-to-collection')"
+              >
+                <template #icon>
+                  <span class="i-lucide-folder-plus icon-sm" aria-hidden="true" />
+                </template>
+              </n-button>
+            </template>
+            加入收藏库
+          </n-tooltip>
+
           <n-popconfirm
             positive-text="删除"
             negative-text="取消"
@@ -102,6 +119,7 @@ const emit = defineEmits<{
   'toggle-all': []
   delete: []
   exit: []
+  'add-to-collection': []
 }>()
 
 /** 长条宽 / 与内容区的间距 / 与窗口边的最小呼吸位（px），与 CSS 里的宽度必须一致 */

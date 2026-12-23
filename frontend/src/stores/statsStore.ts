@@ -96,9 +96,10 @@ export const useStatsStore = defineStore('stats', () => {
   /** 至少成功加载过一次（骨架屏用：第一次才铺骨架，之后换区间保持旧数据可见） */
   const loaded = ref(false)
   /**
-   * 数据加载完成版本号：每次 load() 跑完（无论成功失败）就 +1。
-   * 页面用它通知图表「数据刷新完了，可以重播一遍入场动画」——
+   * 图表重播版本号：仅在 load({ replay: true }) 跑完（无论成功失败）时 +1，
+   * 用于通知图表「手动刷新 / 换区间 / 换来源，重播一遍入场动画」——
    * 见 composables/useChartReplay.ts 与 components/stats/StatsChart.vue。
+   * 进入页面的自动加载不递增它，图表只平滑更新、不重播。
    * 用版本号而不是 loading 的 true→false：刷新时旧图要保留可见，
    * loading 开关只覆盖首屏骨架，图表需要另一个「这次数据是新的」的信号。
    */
@@ -131,8 +132,12 @@ export const useStatsStore = defineStore('stats', () => {
 
   // ===== Actions =====
 
-  /** 一次拉齐五块（换区间 / 进页面 / 点刷新都走它） */
-  async function load(): Promise<void> {
+  /**
+   * 一次拉齐五块（换区间 / 进页面 / 点刷新都走它）。
+   * replay=true 时加载完成后递增 loadVersion，通知图表重播入场动画；
+   * 默认 false：进入页面的自动加载只更新数据，由图表平滑过渡。
+   */
+  async function load(options: { replay?: boolean } = {}): Promise<void> {
     if (loading.value) return
     loading.value = true
     error.value = ''
@@ -192,7 +197,7 @@ export const useStatsStore = defineStore('stats', () => {
 
     loaded.value = true
     loading.value = false
-    loadVersion.value += 1
+    if (options.replay) loadVersion.value += 1
   }
 
   /**
@@ -203,13 +208,13 @@ export const useStatsStore = defineStore('stats', () => {
   async function setRange(nextFrom: string, nextTo: string): Promise<void> {
     from.value = nextFrom || ''
     to.value = nextTo || ''
-    await load()
+    await load({ replay: true })
   }
 
   /** 切换来源过滤（'' = 全部） */
   async function setSource(next: StatsSource): Promise<void> {
     source.value = next
-    await load()
+    await load({ replay: true })
   }
 
   /** 快捷区间：近 N 天（含今天） */

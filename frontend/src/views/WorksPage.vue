@@ -52,24 +52,28 @@
                 @open-folder="handleOpenGameFolder"
                 @open-save="handleOpenSave"
               />
-              <!-- 收藏占位按钮：后端 LibraryService.GetFavorite / SetFavorite 空方法已预留；这里先 toast 提示开发中。 -->
+              <!-- 收藏按钮：打开「加入收藏库」弹窗，可勾选多个收藏库或新建 -->
               <n-tooltip trigger="hover">
                 <template #trigger>
                   <n-button
                     class="work-fav-btn"
+                    :class="{ 'work-fav-btn--on': favoriteCount > 0 }"
                     secondary
                     round
                     :disabled="!meta.stored"
-                    aria-label="收藏（即将支持）"
-                    @click="handleFavoritePlaceholder"
+                    :aria-label="favoriteButtonLabel"
+                    @click="openFavoritePicker"
                   >
                     <template #icon>
                       <span class="i-lucide-star icon-sm" aria-hidden="true" />
                     </template>
                     收藏
+                    <span v-if="favoriteCount > 0" class="ml-1 text-xs tabular-nums">
+                      {{ favoriteCount }}
+                    </span>
                   </n-button>
                 </template>
-                收藏功能开发中
+                {{ favoriteTooltip }}
               </n-tooltip>
             </template>
           </WorkHero>
@@ -172,11 +176,18 @@
       :work-name="meta.work?.name ?? ''"
       :source="meta.source"
     />
+
+    <!-- 加入收藏库弹窗：勾选/新建收藏库 -->
+    <CollectionPickerModal
+      v-model:show="favoritePickerOpen"
+      :works="favoriteWorks"
+      title="加入收藏库"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { NButton, NCard, NDropdown, NSkeleton, NTooltip } from 'naive-ui'
 import { useMetaStore } from '../stores/metaStore'
@@ -185,6 +196,7 @@ import { saveApi } from '../services/saveService'
 import { toastError, toastSuccess, toastWarning } from '../utils/toast'
 import { renderRichDropdownRow } from '../utils/dropdownMenu'
 import { useLibraryStore } from '../stores/libraryStore'
+import { useCollectionStore, collectionWorkKey } from '../stores/collectionStore'
 import { useGameStatusPolling } from '../composables/useGameStatusPolling'
 import { useWorkPalette } from '../composables/useWorkPalette'
 import { useWorkHeroImage } from '../composables/useWorkHeroImage'
@@ -203,11 +215,39 @@ import WorkTopBar from '../components/works/WorkTopBar.vue'
 import WorkImageConfirmModal from '../components/works/WorkImageConfirmModal.vue'
 import WorkImageCropModal from '../components/works/WorkImageCropModal.vue'
 import SaveManagerModal from '../components/works/SaveManagerModal.vue'
+import CollectionPickerModal from '../components/library/CollectionPickerModal.vue'
 
 // 状态与请求全在 store 里；本页面只做排布。
 const router = useRouter()
 const meta = useMetaStore()
 const library = useLibraryStore()
+const collectionStore = useCollectionStore()
+
+/** 收藏按钮：当前作品所在的收藏库 */
+const favoriteCollections = computed(() => {
+  const work = meta.work
+  if (!work) return []
+  const key = collectionWorkKey({ source: meta.source, workId: work.id })
+  return collectionStore.collections.filter((item) => (item.workKeys ?? []).includes(key))
+})
+const favoriteCount = computed(() => favoriteCollections.value.length)
+const favoriteButtonLabel = computed(() =>
+  favoriteCount.value > 0 ? `已在 ${favoriteCount.value} 个收藏库中，点击修改` : '加入收藏库',
+)
+const favoriteTooltip = computed(() =>
+  favoriteCount.value > 0
+    ? `已加入：${favoriteCollections.value.map((item) => item.name).join('、')}`
+    : '加入收藏库',
+)
+const favoritePickerOpen = ref(false)
+const favoriteWorks = computed(() =>
+  meta.work && meta.stored ? [{ source: meta.source, workId: meta.work.id, name: meta.work.name }] : [],
+)
+
+function openFavoritePicker() {
+  if (!meta.stored || !meta.work) return
+  favoritePickerOpen.value = true
+}
 
 /**
  * 当前选中的 tab。
@@ -389,13 +429,6 @@ async function handleStoreIn() {
   if (meta.stored) await library.load(true)
 }
 
-/**
- * 收藏占位按钮：后端 LibraryService.GetFavorite / SetFavorite 空方法与 bindings 已预留，点击先 toast 提示。
- */
-function handleFavoritePlaceholder() {
-  toastWarning('收藏功能开发中', { description: '收藏接口已预留，后续版本开放' })
-}
-
 // 换作品：清掉动态配色与 hero 图像菜单状态，滚动回顶
 watch(
   () => meta.work?.id,
@@ -409,6 +442,7 @@ watch(
 onMounted(() => {
   // 列表本身不在这页渲染；这里只是让游戏库 store 有数据（hero 的竖版封面、入库后新卡片都要它）
   void library.load()
+  void collectionStore.load()
   // 从别的页面进来时 store 里可能已经有作品（applyWork 已检测过），这里再对齐一次。
   // 轮询的首次查询由 useGameStatusPolling 的 onMounted 负责，这里只补这一次"立刻对齐"。
   void meta.refreshGameStatus()
@@ -503,6 +537,16 @@ onMounted(() => {
   --n-text-color-focus: var(--color-text-on-hero) !important;
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
+}
+
+/* 已加入收藏库：星标与文字用品牌色（hero 玻璃底上仍保持可读） */
+.work-fav-btn--on {
+  --n-text-color: var(--color-brand-text) !important;
+  --n-text-color-hover: var(--color-brand-text) !important;
+  --n-text-color-pressed: var(--color-brand-text) !important;
+  --n-text-color-focus: var(--color-brand-text) !important;
+  --n-border: 1px solid var(--color-primary) !important;
+  --n-border-hover: 1px solid var(--color-primary) !important;
 }
 
 /* ===== 下方两栏：左窄栏（sticky，在 WorkInfoSidebar 里）+ 右主栏（tab 内容） ===== */

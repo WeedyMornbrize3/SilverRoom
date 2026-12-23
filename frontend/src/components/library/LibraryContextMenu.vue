@@ -97,6 +97,8 @@ const emit = defineEmits<{
   'update:show': [value: boolean]
   /** 列表需要重读（删掉了 / 状态变了） */
   changed: []
+  /** 打开「加入收藏库」弹窗 */
+  'add-to-collection': [work: LibraryWork]
 }>()
 
 const library = useLibraryStore()
@@ -205,6 +207,13 @@ const options = computed<DropdownOption[]>(() => {
       description: '从数据源重新抓取并下载封面（已有封面不会被覆盖）',
       menuIcon: 'i-lucide-refresh-cw',
       disabled: coverFetching.value || !work.value,
+    }),
+    richOption({
+      key: 'add-to-collection',
+      label: '加入收藏库…',
+      description: '把这款游戏加入一个或多个收藏库（可新建）',
+      menuIcon: 'i-lucide-folder-plus',
+      disabled: !work.value,
     }),
     { type: 'divider', key: 'divider' },
     richOption({
@@ -353,6 +362,10 @@ function onSelect(key: string) {
   }
   if (key === 'refetch-cover') {
     void refetchCover()
+  }
+  if (key === 'add-to-collection') {
+    const target = work.value
+    if (target) emit('add-to-collection', target)
   }
 }
 

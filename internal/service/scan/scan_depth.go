@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"SilverRoom/internal/applog"
 )
 
 // maxScanDepthLimit 是递归扫描的硬深度上限，避免异常目录把盘读穿。
@@ -55,6 +57,7 @@ func (s *ScanService) ScanExecutablesAtDepth(ctx context.Context, root string, d
 	sort.Slice(result.Folders, func(i, j int) bool {
 		return result.Folders[i].FolderPath < result.Folders[j].FolderPath
 	})
+	applog.Info("scan", "按层扫描 exe 完成: root=%s depth=%d folders=%d skipped=%d", root, depth, len(result.Folders), len(result.Skipped))
 	return result, nil
 }
 

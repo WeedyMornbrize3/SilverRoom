@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"SilverRoom/internal/applog"
 	"SilverRoom/internal/database"
 	"SilverRoom/internal/model"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -434,7 +435,9 @@ func (s *GameService) settlePlaySession(sess *playSession, quitAt time.Time) {
 	// 有起止时间才算得出「玩了几次 / 几点在玩」。日桶与总时长仍按 seconds 记。
 	if err := s.DB.RecordGameSessionSpan(ctx, sess.source, sess.workID, sess.started, quitAt, seconds, days); err != nil {
 		log.Printf("记录游玩时长失败（%s/%s）: %v", sess.source, sess.workID, err)
+		return
 	}
+	applog.Info("game", "记录游玩时长: %s/%s 时长=%ds 开始=%s 结束=%s", sess.source, sess.workID, seconds, sess.started.Format("2006-01-02 15:04:05"), quitAt.Format("2006-01-02 15:04:05"))
 }
 
 // splitPlayDays 把一次会话按本地日历日切成日桶。

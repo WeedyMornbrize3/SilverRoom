@@ -4,6 +4,7 @@
 
 import { SettingsService } from '../../bindings/SilverRoom/internal/service'
 import type { SettingsApi, SourceAuthRequest, SourceAuthState, SourceSetting } from './settingsService'
+import type { ProxyConfig, ProxyTestResult } from './settingsService'
 
 export const settingsApi: SettingsApi = {
   /** 读取一个设置项；不存在返回空串 */
@@ -74,5 +75,42 @@ export const settingsApi: SettingsApi = {
   /** 取消正在等待/进行中的授权流程（立即释放回调端口，可重新授权） */
   async cancelSourceAuth(source: string): Promise<void> {
     await SettingsService.CancelAuthorizeSource(source)
+  },
+
+  /** 读取代理设置（未配置时为系统默认）。 */
+  async getProxyConfig(): Promise<ProxyConfig> {
+    const cfg = await SettingsService.GetProxyConfig()
+    if (!cfg) throw new Error('读取代理设置失败：后端未返回结果')
+    return {
+      mode: cfg.mode || 'system',
+      protocol: cfg.protocol || 'http',
+      host: cfg.host || '',
+      port: cfg.port || '',
+      bypass: cfg.bypass ?? '',
+    }
+  },
+
+  /** 保存代理设置并立即生效。 */
+  async setProxyConfig(cfg: ProxyConfig): Promise<ProxyConfig> {
+    const saved = await SettingsService.SetProxyConfig(cfg)
+    if (!saved) throw new Error('保存代理设置失败：后端未返回结果')
+    return {
+      mode: saved.mode || 'system',
+      protocol: saved.protocol || 'http',
+      host: saved.host || '',
+      port: saved.port || '',
+      bypass: saved.bypass ?? '',
+    }
+  },
+
+  /** 用给定配置测试代理连通性（不改变当前设置）。 */
+  async testProxyConfig(cfg: ProxyConfig): Promise<ProxyTestResult> {
+    const result = await SettingsService.TestProxyConfig(cfg)
+    return {
+      ok: Boolean(result?.ok),
+      message: result?.message ?? '',
+      latencyMs: Number(result?.latencyMs ?? 0),
+      statusCode: result?.statusCode,
+    }
   },
 }

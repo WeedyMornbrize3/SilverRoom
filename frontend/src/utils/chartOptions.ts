@@ -3,7 +3,7 @@
 // 颜色与文案由各图表组件按数据算好传入；关联：frontend/src/utils/statsChart.ts、frontend/src/utils/echartsSetup.ts。
 import type { StatsChartOption } from './echartsSetup'
 import type { ChartSlice } from './chartColors'
-import { chartTooltip, formatAxisDuration, type ChartPalette } from './statsChart'
+import { CHART_ANIMATION_DURATION, chartTooltip, formatAxisDuration, type ChartPalette } from './statsChart'
 
 export interface DonutOptionInput {
   /** 已合并好的切片（含「其他」） */
@@ -61,6 +61,9 @@ export function buildDonutOption(input: DonutOptionInput): StatsChartOption {
       {
         name: seriesName,
         type: 'pie',
+        // 饼图 series 显式使用统一入场时长，避免继承 ECharts 的默认值
+        animationDuration: CHART_ANIMATION_DURATION,
+        animationEasing: 'cubicOut',
         // 起始角度 90°：第 1 名从正上方开始，顺时针
         startAngle: 90,
         radius: ['52%', '76%'],

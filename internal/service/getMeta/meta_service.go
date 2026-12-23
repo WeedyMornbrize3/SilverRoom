@@ -6,6 +6,7 @@
 package getmeta
 
 import (
+	"SilverRoom/internal/applog"
 	"SilverRoom/internal/database"
 	"SilverRoom/internal/model"
 	"bytes"
@@ -89,6 +90,7 @@ func (s *MetaApiService) FetchWork(ctx context.Context, req WorkRequest) (any, e
 	if id, ok := NormalizeDLsiteID(keyword); ok {
 		work, err := svc.GetWorkByID(ctx, id)
 		if err != nil {
+			applog.Warn("meta", "DLsite 详情抓取失败: id=%s err=%v", id, err)
 			return nil, err
 		}
 		return toRawMap(work)
@@ -96,6 +98,7 @@ func (s *MetaApiService) FetchWork(ctx context.Context, req WorkRequest) (any, e
 
 	items, err := svc.SearchWorkByName(ctx, keyword)
 	if err != nil {
+		applog.Warn("meta", "DLsite 搜索失败: keyword=%q err=%v", keyword, err)
 		return nil, err
 	}
 	if len(items) == 0 {
@@ -103,8 +106,10 @@ func (s *MetaApiService) FetchWork(ctx context.Context, req WorkRequest) (any, e
 	}
 	work, err := svc.GetWorkByID(ctx, items[0].ID)
 	if err != nil {
+		applog.Warn("meta", "DLsite 详情抓取失败: id=%s err=%v", items[0].ID, err)
 		return nil, err
 	}
+	applog.Info("meta", "DLsite 搜索并抓取成功: keyword=%q id=%s", keyword, items[0].ID)
 	return toRawMap(work)
 }
 
@@ -152,13 +157,16 @@ func (s *MetaApiService) SearchWorks(ctx context.Context, keyword string, page i
 		resp.Matched = true
 		resp.Work = raw
 		resp.Message = fmt.Sprintf("按编号 %s 精确抓取成功", id)
+		applog.Info("meta", "DLsite 搜索（按编号）成功: keyword=%q", keyword)
 		return resp, nil
 	}
 
 	resp.Kind = "keyword"
 	if searchErr != nil {
+		applog.Warn("meta", "DLsite 搜索失败: keyword=%q page=%d err=%v", keyword, page, searchErr)
 		return nil, searchErr
 	}
+	applog.Info("meta", "DLsite 搜索完成: keyword=%q page=%d results=%d total=%d", keyword, page, len(items), total)
 	if len(items) == 0 {
 		if page == 1 {
 			resp.Message = fmt.Sprintf("没有搜到与 %q 匹配的作品", keyword)

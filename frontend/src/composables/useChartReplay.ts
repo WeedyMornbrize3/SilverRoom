@@ -1,7 +1,8 @@
 // frontend/src/composables/useChartReplay.ts
 // 图表「重播入场动画」的上下文信号：StatsPage 提供加载版本号，子树里的 StatsChart 监听它。
 // 用 provide/inject 而不是逐层传 prop，只有 StatsPage 包住的图表会重播，作品页保持原样。
-// 值是「加载版本号」：statsStore 每次 load() 完成就 +1，StatsChart 监听它即可。
+// 值是「重播版本号」：statsStore 仅在 load({ replay: true }) 完成（手动刷新 / 换区间 / 换来源）时 +1，
+// 进入页面的自动加载不递增，StatsChart 监听它即可。
 import { inject, provide, type ComputedRef, type InjectionKey } from 'vue'
 
 const CHART_REPLAY_KEY: InjectionKey<ComputedRef<number>> = Symbol('chart-replay')

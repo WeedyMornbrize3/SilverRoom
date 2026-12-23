@@ -2,7 +2,8 @@
      「扫描添加」面板：来源由「添加游戏」下拉菜单锁定（Steam 库 / 本地文件夹），支持拖入 exe；点「扫描」先选主数据源与查询源，结果按来源拆行，
      默认只入库主源行、其他来源作为 supplements 补缺（只补空值）；数据与批量逻辑在 stores/scanStore.ts，新数据源在 services/sources.ts 注册。 -->
 <template>
-  <div class="scan-panel flex flex-col gap-4">
+  <div class="scan-panel flex flex-col gap-4" :class="scan.resultsView ? 'min-h-0 flex-1' : ''">
+    <template v-if="!scan.resultsView">
     <!-- 拖入的 exe 文件：条目已就绪，直接选主源 → 多源搜索 -->
     <template v-if="scan.dropped">
       <div class="flex flex-col gap-2">
@@ -124,7 +125,7 @@
       没装 Steam 就换成「本地文件夹」扫本地库。
     </p>
 
-    <!-- 扫描 → 自动搜索/取详情；进行中显示进度与「停止」 -->
+    <!-- 扫描 → 自动搜索/取详情（扫描中与结果的展示在结果视图里） -->
     <div class="flex items-center gap-3 flex-wrap">
       <n-button
         type="primary"
@@ -139,20 +140,55 @@
         </template>
         {{ scan.scanning ? '扫描中…' : scan.dropped ? '搜索并添加' : '扫描' }}
       </n-button>
-      <span v-if="scan.searching" class="text-sm text-tertiary">{{ searchLabel }} {{ scan.searched }}/{{ scan.count }}…</span>
-      <span v-else-if="scan.detailing" class="text-sm text-tertiary">获取详情 {{ scan.detailed }}/{{ scan.detailTotal }}…</span>
-      <n-button v-if="scan.searching || scan.detailing" quaternary size="small" @click="scan.stopSearch()">
-        停止
-      </n-button>
-      <span v-else-if="scan.matches.length" class="text-sm text-tertiary">
-        匹配 {{ scan.matchedCount }}/{{ scan.count }}
-        <template v-if="scan.matches.length"> · 主源 {{ sourceLabelOf(scan.mainSource) }}</template>
-      </span>
-      <span v-if="scan.status" class="text-xs text-tertiary">{{ scan.status }}</span>
     </div>
+    </template>
 
-    <!-- 批量入库：一键全部（只入主源行） / 勾选部分 -->
-    <div v-if="scan.mainStorableCount || scan.selectedCount" class="flex items-center gap-3 flex-wrap">
+    <!-- 结果视图：只显示返回 + 扫描摘要 + 进度/停止 + 批量入库 + 结果列表，列表占满剩余高度 -->
+    <template v-else>
+      <div class="flex items-center gap-3 flex-wrap shrink-0">
+        <n-button quaternary size="small" class="shrink-0" @click="scan.backToSetup()">
+          <template #icon>
+            <span class="i-lucide-arrow-left icon-sm" aria-hidden="true" />
+          </template>
+          返回
+        </n-button>
+        <span class="min-w-0 truncate text-sm text-secondary" :title="sourceSummary">{{ sourceSummary }}</span>
+        <div class="ml-auto flex items-center gap-3 flex-wrap">
+          <span v-if="scan.scanning" class="text-sm text-tertiary">正在扫描目录…</span>
+          <span v-else-if="scan.searching" class="text-sm text-tertiary">
+            {{ searchLabel }} {{ scan.searched }}/{{ scan.count }}…
+          </span>
+          <span v-else-if="scan.detailing" class="text-sm text-tertiary">
+            获取详情 {{ scan.detailed }}/{{ scan.detailTotal }}…
+          </span>
+          <span v-else-if="scan.matches.length" class="text-sm text-tertiary">
+            匹配 {{ scan.matchedCount }}/{{ scan.count }}
+            <template v-if="scan.matches.length"> · 主源 {{ sourceLabelOf(scan.mainSource) }}</template>
+            <template v-if="failedCount"> · 失败 {{ failedCount }}</template>
+          </span>
+          <n-button v-if="scan.searching || scan.detailing" quaternary size="small" @click="scan.stopSearch()">
+            停止
+          </n-button>
+          <n-button
+            v-if="failedCount && !scan.searching && !scan.detailing && !scan.scanning"
+            text
+            type="primary"
+            size="small"
+            :disabled="scan.storingAll"
+            @click="retryFailed"
+          >
+            重试失败项
+          </n-button>
+        </div>
+      </div>
+
+      <span v-if="scan.status" class="shrink-0 text-xs text-tertiary">{{ scan.status }}</span>
+
+      <!-- 批量入库：一键全部（只入主源行） / 勾选部分 -->
+      <div
+        v-if="scan.mainStorableCount || scan.selectedCount"
+        class="flex shrink-0 items-center gap-3 flex-wrap"
+      >
       <label class="flex items-center gap-2 text-sm text-secondary cursor-pointer select-none">
         <n-checkbox
           size="large"
@@ -181,19 +217,20 @@
       </n-button>
     </div>
 
-    <!-- 搜索结果：按扫描顺序排列，一个扫描条目 = 每个来源一行（主源行带徽标） -->
-    <div
-      v-if="scan.matches.length"
-      class="min-h-0 max-h-[38vh] overflow-y-auto scrollbar-theme rounded-[10px] border-theme bg-card"
-    >
+      <!-- 搜索结果：只渲染已匹配的行（含已入库），搜索中 / 无匹配 / 失败等占位行不显示；
+           行随匹配返回逐条追加，失败数由顶部汇总并统一重试。按扫描顺序排列，一个扫描条目 = 每个来源一行（主源行带徽标） -->
+      <div
+        v-if="visibleMatches.length"
+        class="min-h-0 flex-1 overflow-y-auto scrollbar-theme rounded-[10px] border-theme bg-card"
+      >
       <ul class="list-none m-0 p-0">
         <li
-          v-for="match in scan.matches"
+          v-for="match in visibleMatches"
           :key="match.entryIndex + ':' + match.source"
           class="flex items-center gap-3 px-4 py-3 border-b-theme-light last:border-none"
         >
-          <!-- 勾选框：只有「有匹配且未入库」的行可勾；其余留同宽占位保证封面左对齐 -->
-          <div v-if="match.state === 'matched' && !scan.isStored(match)" class="w-[20px] shrink-0 flex-center">
+          <!-- 勾选框：只有「未入库」的行可勾；已入库的行留同宽占位保证封面左对齐 -->
+          <div v-if="!scan.isStored(match)" class="w-[20px] shrink-0 flex-center">
             <n-checkbox
               size="large"
               :checked="match.selected"
@@ -202,9 +239,6 @@
               @update:checked="() => scan.toggleSelect(match)"
             />
           </div>
-          <span v-else-if="match.state === 'searching'" class="w-[20px] shrink-0 flex-center" aria-hidden="true">
-            <n-spin :size="16" />
-          </span>
           <span v-else class="w-[20px] shrink-0" aria-hidden="true" />
 
           <MetaCover :src="match.cover" :alt="match.workName" size="row" />
@@ -235,22 +269,27 @@
           <n-tag v-if="scan.isStored(match)" size="small" type="success" :bordered="true" class="shrink-0">
             已入库
           </n-tag>
-          <n-button v-else-if="match.state === 'matched'" text type="primary" size="small" class="shrink-0" @click="openDetail(match)">
+          <n-button v-else text type="primary" size="small" class="shrink-0" @click="openDetail(match)">
             详情
-          </n-button>
-          <n-button
-            v-else-if="match.state === 'error' || match.state === 'stopped'"
-            text
-            size="small"
-            class="shrink-0"
-            @click="scan.retryMatch(match)"
-          >
-            重试
           </n-button>
         </li>
       </ul>
-    </div>
-    <p v-else-if="scan.done && !scan.searching" class="m-0 text-sm text-tertiary">{{ emptyHint }}</p>
+      </div>
+      <!-- 扫描/搜索进行中且还没有匹配结果：铺骨架屏 -->
+      <div
+        v-else-if="scan.scanning || scan.searching || scan.detailing"
+        class="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden rounded-[10px] border-theme bg-card p-4"
+        aria-busy="true"
+      >
+        <n-skeleton v-for="i in 5" :key="`scan-skeleton-${i}`" height="48px" :sharp="true" />
+      </div>
+      <p v-else-if="scan.error" class="m-0 text-sm text-danger">{{ scan.error }}</p>
+      <!-- 空态只覆盖「扫描没扫到任何条目」（没有 exe / 文件夹）；扫到了条目但一个都没匹配时由顶部「匹配 0/N」说明 -->
+      <p v-else-if="scan.done && !scan.count" class="m-0 text-sm text-tertiary">
+        {{ emptyHint }}
+      </p>
+      <p v-else-if="scan.done" class="m-0 text-sm text-tertiary">没有匹配到作品。</p>
+    </template>
 
     <!-- ── 主数据源选择弹窗（扫描前弹出）────────────────────────────────────
          主数据源是互斥选项，用大卡片按钮；查询数据源不互斥，用「左侧圆孔胶囊 + 选中品牌色填充」。
@@ -331,7 +370,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { NButton, NCheckbox, NInput, NModal, NSpin, NTag } from 'naive-ui'
+import { NButton, NCheckbox, NInput, NModal, NSkeleton, NTag } from 'naive-ui'
 import { useScanStore } from '../../stores/scanStore'
 import type { FolderScanDepthMode, FolderScanMode, ScanMatch, ScanStoreResult } from '../../stores/scanStore'
 import { toastError, toastWarning } from '../../utils/toast'
@@ -342,6 +381,31 @@ import SourceIcon from '../ui/SourceIcon.vue'
 import MetaCover from '../meta/MetaCover.vue'
 
 const scan = useScanStore()
+
+/** 结果区只渲染已匹配的行（含已入库）；其余状态只参与顶部汇总与重试 */
+const visibleMatches = computed(() => scan.matches.filter((match) => match.state === 'matched'))
+
+/** 结果视图顶部显示本次扫描的来源摘要（拖入的 exe / 文件夹路径 / Steam 库） */
+const sourceSummary = computed(() => {
+  if (scan.dropped) return `拖入的 exe（${scan.count} 个）`
+  if (scan.source === 'steam') return `Steam 库 · 主源 ${sourceLabelOf(scan.mainSource)}`
+  return `${scan.folderPath || '游戏目录'} · 主源 ${sourceLabelOf(scan.mainSource)}`
+})
+/** 搜索失败或被停止的行：用于顶部失败数汇总与批量重试 */
+const failedMatches = computed(() =>
+  scan.matches.filter((match) => match.state === 'error' || match.state === 'stopped'),
+)
+const failedCount = computed(() => failedMatches.value.length)
+
+/** 重试所有失败项：同一条目只重搜一次（retryMatch 会重搜该条目的全部来源行） */
+function retryFailed() {
+  const seen = new Set<number>()
+  for (const match of failedMatches.value) {
+    if (seen.has(match.entryIndex)) continue
+    seen.add(match.entryIndex)
+    void scan.retryMatch(match)
+  }
+}
 
 /** 详情要带上来源：同一个编号在 dlsite / steam 里是两条库记录 */
 const emit = defineEmits<{ detail: [workId: string, source: LibrarySource] }>()

@@ -6,6 +6,7 @@
 package save
 
 import (
+	"SilverRoom/internal/applog"
 	"SilverRoom/internal/database"
 	"SilverRoom/internal/model"
 	"SilverRoom/internal/service/scan"
@@ -102,6 +103,7 @@ func (s *SaveService) RescanSavePaths(ctx context.Context, workID, source string
 		GamePath:   row.GamePath,
 		GameFolder: row.GameFolder,
 	}, s.env())
+	applog.Info("save", "存档探测: %s/%s 候选=%d", source, workID, len(candidates))
 
 	existing, err := s.DB.ListSavePaths(ctx, source, workID)
 	if err != nil {

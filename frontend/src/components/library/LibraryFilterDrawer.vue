@@ -66,8 +66,8 @@
 
         </div>
 
-        <!-- ⑤ 排序 -->
-        <div class="filter-section">
+        <!-- ⑤ 排序（首页陈列架的排序在各架子标题栏里，不显示这一组） -->
+        <div v-if="showSort !== false" class="filter-section">
           <div class="flex items-center gap-2">
             <span class="filter-label">排序</span>
             <!-- 升/降序切换：一个按钮来回切，图标与文案同时变（不靠图标单独表意）。 -->
@@ -160,6 +160,8 @@ const props = defineProps<{
   works: LibraryWork[]
   /** 库里所有标签（带作品数），给 chip 输入的建议用 */
   tagOptions: TagOption[]
+  /** 是否显示排序分组（首页陈列架视图为 false） */
+  showSort?: boolean
 }>()
 
 const emit = defineEmits<{

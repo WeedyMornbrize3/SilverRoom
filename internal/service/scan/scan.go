@@ -14,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"SilverRoom/internal/applog"
 )
 
 // ScanService 本地目录扫描服务。
@@ -99,6 +101,7 @@ func (s *ScanService) ScanExecutablesInSubfolders(ctx context.Context, root stri
 		})
 	}
 
+	applog.Info("scan", "扫描 exe 完成: root=%s folders=%d skipped=%d", root, len(result.Folders), len(result.Skipped))
 	return result, nil
 }
 
@@ -125,6 +128,7 @@ func (s *ScanService) ScanSubfolderNames(ctx context.Context, root string) ([]st
 	for _, folder := range folders {
 		names = append(names, folder.Name)
 	}
+	applog.Info("scan", "扫描子文件夹名完成: root=%s count=%d", root, len(names))
 	return names, nil
 }
 

@@ -15,12 +15,26 @@ import { syncNaiveTheme } from './styles/naive'
 import { vScrollFade } from './utils/scrollFade'
 import { installButtonRipple } from './utils/ripple'
 import { installExternalLinkHandler } from './utils/externalLink'
+import { logError } from './utils/log'
 // ECharts 按需注册（柱状/折线/提示框/网格）。必须在使用 <VChart> 之前跑一遍，
 // 放在入口最稳：分析页是懒加载路由，但图表组件自己也会 import 这个模块（幂等）。
 import './utils/echartsSetup'
 
 const pinia = createPinia()
 const app = createApp(App)
+
+// 前端未捕获错误写入后端日志（logs/YYYY-MM-DD.log 的 frontend 分类）
+window.addEventListener('error', (event) => {
+  // ResizeObserver 的循环通知提示是浏览器噪声，不写入日志
+  if (String(event.message ?? '').includes('ResizeObserver loop')) return
+  logError('frontend', event.error ?? event.message, '未捕获错误')
+})
+window.addEventListener('unhandledrejection', (event) => {
+  logError('frontend', event.reason, '未处理的 Promise 拒绝')
+})
+app.config.errorHandler = (err, _instance, info) => {
+  logError('frontend', err, `Vue 错误（${info}）`)
+}
 
 app.use(router)
 app.use(pinia)

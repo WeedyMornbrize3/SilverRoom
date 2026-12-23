@@ -30,6 +30,9 @@ go.sum
 
 /node_modules
 
+# 日志（按天写入 logs/YYYY-MM-DD.log）
+/logs/
+
 /.tmp/
 /.dsh/
 

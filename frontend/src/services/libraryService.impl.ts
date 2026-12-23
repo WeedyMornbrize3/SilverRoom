@@ -5,7 +5,11 @@
 import { LibraryService } from '../../bindings/SilverRoom/internal/service'
 import type {
   LibraryApi,
+  LibraryCollection,
+  LibraryHomeShelf,
+  LibraryHomeView,
   LibraryMeta,
+  HomeShelfCreateRequest,
   LibraryPlayStatus,
   LibrarySource,
   LibraryWork,
@@ -396,5 +400,140 @@ export const libraryApi: LibraryApi = {
     source: LibrarySource = LIBRARY_SOURCE_DLSITE,
   ): Promise<void> {
     await LibraryService.SetFavorite(source, workId, favorite)
+  },
+
+  // ===== 收藏库与首页陈列架 =====
+
+  async listCollections(): Promise<LibraryCollection[]> {
+    const list = await LibraryService.ListCollections()
+    return (list ?? []).map((item) => ({
+      id: Number(item.id),
+      name: item.name ?? '',
+      sortKey: item.sortKey ?? 'createdAt',
+      sortOrder: item.sortOrder ?? 'desc',
+      displayForm: item.displayForm ?? 'grid',
+      collapsed: Boolean(item.collapsed),
+      workKeys: [...(item.workKeys ?? [])],
+      createdAt: item.createdAt ?? '',
+    }))
+  },
+
+  async createCollection(name: string): Promise<LibraryCollection> {
+    const item = ensure(await LibraryService.CreateCollection(name), '新建收藏库失败：后端未返回结果')
+    return {
+      id: Number(item.id),
+      name: item.name ?? '',
+      sortKey: item.sortKey ?? 'createdAt',
+      sortOrder: item.sortOrder ?? 'desc',
+      displayForm: item.displayForm ?? 'grid',
+      collapsed: Boolean(item.collapsed),
+      workKeys: [...(item.workKeys ?? [])],
+      createdAt: item.createdAt ?? '',
+    }
+  },
+
+  async renameCollection(id: number, name: string): Promise<void> {
+    await LibraryService.RenameCollection(id, name)
+  },
+
+  async deleteCollection(id: number): Promise<void> {
+    await LibraryService.DeleteCollection(id)
+  },
+
+  async setCollectionWorkKeys(id: number, keys: string[]): Promise<LibraryCollection> {
+    const item = ensure(
+      await LibraryService.SetCollectionWorkKeys(id, keys),
+      '保存收藏库成员失败：后端未返回结果',
+    )
+    return {
+      id: Number(item.id),
+      name: item.name ?? '',
+      sortKey: item.sortKey ?? 'createdAt',
+      sortOrder: item.sortOrder ?? 'desc',
+      displayForm: item.displayForm ?? 'grid',
+      collapsed: Boolean(item.collapsed),
+      workKeys: [...(item.workKeys ?? [])],
+      createdAt: item.createdAt ?? '',
+    }
+  },
+
+  async updateCollectionView(
+    id: number,
+    sortKey: string,
+    sortOrder: string,
+    displayForm: string,
+    collapsed: boolean,
+  ): Promise<void> {
+    await LibraryService.UpdateCollectionView(id, sortKey, sortOrder, displayForm, collapsed)
+  },
+
+  async listHomeShelves(): Promise<LibraryHomeShelf[]> {
+    const list = await LibraryService.ListHomeShelves()
+    return (list ?? []).map((item) => ({
+      id: Number(item.id),
+      collectionId: Number(item.collectionId),
+      sortKey: item.sortKey ?? 'createdAt',
+      sortOrder: item.sortOrder ?? 'desc',
+      collapsed: Boolean(item.collapsed),
+      position: Number(item.position ?? 0),
+    }))
+  },
+
+  async createHomeShelf(req: HomeShelfCreateRequest): Promise<LibraryHomeShelf> {
+    const item = ensure(
+      await LibraryService.CreateHomeShelf({
+        collectionId: req.collectionId,
+        newCollectionName: req.newCollectionName,
+      }),
+      '添加陈列架失败：后端未返回结果',
+    )
+    return {
+      id: Number(item.id),
+      collectionId: Number(item.collectionId),
+      sortKey: item.sortKey ?? 'createdAt',
+      sortOrder: item.sortOrder ?? 'desc',
+      collapsed: Boolean(item.collapsed),
+      position: Number(item.position ?? 0),
+    }
+  },
+
+  async updateHomeShelf(shelf: LibraryHomeShelf): Promise<void> {
+    await LibraryService.UpdateHomeShelf({
+      id: shelf.id,
+      collectionId: shelf.collectionId,
+      sortKey: shelf.sortKey,
+      sortOrder: shelf.sortOrder,
+      collapsed: shelf.collapsed,
+      position: shelf.position,
+    })
+  },
+
+  async deleteHomeShelf(id: number): Promise<void> {
+    await LibraryService.DeleteHomeShelf(id)
+  },
+
+  async getHomeView(): Promise<LibraryHomeView> {
+    const view = ensure(await LibraryService.GetHomeView(), '读取首页视图失败：后端未返回结果')
+    return {
+      displayForm: view.displayForm ?? 'grid',
+      sortKey: view.sortKey ?? 'createdAt',
+      sortOrder: view.sortOrder ?? 'desc',
+      allSortKey: view.allSortKey ?? 'createdAt',
+      allSortOrder: view.allSortOrder ?? 'desc',
+    }
+  },
+
+  async reorderHomeShelves(ids: number[]): Promise<void> {
+    await LibraryService.ReorderHomeShelves(ids)
+  },
+
+  async setHomeView(view: LibraryHomeView): Promise<void> {
+    await LibraryService.SetHomeView({
+      displayForm: view.displayForm,
+      sortKey: view.sortKey,
+      sortOrder: view.sortOrder,
+      allSortKey: view.allSortKey,
+      allSortOrder: view.allSortOrder,
+    })
   },
 }

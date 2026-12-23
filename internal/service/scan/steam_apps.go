@@ -17,6 +17,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"SilverRoom/internal/applog"
 )
 
 // SteamApp 是一个已安装的 Steam 应用（对应一份 appmanifest_<appid>.acf）。
@@ -45,7 +47,13 @@ func (s *ScanService) ScanSteamApps(ctx context.Context) ([]SteamApp, error) {
 	if len(roots) == 0 {
 		return nil, ErrSteamNotFound
 	}
-	return scanSteamAppsFromRoots(ctx, roots)
+	apps, err := scanSteamAppsFromRoots(ctx, roots)
+	if err != nil {
+		applog.Warn("scan", "扫描 Steam 库失败: %v", err)
+		return nil, err
+	}
+	applog.Info("scan", "扫描 Steam 库完成: apps=%d", len(apps))
+	return apps, nil
 }
 
 // scanSteamAppsFromRoots 从若干 Steam 安装目录出发汇总已安装应用。

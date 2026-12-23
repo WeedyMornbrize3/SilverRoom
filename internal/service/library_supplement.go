@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"SilverRoom/internal/applog"
 	"SilverRoom/internal/database"
 	getmeta "SilverRoom/internal/service/getMeta"
 
@@ -330,6 +331,7 @@ func (s *LibraryService) fillMissingFromAutoSources(ctx context.Context, primary
 	if len(filled) > 0 {
 		work["filledFrom"] = filled
 	}
+	applog.Info("library", "自动补源: source=%s id=%s 字段=%d", primarySource, primaryID, len(filled))
 }
 
 // startAutoSupplementBackground 把自动补源放到后台执行（入库不等待）：
@@ -576,6 +578,7 @@ func (s *LibraryService) ApplySupplement(ctx context.Context, req ApplySupplemen
 	if len(filled) > 0 {
 		work["filledFrom"] = filled
 	}
+	applog.Info("library", "补源: source=%s id=%s supplement=%s/%s 字段=%d", source, workID, supSrc, supID, len(filled))
 	next := rowFromWork(source, work)
 	if err := s.DB.UpsertLibraryWork(ctx, &next); err != nil {
 		return nil, fmt.Errorf("保存补全结果失败: %w", err)

@@ -46,6 +46,11 @@
       </SettingsItem>
     </SettingsSection>
 
+    <!-- 网络设置：代理模式与手动代理（立即生效） -->
+    <SettingsSection section-id="network" icon="i-lucide-globe" title="网络">
+      <ProxySettings />
+    </SettingsSection>
+
     <!-- 数据源设置：启停 / 自动补源开关 / 补源尝试顺序 -->
     <SettingsSection section-id="sources" icon="i-lucide-database" title="数据源">
       <SourceSettingsPanel />
@@ -60,6 +65,11 @@
       >
         <CacheCleanup />
       </SettingsItem>
+    </SettingsSection>
+
+    <!-- 日志设置：启用 / 级别 / 保留策略 / 打开目录 / 清空 -->
+    <SettingsSection section-id="logs" icon="i-lucide-scroll-text" title="日志">
+      <LogSettings />
     </SettingsSection>
   </SettingsPage>
 </template>
@@ -80,6 +90,8 @@ import VersionInfo from '../components/settings/VersionInfo.vue'
 import CacheCleanup from '../components/settings/CacheCleanup.vue'
 import TagLimitInput from '../components/settings/TagLimitInput.vue'
 import SourceSettingsPanel from '../components/settings/SourceSettingsPanel.vue'
+import ProxySettings from '../components/settings/ProxySettings.vue'
+import LogSettings from '../components/settings/LogSettings.vue'
 
 const themeStore = useThemeStore()
 const themeMode = computed({
