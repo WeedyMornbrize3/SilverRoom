@@ -46,6 +46,11 @@
       </SettingsItem>
     </SettingsSection>
 
+    <!-- 数据源设置（#67）：启停 / 自动补源开关 / 补源尝试顺序 -->
+    <SettingsSection section-id="sources" icon="i-lucide-database" title="数据源">
+      <SourceSettingsPanel />
+    </SettingsSection>
+
     <!-- 存储设置 -->
     <SettingsSection section-id="storage" icon="i-lucide-hard-drive" title="存储">
       <!-- 清理缓存：进入本页即扫描 cache/ 占用并显示在按钮左边（CacheCleanup 组件里 onMounted 做） -->
@@ -55,11 +60,6 @@
       >
         <CacheCleanup />
       </SettingsItem>
-    </SettingsSection>
-
-    <!-- 数据源设置（#67）：启停 / 自动补源开关 / 补源尝试顺序 -->
-    <SettingsSection section-id="sources" icon="i-lucide-database" title="数据源">
-      <SourceSettingsPanel />
     </SettingsSection>
   </SettingsPage>
 </template>

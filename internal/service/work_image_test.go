@@ -288,38 +288,6 @@ func TestSetWorkImage_HeroPointerAndCopy(t *testing.T) {
 	}
 }
 
-// 换 hero 之后旧的模糊遮罩要清掉（否则页面遮罩还是旧图）。
-func TestSetWorkImage_HeroClearsStaleBlurCache(t *testing.T) {
-	t.Chdir(t.TempDir())
-
-	db := newTestDB(t)
-	svc := &LibraryService{DB: db}
-	ctx := context.Background()
-	const workID = "RJ01112222"
-	seedImageWork(t, db, workID)
-
-	coversDir := svc.ensureMeta().CoversDir()
-	if err := os.MkdirAll(coversDir, 0o755); err != nil {
-		t.Fatalf("建 covers 目录失败: %v", err)
-	}
-	blur := filepath.Join(coversDir, "hero_blur_v4_dlsite_"+workID+"_deadbeef.jpg")
-	if err := os.WriteFile(blur, []byte("old-blur"), 0o644); err != nil {
-		t.Fatalf("写旧模糊图失败: %v", err)
-	}
-
-	picked := writeSampleImage(t, t.TempDir(), "hero.jpg")
-	if _, err := svc.SetWorkImage(ctx, WorkImageRequest{
-		WorkID: workID, Source: database.SourceDLsite, Kind: imageKindHero,
-		AbsPath: picked, CopyInto: false,
-	}); err != nil {
-		t.Fatalf("设 hero 失败: %v", err)
-	}
-
-	if _, err := os.Stat(blur); !os.IsNotExist(err) {
-		t.Fatalf("换 hero 后旧模糊图应被清掉: %v", err)
-	}
-}
-
 // 校验口径：未入库 / 文件不存在 / 不是图片 / 位置写错，都必须报错且**不碰库**。
 func TestSetWorkImage_Validation(t *testing.T) {
 	t.Chdir(t.TempDir())

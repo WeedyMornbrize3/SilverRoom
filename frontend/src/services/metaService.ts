@@ -471,9 +471,10 @@ export const metaApi = {
   /**
    * 搜索结果缩略图：后端把它缓存到工作目录的 `cache/`（目录不存在会建），返回 data URL。
    * 已缓存过的作品不会重复联网；拿不到图时返回空串（列表退回远程直链）。
+   * source 用于区分不同来源的编号（缓存文件名带来源前缀，避免同编号串图）。
    */
-  async cacheCover(workId: string, coverUrl: string): Promise<string> {
-    return (await MetaApiService.CacheCover(workId, coverUrl)) ?? ''
+  async cacheCover(workId: string, coverUrl: string, source: LibrarySource = 'dlsite'): Promise<string> {
+    return (await MetaApiService.CacheCoverForSource(source, workId, coverUrl)) ?? ''
   },
 
   /**

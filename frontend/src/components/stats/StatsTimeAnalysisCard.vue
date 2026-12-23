@@ -15,7 +15,7 @@
     <div class="stats-chart-half">
       <p v-if="hoursError" class="m-0 text-xs text-tertiary">{{ hoursError }}</p>
       <!-- 时段分布只能来自会话表：一条会话都没有时，24 个 0 的图没有意义 -->
-      <div v-else-if="!hasSessionData" class="stats-empty-chart">
+      <div v-else-if="!hasSessionData && !alwaysShowCharts" class="stats-empty-chart">
         <span class="i-lucide-clock icon-lg text-tertiary" aria-hidden="true" />
         <p class="m-0 text-xs text-tertiary text-center leading-relaxed">
           还没有时段数据。<br />
@@ -45,11 +45,13 @@ withDefaults(
     days: PlayDayTotal[]
     /** 是否有会话数据（没有时时段图换成文字空态） */
     hasSessionData: boolean
+    /** 没有数据时也照常画图（作品统计页要求显示「空表」而不是整块空态） */
+    alwaysShowCharts?: boolean
     loading?: boolean
     hoursError?: string
     daysError?: string
   }>(),
-  { loading: false, hoursError: '', daysError: '' },
+  { loading: false, hoursError: '', daysError: '', alwaysShowCharts: false },
 )
 </script>
 

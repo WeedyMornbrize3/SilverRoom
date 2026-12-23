@@ -464,20 +464,6 @@ export const libraryApi = {
   },
 
   /**
-   * 预模糊 hero 图（data URL）：后端把 hero 缓存缩到 480px + 盒式模糊一次，
-   * 缓存到 `covers/hero_blur_v4_<source>_<id>_<哈希>.jpg`，之后直接读缓存。
-   * 前端所有遮罩层共用这一张图，CSS 不再做 filter: blur —— 滚动时只剩合成。
-   * 失败（webp 源 / 没有 hero）返回空串，页面退化为不做遮罩。
-   */
-  async heroBlur(
-    workId: string,
-    source: LibrarySource = LIBRARY_SOURCE_DLSITE,
-    fallbackUrl = '',
-  ): Promise<string> {
-    return (await LibraryService.HeroBlur(workId, source, fallbackUrl)) ?? ''
-  },
-
-  /**
    * 一个作品的标签集合（作品详情页那一排 chip 的数据源）。
    *
    * 标签本来有两个来源：抓取来的（元数据里的 tags）与用户自己加的。详情页把它们

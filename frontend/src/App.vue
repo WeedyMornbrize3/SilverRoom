@@ -5,6 +5,7 @@ import { Events } from '@wailsio/runtime'
 import './styles/global.css'
 import { naiveConfig, naiveDateLocale, naiveLocale, syncNaiveTheme } from './styles/naive'
 import { useThemeStore } from './stores/Theme'
+import { useMetaStore } from './stores/metaStore'
 import { toastError, toastSuccess } from './utils/toast'
 
 const themeStore = useThemeStore()
@@ -23,6 +24,7 @@ watch(
 // F11 截图结果提示（2026-12-22 #78）：热键由后端全局注册，保存成功后通过事件通知前端。
 let offShotSaved: (() => void) | null = null
 let offShotError: (() => void) | null = null
+let offAutoSupplement: (() => void) | null = null
 
 onMounted(() => {
   offShotSaved = Events.On('screenshot-saved', (event: { data?: { name?: string; path?: string } }) => {
@@ -34,13 +36,31 @@ onMounted(() => {
   offShotError = Events.On('screenshot-error', (event: { data?: { message?: string } }) => {
     toastError('截图失败', { description: event?.data?.message || undefined })
   })
+  // 后台自动补源完成（2026-12-23）：把补上的字段合进当前作品页，并提示补了几项。
+  offAutoSupplement = Events.On(
+    'library-auto-supplement',
+    (event: { data?: { source?: string; workId?: string; fields?: string[] } }) => {
+      const payload = event?.data
+      if (!payload?.source || !payload?.workId || !payload.fields?.length) return
+      void useMetaStore()
+        .syncAutoSupplementFields(payload.source, payload.workId, payload.fields)
+        .then((updated) => {
+          if (!updated) return
+          toastSuccess('后台补源完成', {
+            description: `已补全 ${payload.fields!.length} 项缺失信息`,
+          })
+        })
+    },
+  )
 })
 
 onUnmounted(() => {
   offShotSaved?.()
   offShotError?.()
+  offAutoSupplement?.()
   offShotSaved = null
   offShotError = null
+  offAutoSupplement = null
 })
 </script>
 

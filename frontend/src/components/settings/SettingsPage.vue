@@ -10,9 +10,31 @@
          大卡片之间留 16px 间隔（与 stats 卡片间隔同口径）。 -->
     <div class="settings-container settings-card-stack">
       <slot />
+      <!-- 折叠占位块（2026-12-23）：高度随已折叠卡片内容高度同步变化，
+           让设置页总高度在折叠动画期间保持不变，滚动位置不被浏览器夹紧、卡片不滑走。 -->
+      <div
+        class="settings-collapse-spacer"
+        :style="{ height: `${spacerHeight}px` }"
+        aria-hidden="true"
+      />
     </div>
   </div>
 </template>
+
+<script setup lang="ts">
+import { computed, provide, reactive } from 'vue'
+import {
+  SETTINGS_COLLAPSE_SPACER_KEY,
+  type SettingsCollapseSpacerState,
+} from './settingsCollapseSpacer'
+
+const spacerState = reactive<SettingsCollapseSpacerState>({})
+provide(SETTINGS_COLLAPSE_SPACER_KEY, spacerState)
+
+const spacerHeight = computed(() =>
+  Object.values(spacerState).reduce((sum, height) => sum + (height > 0 ? height : 0), 0),
+)
+</script>
 
 <style scoped>
 .settings-page {
@@ -24,5 +46,13 @@
 
 .settings-card-stack {
   gap: 16px;
+}
+
+/* 与 naive n-collapse-transition 同一条缓动与时长（300ms cubic-bezier(.4,0,.2,1)），
+   这样占位块长/收与卡片内容收/长的速度一致，总高度全程不变。 */
+.settings-collapse-spacer {
+  flex-shrink: 0;
+  pointer-events: none;
+  transition: height 300ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 </style>

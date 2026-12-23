@@ -22,7 +22,7 @@
     <!-- 出错：显示这一块的错误文案（不是骨架屏——骨架屏表示"还在加载"，会让人一直等） -->
     <p v-if="error" class="m-0 py-8 text-center text-xs text-tertiary">{{ error }}</p>
     <!-- 空态：加载完成后才出现；此时不画空图表（会显得"图挂了"） -->
-    <p v-else-if="loaded && !days.length" class="m-0 py-8 text-center text-xs text-tertiary">
+    <p v-else-if="loaded && !days.length && !alwaysShowCharts" class="m-0 py-8 text-center text-xs text-tertiary">
       {{ emptyText }}
     </p>
     <DayDurationChart
@@ -59,8 +59,10 @@ withDefaults(
     emptyText: string
     /** 是否撑满父容器高度（作品统计页的 split 右栏） */
     fill?: boolean
+    /** 没有数据时也照常画图（作品统计页要求显示「空表」而不是整块空态） */
+    alwaysShowCharts?: boolean
   }>(),
-  { loading: false, loaded: false, error: '', summary: '', fill: false },
+  { loading: false, loaded: false, error: '', summary: '', fill: false, alwaysShowCharts: false },
 )
 
 type DayView = 'bar' | 'heatmap'

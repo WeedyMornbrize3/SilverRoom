@@ -277,7 +277,7 @@
               </div>
             </div>
 
-            <!-- hero：详情页整幅背景大图（模糊遮罩也由它生成） -->
+            <!-- hero：详情页整幅背景大图 -->
             <div class="work-image-row">
               <div class="work-image-thumb">
                 <img v-if="meta.heroSrc" :src="meta.heroSrc" alt="当前 hero 大图" />
@@ -808,14 +808,6 @@ watch(
   { immediate: true },
 )
 
-// 首次挂载时取一次当前作品的封面图（workCoverSrc 为空才取，避免覆盖刚换好的那张）
-watch(
-  () => meta.work?.id,
-  () => {
-    if (meta.work && !meta.workCoverSrc) void meta.refreshWorkCover()
-  },
-  { immediate: true },
-)
 </script>
 
 <style scoped>

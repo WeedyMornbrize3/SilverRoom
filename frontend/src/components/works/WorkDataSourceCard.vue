@@ -160,9 +160,9 @@
         <template v-else-if="detailWork">
           <div class="cand-detail-head">
             <img
-              v-if="detailWork.coverUrl"
+              v-if="detailCoverSrc || detailWork.coverUrl"
               class="cand-detail-cover"
-              :src="detailWork.coverUrl"
+              :src="detailCoverSrc || detailWork.coverUrl"
               alt=""
               referrerpolicy="no-referrer"
             />
@@ -279,6 +279,8 @@ const detailMode = ref<'change' | 'supplement'>('supplement')
 const detailItem = ref<SourceMatchItem | null>(null)
 const detailTargetSource = ref<LibrarySource>('steam')
 const detailWork = ref<WorkMeta | null>(null)
+/** 候选详情封面：优先用后端 cache/ 缓存转出的 data URL（与作品页同一条链路），失败再退回直链 */
+const detailCoverSrc = ref('')
 const detailPreview = ref<SupplementPreview | null>(null)
 const detailError = ref('')
 let detailToken = 0
@@ -432,6 +434,7 @@ async function openCandidateDetail(item: SourceMatchItem, mode: 'change' | 'supp
   detailItem.value = item
   detailTargetSource.value = mode === 'supplement' ? supplementSource.value : draftSource.value
   detailWork.value = null
+  detailCoverSrc.value = ''
   detailPreview.value = null
   detailError.value = ''
   detailOpen.value = true
@@ -452,11 +455,30 @@ async function openCandidateDetail(item: SourceMatchItem, mode: 'change' | 'supp
       if (token !== detailToken) return
       detailWork.value = detail
     }
+    if (detailWork.value) {
+      void loadDetailCover(
+        token,
+        detailTargetSource.value,
+        detailWork.value.id || item.id,
+        detailWork.value.coverUrl,
+      )
+    }
   } catch (err) {
     if (token !== detailToken) return
     detailError.value = `读取候选详情失败：${err instanceof Error ? err.message : String(err)}`
   } finally {
     if (token === detailToken) detailLoading.value = false
+  }
+}
+
+async function loadDetailCover(token: number, source: LibrarySource, workId: string, coverUrl?: string) {
+  const url = (coverUrl ?? '').trim()
+  if (!url || !workId) return
+  try {
+    const data = await metaApi.cacheCover(workId, url, source)
+    if (token === detailToken && data) detailCoverSrc.value = data
+  } catch {
+    // 缓存失败就保持直链兜底
   }
 }
 

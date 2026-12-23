@@ -162,6 +162,15 @@ func (s *LibraryService) Fetch(ctx context.Context, req FetchWorkRequest) (map[s
 	if req.Refresh {
 		s.fillMissingFromAutoSources(ctx, source, workID, work)
 		s.persistRefreshFilledFields(ctx, source, workID, work)
+		// 2026-12-23：自动补源补上了 coverUrl（而本地原本没有封面）时，顺手把封面下载到
+		// covers/ —— 否则 raw_json 里有 URL、库里封面指针还是空，作品页封面一直不显示。
+		if row != nil && strings.TrimSpace(row.CoverAbsPath) == "" && strings.TrimSpace(strOf(work["coverUrl"])) != "" {
+			if cerr := s.ensureSourceCover(ctx, source, workID, work); cerr == nil {
+				if saved, ferr := s.DB.FindLibraryWork(ctx, source, workID); ferr == nil && saved != nil {
+					row = saved
+				}
+			}
+		}
 	}
 	// 刚抓到的网上评分与库里不一致时同步一次（用户 2026-12-03：
 	// 「爬取的游戏评价先入库数据库一次，如果拉取到的数据不一致再改变」）。
@@ -281,6 +290,7 @@ type UpdateMetaRequest struct {
 func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second) // 要抓文本 + 下图，给足时间
 	defer cancel()
+	storeStart := time.Now()
 
 	if s.DB == nil {
 		return nil, errors.New("数据库未就绪")
@@ -326,7 +336,11 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 				}
 			}
 			// 2026-12-21：入库后自动探测存档位置；saveMissing 供前端提醒用户。
-			s.applySaveAutoDetect(ctx, source, workID, work)
+			// 2026-12-23 用户口径：只有本次入库带了游戏程序/安装目录（扫描导入、拖入 exe、
+			// 扫描文件夹）才自动扫描存档 —— 手动搜索入库没有游戏目录线索，探测既慢又没有意义。
+			if storeAddedGameLocation(req) {
+				s.applySaveAutoDetect(ctx, source, workID, work)
+			}
 			saved, ferr := s.DB.FindLibraryWork(ctx, source, workID)
 			if ferr == nil && saved != nil {
 				return decorate(work, saved, true), nil
@@ -336,10 +350,12 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 	}
 
 	// ② 全新作品：联网抓文本
+	fetchStart := time.Now()
 	work, err := adapter.Fetch(ctx, s.ensureMeta(), workID)
 	if err != nil {
 		return nil, err
 	}
+	storeLogTiming(fmt.Sprintf("元数据抓取 %s|%s", source, workID), fetchStart)
 	// 少了编号/名称就是空壳（解析退化/页面改版）：宁可不入库，也不能污染游戏库
 	if !workIsComplete(work) {
 		return nil, fmt.Errorf("作品 %s 的元数据不完整（缺少编号或名称），已取消入库", workID)
@@ -348,8 +364,8 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 	// ②b 多源补缺（2026-12-17 用户第 3 条）：主源优先、只补空值；
 	//     扫描时同一文件夹匹配到的其他来源作为 supplements 传进来。
 	s.fillMissingFromSupplements(ctx, source, workID, work, req.Supplements)
-	// #67：自动按设置里的补源顺序跨源搜索补缺（自动取最佳匹配、只补空字段）
-	s.fillMissingFromAutoSources(ctx, source, workID, work)
+	// #67 自动补源（跨源按名称搜索补缺）改到后台并发执行（2026-12-23）：
+	// 入库不再等网络搜索；主源入库结果立即返回，补上的字段稍后写回并发事件通知前端。
 
 	// ②c 来源专属补全：Steam 的 appdetails 只有评测数、没有好评率，
 	//     多请求一次 GetItems 把好评率换算成 5 星制塞进 work["webRating"]。
@@ -380,20 +396,45 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 
 	// ③ 封面：Steam 从本机 librarycache 导入；其他来源下载 coverUrl 到 covers/。
 	//    （文本已入库，这里失败时前端会提示重试）
+	coverStart := time.Now()
 	if cerr := s.ensureSourceCover(ctx, source, workID, work); cerr != nil {
 		// 同上：文本与游戏位置已经写库，封面失败只记日志、返回成功。
 		// 用户能在库页看到作品，封面由自动补缺/右键「重新获取封面」再补。
 		fmt.Printf("封面处理失败（元数据已入库，稍后可重试）: %v\n", cerr)
 	}
+	storeLogTiming("封面下载", coverStart)
 
 	// 2026-12-21：入库后自动探测存档位置（#79 #80 #81 #83 #84 #85 #89 #90）；
 	// saveMissing=true 时前端提醒用户去作品页「打开存档」手动搜索/选择。
-	s.applySaveAutoDetect(ctx, source, workID, work)
+	// 2026-12-23：只有入库时带了游戏程序/安装目录才扫（手动搜索入库不再等这把扫描）。
+	if storeAddedGameLocation(req) {
+		saveStart := time.Now()
+		s.applySaveAutoDetect(ctx, source, workID, work)
+		storeLogTiming("存档自动扫描", saveStart)
+	}
+	storeLogTiming("本次入库合计", storeStart)
+	// 后台补源：所有同步步骤完成后异步启动，不占用本次入库的等待时间
+	s.startAutoSupplementBackground(source, workID)
 
 	if saved, ferr := s.DB.FindLibraryWork(ctx, source, workID); ferr == nil && saved != nil {
 		return decorate(work, saved, false), nil
 	}
 	return decorate(work, nil, false), nil
+}
+
+// storeLogTiming 在 SILVERROOM_STORE_TIMING=1 时打印入库各阶段耗时（排查「入库等太久」用）。
+// 默认静默，不影响正常使用。
+func storeLogTiming(label string, start time.Time) {
+	if strings.TrimSpace(os.Getenv("SILVERROOM_STORE_TIMING")) == "" {
+		return
+	}
+	fmt.Printf("[store-timing] %s: %s\n", label, time.Since(start).Round(time.Millisecond))
+}
+
+// storeAddedGameLocation 判断这次入库请求是否带了游戏位置线索（exe 路径或安装目录）。
+// 只有扫描导入 / 拖入 exe / 扫描文件夹会带；手动搜索入库不带。
+func storeAddedGameLocation(req StoreRequest) bool {
+	return strings.TrimSpace(req.GamePath) != "" || strings.TrimSpace(req.GameFolder) != ""
 }
 
 // applySaveAutoDetect 入库后自动探测并落库存档路径（失败不影响入库本身）。
@@ -809,7 +850,7 @@ func (s *LibraryService) Remove(ctx context.Context, workID, source string) erro
 	}
 	// 裁剪留下的封面 .orig 备份也随作品删除一并清掉
 	removeWorkImageBackups(s.ensureMeta().CoversDir(), imageKindCover, source, workID)
-	// hero 原图与模糊图都是可再生成的缓存，删不掉也不该阻止移除作品
+	// hero 原图是可再生成的缓存，删不掉也不该阻止移除作品
 	s.removeHeroCache(workID, source)
 	return s.DB.DeleteLibraryWork(ctx, source, workID)
 }

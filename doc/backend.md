@@ -170,7 +170,7 @@
 
 ## 截图服务 `internal/service/screenshot/`（`ScreenshotService`，2026-12-22 新增）
 
-- 口径：F11 全局热键**仅在本应用通过 `GameService.Launch` 启动的游戏运行期间**注册（`GameTracker` 接口回调，游戏退出/会话结算/关闭时注销）；只截当前游戏窗口客户区（PrintWindow `PW_RENDERFULLCONTENT` 优先，失败/全黑回退屏幕 BitBlt）；保存到 `%USERPROFILE%\Pictures\SilverRoom\<作品标题>\<标题>_YYYYMMDD_HHmmss.png`（标题清洗 + `app_settings` 记录 `screenshots.dir.<source>|<workID>` 文件夹映射，标题改名不丢旧图）。
+- 口径：F11 全局热键**仅在本应用通过 `GameService.Launch` 启动的游戏运行期间**注册（`GameTracker` 接口回调，游戏退出/会话结算/关闭时注销）；只截当前游戏窗口客户区（PrintWindow `PW_RENDERFULLCONTENT` 优先，失败/全黑回退屏幕 BitBlt）；保存到 `工作目录\screenshots\<作品标题>\<标题>_YYYYMMDD_HHmmss.png`（与 SilverRoomDB.db、covers/、cache/ 同级；标题清洗 + `app_settings` 记录 `screenshots.dir.<source>|<workID>` 文件夹映射，标题改名不丢旧图；2026-12-23 起旧版 `%USERPROFILE%\Pictures\SilverRoom` 的截图在启动时自动迁移到新目录）。
 - 导出方法：`List(ctx, workID, source)`（缩略图 360px JPEG data URL + 原图宽高）、`Read(ctx, path)`（原图 data URL，校验路径在根目录内）、`Delete(ctx, path)`、`OpenFolder(ctx, workID, source)`、`CaptureNow(ctx)`（调试/测试用；无运行中游戏返回 `saved=false`）；另实现 `TrackRunningGame` / `UntrackRunningGame` / `ClearTrackedGames` / `ServiceShutdown` 供 `GameService` 与 Wails 关闭钩子调用。
 - 事件：`screenshot-saved`（`{path,title,source,workId,name}`）、`screenshot-error`（`{message}`）；前端 `App.vue` 监听弹 toast，`WorkScreenshots` 监听刷新列表。
 - 依赖：`golang.org/x/sys/windows`（RegisterHotKey / EnumWindows / GDI）与 `golang.org/x/image/draw`（缩略图缩放），未新增依赖；非 Windows 有 `_other.go` 空实现。

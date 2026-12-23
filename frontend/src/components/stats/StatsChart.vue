@@ -21,10 +21,11 @@
          连续变化合并成动画结束后的一次 resize。
          （2026-12-22 复查官方文档：vue-echarts 8.3.2 的 autoresize 支持 { throttle }
          但只有节流、没有防抖，过渡期间仍会 resize 数次，所以保留自写尾防抖。）
-         2026-12-22：加 :key 用于「刷新时重播入场动画」—— key 变化即重建 ECharts 实例。 -->
+         2026-12-22：支持「刷新时重播入场动画」。
+         2026-12-23：不再用 key 重建实例（重建会让整张饼图先消失再长出来，观感是闪一下）；
+         改为在同一实例上 clear() + 重新 setOption，同样重播入场动画但不会闪。 -->
     <VChart
       v-else
-      :key="renderKey"
       ref="chartRef"
       class="stats-chart-canvas"
       :option="renderedOption"
@@ -56,11 +57,9 @@ const props = withDefaults(
 
 const theme = useThemeStore()
 
-/** 图表容器 / VChart 实例引用（VChart 暴露 resize 方法） */
+/** 图表容器 / VChart 实例引用（VChart 暴露 resize / clear 方法） */
 const hostRef = ref<HTMLElement | null>(null)
-const chartRef = ref<{ resize: () => void } | null>(null)
-/** VChart 的 key：变化时销毁重建，入场动画从头播一遍 */
-const renderKey = ref(0)
+const chartRef = ref<{ resize: () => void; clear?: () => void } | null>(null)
 
 /** 防抖定时器：连续尺寸变化（侧栏 300ms 过渡 / 窗口拖动）只保留最后一次 */
 let resizeTimer: ReturnType<typeof setTimeout> | null = null
@@ -79,7 +78,9 @@ function scheduleResize(delay = 120) {
 //
 // 背景：刷新时旧图保留可见，数据更新走的是 ECharts 的 update 过渡动画，
 // 不会重播入场（加载）动画；要重播只能让 ECharts 重新经历一次「首次 setOption」，
-// 做法是换 VChart 的 key 重建实例。
+// 做法是在同一实例上 clear() 后重新 setOption（2026-12-23 改：此前是换 key 重建实例，
+// 但重建会让整张饼图先消失再重新长出来，看起来是「闪一下」——clear + setOption 仍会
+// 重播入场动画，但 canvas/DOM 不销毁，不会闪）。
 //
 // 延时触发：用户要求「等容器稳定后延迟约 120ms 再重播」——
 //   ① 数据到位后先 nextTick 让 DOM 更新完；
@@ -114,9 +115,9 @@ function scheduleReplay(delay = 120) {
         return
       }
       replayPending = false
-      // 同一拍里换数据 + 换 key：新实例首次 setOption，播完整入场动画
+      // 同一拍里清空实例并换数据：相当于重新 setOption，播完整入场动画
+      chartRef.value?.clear?.()
       renderedOption.value = themedOption.value
-      renderKey.value += 1
     }, delay)
   })
 }

@@ -149,15 +149,8 @@ export const useMetaStore = defineStore('meta', () => {
    * 本地没有才联网取一张并落盘。页面只渲染这一张，不会先挂远程图再换成另一张
    * —— 这是「hero 图抖动」的根治办法。
    * 空串 = 没有 hero 图（页面退成渐变底，不影响文字与操作）。
-   */
+  */
   const heroSrc = ref('')
-  /**
-   * 预模糊 hero 图（data URL）：后端拿同一张 hero 缓存缩到 480px + 盒式模糊一次，
-   * 缓存到 covers/hero_blur_v4_*.jpg，之后直接读缓存。
-   * /works 的所有遮罩层共用这一张图，CSS 里不再做 filter: blur —— 滚动只剩合成。
-   * 空串 = 后端还没算好 / 失败（webp 源等）：页面不做遮罩，正文照常。
-   */
-  const heroBlurred = ref('')
 
   /** 上一次启动时间（ISO；空 = 还没启动过）——动作栏「上次启动时间」 */
   const lastLaunchAt = ref('')
@@ -267,11 +260,11 @@ export const useMetaStore = defineStore('meta', () => {
   })
 
   /**
-   * 让后端把当前作品的 hero 大图准备成**本地缓存**，再基于同一张图生成模糊遮罩。
+   * 让后端把当前作品的 hero 大图准备成**本地缓存**。
    *
    * 2026-11-27 用户要求：「hero 图改用缓存，不再使用网络，网络只是兜底；本地不存在缓存
-   * 才通过网络获取，并且直接下载到 covers 当作以后缓存」。所以这里先要 hero（后端命中
-   * 缓存时完全不联网），再要模糊图；两者都只在换作品/换来源时取一次。
+   * 才通过网络获取，并且直接下载到 covers 当作以后缓存」。这里只在换作品/换来源时取一次
+   * （后端命中缓存时完全不联网）。
    */
   let heroToken = 0
   async function refreshHero() {
@@ -279,7 +272,6 @@ export const useMetaStore = defineStore('meta', () => {
     const token = ++heroToken
     if (!current) {
       heroSrc.value = ''
-      heroBlurred.value = ''
       return
     }
     const fallback = heroFallbackUrl.value
@@ -290,22 +282,13 @@ export const useMetaStore = defineStore('meta', () => {
     } catch {
       if (token === heroToken) heroSrc.value = ''
     }
-    try {
-      // 模糊图以同一份本地 hero 为原图；拿不到就留空（页面不做遮罩）
-      const blurred = await libraryApi.heroBlur(current.id, source.value, fallback)
-      if (token !== heroToken || work.value?.id !== current.id) return
-      heroBlurred.value = blurred
-    } catch {
-      if (token === heroToken) heroBlurred.value = ''
-    }
   }
 
-  // 换作品 / 换来源时重新准备 hero 与遮罩。先清空再取：不会把上一部的图留在页面上。
+  // 换作品 / 换来源时重新准备 hero。先清空再取：不会把上一部的图留在页面上。
   watch(
     () => [work.value?.id ?? '', source.value] as const,
     () => {
       heroSrc.value = ''
-      heroBlurred.value = ''
       if (work.value) void refreshHero()
     },
     { immediate: true },
@@ -372,7 +355,6 @@ export const useMetaStore = defineStore('meta', () => {
     steamStats.value = null
     steamStatsLoading.value = false
     heroSrc.value = ''
-    heroBlurred.value = ''
     // 换作品时作废还在飞的那次 hero 请求（回来也不往新页面上贴）
     heroToken += 1
     lastLaunchAt.value = ''
@@ -475,7 +457,7 @@ export const useMetaStore = defineStore('meta', () => {
     clearResult()
   }
 
-  /** 把后端统一搜索结果写进 store（当前来源那一页）；DLsite 候选的缩略图另走后端缓存 */
+  /** 把后端统一搜索结果写进 store（当前来源那一页）；所有来源的候选缩略图都走后端缓存 */
   function applySearchResult(src: LibrarySource, resp: SourceSearchResponse) {
     searchCandidates.value = (resp.results ?? []).map((item) => ({
       id: item.id,
@@ -486,7 +468,7 @@ export const useMetaStore = defineStore('meta', () => {
     searchPageCount.value = Math.max(1, resp.pageCount || 1)
     searchTotal.value = resp.total || searchCandidates.value.length
     searchSettled.value = true
-    if (src === LIBRARY_SOURCE_DLSITE) void loadCandidateCovers(searchCandidates.value)
+    void loadCandidateCovers(searchCandidates.value, src)
   }
 
   /**
@@ -651,15 +633,16 @@ export const useMetaStore = defineStore('meta', () => {
 
   /**
    * 载入候选缩略图：后端把图缓存到 workdir 的 cache/（目录不存在会建，已缓存则不联网），
-   * 返回 data URL。失败就留空 —— 列表会退回 DLsite 直链，加载不出来时显示占位图。
+   * 返回 data URL。失败就留空 —— 列表会退回远端直链，加载不出来时显示占位图。
+   * 2026-12-23：所有来源统一走后端缓存（此前 CacheCover 只认 DLsite 编号，其他来源直连远端图）。
    */
-  async function loadCandidateCovers(list: SearchCandidate[]) {
+  async function loadCandidateCovers(list: SearchCandidate[], src: LibrarySource = manualSearchSource.value) {
     const pending = list.filter((c) => c.cover && !candidateCovers.value[c.id])
     if (!pending.length) return
     const entries = await Promise.all(
       pending.map(async (c) => {
         try {
-          return [c.id, await metaApi.cacheCover(c.id, c.cover ?? '')] as const
+          return [c.id, await metaApi.cacheCover(c.id, c.cover ?? '', src)] as const
         } catch {
           return [c.id, ''] as const
         }
@@ -701,10 +684,9 @@ export const useMetaStore = defineStore('meta', () => {
    * 后端抓文本元数据、把封面（优先 webp）落到 covers/ 并记账，返回带 cover_* 的完整数据。
    * 搜索、打开详情都只读不写，所以游戏库里只会出现点过入库的作品。
    *
-   * 手动搜索入库时**先请用户选游戏程序**（用户要求「手动搜索添加则在入库时便向用户请求路径」）：
-   *   - 选了 → 入库时一起记录，之后「游戏启动」直接跑；
-   *   - 取消 → 照常入库但不记位置，启动时再问（用户要求里的兜底）。
-   * 已经记录过位置的（老数据 / 从扫描详情进来）不重复问，沿用原路径。
+   * 2026-12-23 用户口径：**手动搜索入库不再自动弹出 exe 选择框** —— 直接入库，
+   * 不带游戏位置；需要计时/启动时到作品页点「选择游戏程序」或在首次启动时再选。
+   * 已有位置（老数据 / 从扫描详情进来）照旧沿用。
    */
   async function storeIn() {
     const current = work.value
@@ -712,17 +694,8 @@ export const useMetaStore = defineStore('meta', () => {
     downloading.value = true
     error.value = ''
     try {
-      // 手动搜索入库：先请用户选游戏程序；取消则照常入库，只是不记位置。
-      // Steam 源例外：默认走 steam://rungameid/<appid>，本机 exe 不是必需品，
-      // 入库时不再追问（用户要切「本地程序启动」时在作品页再选）。
-      let pickedPath = gamePath.value && gamePathExists.value ? gamePath.value : ''
-      if (!pickedPath && source.value !== LIBRARY_SOURCE_STEAM) {
-        try {
-          pickedPath = await gameApi.pickExecutable(`选择「${current.name}」的游戏程序（取消则启动时再选）`)
-        } catch {
-          pickedPath = ''
-        }
-      }
+      // 手动搜索入库不再弹 exe 选择框：沿用已有位置，否则留空（之后在作品页/首次启动时再选）。
+      const pickedPath = gamePath.value && gamePathExists.value ? gamePath.value : ''
       const data = await libraryApi.storeIn(current.id, { gamePath: pickedPath }, source.value)
       applyWork(data)
       saved.value = {
@@ -1138,10 +1111,8 @@ export const useMetaStore = defineStore('meta', () => {
 
     if (kind === 'hero') {
       // hero 的显示源就是 heroSrc（页面 <img> 只读它），先用接口带回来的那张顶上，
-      // 保证点完立刻看到新图；随后交给 refreshHero 去重算预模糊遮罩
-      // （模糊图必须按新原图重新生成，否则遮罩还是旧图的内容）。
+      // 保证点完立刻看到新图；随后交给 refreshHero 对齐后端缓存。
       heroSrc.value = result.heroDataUrl ?? ''
-      heroBlurred.value = ''
       void refreshHero()
     } else {
       // 封面：编辑页与信息页都会用到，直接接住这张新图
@@ -1224,20 +1195,38 @@ export const useMetaStore = defineStore('meta', () => {
     }
   }
 
-  /** 重新取当前作品的封面图（进入详情页 / 换图之后调）；失败就留空，不打扰用户 */
+  /**
+   * 重新取当前作品的封面图（进入详情页 / 换图之后调）；失败就留空，不打扰用户。
+   *
+   * 2026-12-23：入库前的 /works 详情页也有封面了 —— 已入库作品读 covers/ 里的本地图，
+   * 没入库（手动搜索点详情进来）或本地封面缺失时，用 work.coverUrl 走后端 cache/ 缓存
+   * 转 data URL（与候选缩略图同一条链路），不再依赖 webview 直连远端图。
+   */
   async function refreshWorkCover() {
     const current = work.value
     if (!current) {
       workCoverSrc.value = ''
       return
     }
+    const currentId = current.id
+    const currentSource = source.value
+    const stillCurrent = () => work.value?.id === currentId && source.value === currentSource
+    let url = ''
     try {
-      const url = await libraryApi.coverDataUrl(current.id, source.value)
-      if (work.value?.id !== current.id) return
-      workCoverSrc.value = url
+      url = await libraryApi.coverDataUrl(currentId, currentSource)
     } catch {
-      if (work.value?.id === current.id) workCoverSrc.value = ''
+      url = ''
     }
+    if (!stillCurrent()) return
+    if (!url && typeof current.coverUrl === 'string' && current.coverUrl.trim()) {
+      try {
+        url = await metaApi.cacheCover(currentId, current.coverUrl.trim(), currentSource)
+      } catch {
+        url = ''
+      }
+      if (!stillCurrent()) return
+    }
+    workCoverSrc.value = url
   }
 
   // 换作品 / 换来源时先清掉上一部那张封面图。
@@ -1252,9 +1241,53 @@ export const useMetaStore = defineStore('meta', () => {
       // 不比的话，刚换好的封面会被这条 watch 立刻抹掉，表现为"点了没反应"。
       if (prev && next[0] === prev[0] && next[1] === prev[1]) return
       workCoverSrc.value = ''
+      if (work.value) void refreshWorkCover()
     },
     { immediate: true },
   )
+
+  // 刚入库 / 刚取消入库（stored 变化）时封面来源也变了：本地 covers/ 图与 cache/ 图二选一，
+  // 重新取一次，避免详情页 hero 还停在入库前那张缓存缩略图。
+  watch(stored, (isStored) => {
+    if (isStored && work.value) void refreshWorkCover()
+  })
+
+  /**
+   * 后台自动补源完成（2026-12-23）：把补上的字段合并进当前正在看的作品页。
+   * 只更新事件里列出的字段（后端按「只补空值、尊重用户编辑」算出来的），不整体重载，
+   * 避免把用户正在编辑的表单/标签草稿冲掉；不是当前作品就什么都不做。
+   * 返回 true = 确实合并到了当前页（调用方据此决定要不要提示）。
+   */
+  async function syncAutoSupplementFields(sourceId: string, workId: string, fields: string[]): Promise<boolean> {
+    if (!fields?.length) return false
+    if (work.value?.id !== workId || source.value !== sourceId) return false
+    try {
+      const data = await libraryApi.fetch('', workId, false, sourceId as LibrarySource)
+      if (work.value?.id !== workId || source.value !== sourceId) return false
+      const current = work.value as Record<string, unknown>
+      const next = data as unknown as Record<string, unknown>
+      let changed = false
+      for (const field of fields) {
+        if (field in next) {
+          current[field] = next[field]
+          changed = true
+        }
+      }
+      if (next.filledFrom) current.filledFrom = next.filledFrom
+      if (typeof next.coverAbsPath === 'string' && next.coverAbsPath) {
+        current.coverAbsPath = next.coverAbsPath
+        coverAbsPath.value = next.coverAbsPath
+      }
+      if (typeof next.coverPath === 'string') current.coverPath = next.coverPath
+      if (typeof next.coverUrl === 'string') current.coverUrl = next.coverUrl
+      if (!changed) return false
+      work.value = { ...(work.value as Record<string, unknown>) } as WorkMeta
+      if (fields.includes('coverUrl') || next.coverAbsPath) void refreshWorkCover()
+      return true
+    } catch {
+      return false
+    }
+  }
 
   return {
     // State
@@ -1300,13 +1333,13 @@ export const useMetaStore = defineStore('meta', () => {
     steamStats,
     steamStatsLoading,
     heroSrc,
-    heroBlurred,
     // 自定义图像（2026-12-13 需求①）
     workCoverSrc,
     imageSaving,
     setWorkImage,
     setWorkImageData,
     refreshWorkCover,
+    syncAutoSupplementFields,
     lastLaunchAt,
     playTimeTotalSeconds,
     quitGameTimeStamp,

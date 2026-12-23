@@ -3,7 +3,9 @@
 // 截图文件相关：根目录、作品文件夹映射、Windows 文件名清洗、路径越界校验。
 //
 // 目录口径（用户拍板）：
-//   - 根目录固定 %USERPROFILE%\Pictures\SilverRoom（单测通过 ScreenshotService.Root 注入临时目录）；
+//   - 根目录固定 工作目录\screenshots（与 SilverRoomDB.db、covers/、cache/ 同级；
+//     单测通过 ScreenshotService.Root 注入临时目录）；旧版在 %USERPROFILE%\Pictures\SilverRoom，
+//     启动时由 migrateLegacyScreenshots 自动搬到新目录；
 //   - 根目录下按游戏标题建作品子文件夹；
 //   - 文件名 <标题>_YYYYMMDD_HHmmss.png，重名追加 _2、_3 ...；
 //   - 标题被编辑后旧截图不能丢：首次建文件夹时把文件夹名写进 app_settings
@@ -15,9 +17,11 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -25,8 +29,10 @@ import (
 )
 
 const (
-	// screenshotRootDirName 是 %USERPROFILE%\Pictures 下的应用专属目录名。
-	screenshotRootDirName = "SilverRoom"
+	// screenshotRootDirName 是应用工作目录下的截图根目录名（与 covers / cache 同级）。
+	screenshotRootDirName = "screenshots"
+	// legacyScreenshotRootDirName 是旧版放在 %USERPROFILE%\Pictures 下的目录名（只用于迁移）。
+	legacyScreenshotRootDirName = "SilverRoom"
 	// folderSettingPrefix 是 app_settings 里「作品 → 截图文件夹名」映射的键前缀。
 	folderSettingPrefix = "screenshots.dir."
 	// maxFolderNameRunes 是清洗后文件夹名 / 文件名标题部分的最大字符数。
@@ -184,7 +190,8 @@ func isPathWithin(root, target string) bool {
 	return true
 }
 
-// screenshotRoot 返回截图根目录（绝对路径）。ScreenshotService.Root 非空时用注入值（单测）。
+// screenshotRoot 返回截图根目录（绝对路径）：工作目录下的 screenshots/（与 db / covers / cache 同级）。
+// ScreenshotService.Root 非空时用注入值（单测）。
 func (s *ScreenshotService) screenshotRoot() (string, error) {
 	if s != nil && strings.TrimSpace(s.Root) != "" {
 		abs, err := filepath.Abs(strings.TrimSpace(s.Root))
@@ -193,15 +200,145 @@ func (s *ScreenshotService) screenshotRoot() (string, error) {
 		}
 		return filepath.Clean(abs), nil
 	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("无法确定应用工作目录: %w", err)
+	}
+	wd = strings.TrimSpace(wd)
+	if wd == "" {
+		return "", errors.New("无法确定应用工作目录")
+	}
+	return filepath.Join(wd, screenshotRootDirName), nil
+}
+
+// legacyScreenshotRoot 返回旧版截图根目录（%USERPROFILE%\Pictures\SilverRoom）。
+func legacyScreenshotRoot() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", fmt.Errorf("无法确定用户主目录: %w", err)
+		return ""
 	}
 	home = strings.TrimSpace(home)
 	if home == "" {
-		return "", errors.New("无法确定用户主目录")
+		return ""
 	}
-	return filepath.Join(home, "Pictures", screenshotRootDirName), nil
+	return filepath.Join(home, "Pictures", legacyScreenshotRootDirName)
+}
+
+// migrateLegacyScreenshots 把旧版截图从 %USERPROFILE%\Pictures\SilverRoom 搬进新根目录：
+//   - 保留 <游戏名>/<文件> 的目录结构；
+//   - 新目录已有同名文件就跳过（旧文件留在原地，不覆盖新的）；
+//   - 搬完把旧目录下变空的子文件夹删掉，但保留 %USERPROFILE%\Pictures\SilverRoom 本身；
+//   - 跨盘时 os.Rename 会失败，退回复制 + 删除，保证迁移不依赖新旧目录在同一分区。
+//
+// 返回实际搬动的文件数。旧目录不存在时直接算 0。
+func migrateLegacyScreenshots(oldRoot, newRoot string) (int, error) {
+	oldRoot = strings.TrimSpace(oldRoot)
+	newRoot = strings.TrimSpace(newRoot)
+	if oldRoot == "" || newRoot == "" {
+		return 0, nil
+	}
+	oldRoot, err := filepath.Abs(oldRoot)
+	if err != nil {
+		return 0, err
+	}
+	newRoot, err = filepath.Abs(newRoot)
+	if err != nil {
+		return 0, err
+	}
+	oldRoot = filepath.Clean(oldRoot)
+	newRoot = filepath.Clean(newRoot)
+	if strings.EqualFold(oldRoot, newRoot) {
+		return 0, nil
+	}
+	info, err := os.Stat(oldRoot)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	if !info.IsDir() {
+		return 0, nil
+	}
+
+	moved := 0
+	var firstErr error
+	var dirs []string
+	walkErr := filepath.WalkDir(oldRoot, func(path string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			if firstErr == nil {
+				firstErr = walkErr
+			}
+			return nil
+		}
+		if d.IsDir() {
+			if path != oldRoot {
+				dirs = append(dirs, path)
+			}
+			return nil
+		}
+		rel, rerr := filepath.Rel(oldRoot, path)
+		if rerr != nil {
+			return nil
+		}
+		target := filepath.Join(newRoot, rel)
+		if _, serr := os.Stat(target); serr == nil {
+			return nil // 目标已有同名文件：跳过，不覆盖
+		}
+		if merr := os.MkdirAll(filepath.Dir(target), 0o755); merr != nil {
+			if firstErr == nil {
+				firstErr = merr
+			}
+			return nil
+		}
+		if rerr := os.Rename(path, target); rerr != nil {
+			if cerr := copyFileThenRemove(path, target); cerr != nil {
+				if firstErr == nil {
+					firstErr = cerr
+				}
+				return nil
+			}
+		}
+		moved++
+		return nil
+	})
+	if walkErr != nil && firstErr == nil {
+		firstErr = walkErr
+	}
+	// 由深到浅删掉旧目录里变空的子目录（os.Remove 只在目录为空时成功）。
+	sort.Slice(dirs, func(i, j int) bool {
+		return len(dirs[i]) > len(dirs[j])
+	})
+	for _, dir := range dirs {
+		_ = os.Remove(dir)
+	}
+	return moved, firstErr
+}
+
+// copyFileThenRemove 是跨盘迁移的兜底：复制内容到目标（保留权限位）后删掉源文件。
+func copyFileThenRemove(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	_ = os.Chtimes(dst, info.ModTime(), info.ModTime())
+	return os.Remove(src)
 }
 
 // contextOrBackground 防御 nil ctx（单测或内部调用可能不传）。

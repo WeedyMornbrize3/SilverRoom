@@ -7,7 +7,7 @@
 //     游戏退出 / 会话结算 / 应用关闭后立刻注销；
 //  2. 只截当前游戏窗口的客户区内容（PrintWindow 优先，失败/全黑回退屏幕 BitBlt），
 //     不截整屏；
-//  3. 保存到 %USERPROFILE%\Pictures\SilverRoom\<游戏标题>\<标题>_YYYYMMDD_HHmmss.png
+//  3. 保存到 工作目录\screenshots\<游戏标题>\<标题>_YYYYMMDD_HHmmss.png
 //     （重名加 _2、_3；标题清洗与文件夹映射见 files.go）；
 //  4. 作品页「截图」tab 通过 List / Read / Delete / OpenFolder 访问；
 //     CaptureNow 给调试 / MCP 测试用；
@@ -94,7 +94,7 @@ type ScreenshotResult struct {
 // ScreenshotService 是暴露给前端的截图服务。
 type ScreenshotService struct {
 	DB *database.SQLiteService
-	// Root 可选：截图根目录覆盖（单测注入临时目录）；为空时使用 %USERPROFILE%\Pictures\SilverRoom。
+	// Root 可选：截图根目录覆盖（单测注入临时目录）；为空时使用 工作目录\screenshots。
 	Root string
 	// DisableHotkey 可选：单测里置 true，不注册真实 F11 全局热键（避免干扰测试机其它程序）。
 	DisableHotkey bool
@@ -114,6 +114,32 @@ type ScreenshotService struct {
 }
 
 // ===== 对外方法（Wails 绑定）=====
+
+// ServiceStartup 应用启动时把旧版 Pictures\SilverRoom 的截图自动搬到新目录（工作目录\screenshots）。
+// 迁移失败只记日志、不阻断启动；旧文件留在原处，下次启动会再试。
+func (s *ScreenshotService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+	if s == nil || strings.TrimSpace(s.Root) != "" {
+		return nil
+	}
+	newRoot, err := s.screenshotRoot()
+	if err != nil {
+		log.Printf("迁移旧截图目录失败（应用继续启动）: %v", err)
+		return nil
+	}
+	oldRoot := legacyScreenshotRoot()
+	if oldRoot == "" {
+		return nil
+	}
+	moved, err := migrateLegacyScreenshots(oldRoot, newRoot)
+	if err != nil {
+		log.Printf("迁移旧截图目录失败（应用继续启动）: %v", err)
+		return nil
+	}
+	if moved > 0 {
+		log.Printf("已把 %d 张旧截图从 %s 迁移到 %s", moved, oldRoot, newRoot)
+	}
+	return nil
+}
 
 // List 列出某个作品的截图（修改时间新→旧）。
 // 参数顺序与 SaveService 一致：workID 在前、source 在后。

@@ -13,10 +13,13 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"SilverRoom/internal/database"
 	getmeta "SilverRoom/internal/service/getMeta"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // sourceExtraFields 返回某个来源的专属附加区块字段（跨源补缺时一并带入主记录 raw_json）：
@@ -224,9 +227,29 @@ func applySupplementWork(source string, work, supWork map[string]any, filled map
 	}
 }
 
+// 自动补源每个来源的限时（搜不到/网慢到超过就跳过这一个来源，不拖住整次操作）。
+// 2026-12-23 实测 Bangumi 单源搜索+详情要 17.5s，是入库长时间等待的主因。
+const autoSupplementSourceTimeout = 5 * time.Second
+
+// 后台自动补源整次任务的上限（各源并发 + 限时，通常几秒内结束）。
+const autoSupplementBackgroundTimeout = 30 * time.Second
+
+// EventLibraryAutoSupplement 是后台自动补源完成时发给前端的事件名。
+const EventLibraryAutoSupplement = "library-auto-supplement"
+
+// AutoSupplementEvent 是 library-auto-supplement 事件的载荷。
+type AutoSupplementEvent struct {
+	Source string   `json:"source"`
+	WorkID string   `json:"workId"`
+	Fields []string `json:"fields,omitempty"`
+}
+
 // fillMissingFromAutoSources 按设置里启用的补源顺序，自动按名称搜索并补缺。
-// 满足「直到没有数据源有相关条目 或 补全相关条目」：每补一个源后重算缺失字段，
-// 全补齐就提前结束；找不到就继续下一个源。
+//
+// 2026-12-23 改为「各源并发搜索 + 单源 5s 超时，结果仍按设置顺序合并」：
+//   - 搜索/抓详情是网络 IO，串行时一个慢源（Bangumi）就能把总耗时拉到 20s+；
+//   - 并发后总耗时 ≈ 最慢的一个源（且被 5s 上限截断）；
+//   - 合并阶段仍按设置顺序处理（先补上的来源优先），保持原有「主源优先/补源顺序」语义。
 func (s *LibraryService) fillMissingFromAutoSources(ctx context.Context, primarySource, primaryID string, work map[string]any) {
 	if work == nil || s.DB == nil || countMissingSupplementFields(work) == 0 {
 		return
@@ -239,7 +262,13 @@ func (s *LibraryService) fillMissingFromAutoSources(ctx context.Context, primary
 	if keyword == "" {
 		return
 	}
-	filled := filledFromMapOf(work)
+
+	// 先按设置顺序收集要尝试的来源（主源自己跳过）。
+	type supplementTask struct {
+		src     string
+		adapter *getmeta.SourceAdapter
+	}
+	tasks := make([]supplementTask, 0, len(settings))
 	for _, setting := range settings {
 		if !setting.Enabled || !setting.Supplement {
 			continue
@@ -248,41 +277,132 @@ func (s *LibraryService) fillMissingFromAutoSources(ctx context.Context, primary
 		if src == primarySource {
 			continue
 		}
-		if countMissingSupplementFields(work) == 0 {
-			break
-		}
 		adapter, ok := getmeta.GetSource(src)
 		if !ok {
 			continue
 		}
-		supID := ""
-		if s.MatchSourceByName != nil {
-			// 测试注入：跳过真实联网搜索，直接用调用方给的候选编号。
-			if matched, ok := s.MatchSourceByName(ctx, src, keyword); ok {
-				supID = adapter.NormalizeID(strings.TrimSpace(matched))
+		tasks = append(tasks, supplementTask{src: src, adapter: adapter})
+	}
+	if len(tasks) == 0 {
+		return
+	}
+
+	// 各源并发：每源独立限时（搜索 + 详情共用同一个 5s 预算）。
+	results := make([]map[string]any, len(tasks))
+	var wg sync.WaitGroup
+	for i := range tasks {
+		wg.Add(1)
+		go func(index int, task supplementTask) {
+			defer wg.Done()
+			sctx, cancel := context.WithTimeout(ctx, autoSupplementSourceTimeout)
+			defer cancel()
+			taskStart := time.Now()
+			defer func() {
+				storeLogTiming(fmt.Sprintf("自动补源-%s（并发）", task.src), taskStart)
+			}()
+			supID := ""
+			if s.MatchSourceByName != nil {
+				// 测试注入：跳过真实联网搜索，直接用调用方给的候选编号。
+				if matched, ok := s.MatchSourceByName(sctx, task.src, keyword); ok {
+					supID = task.adapter.NormalizeID(strings.TrimSpace(matched))
+				}
+			} else {
+				match, merr := task.adapter.MatchByName(sctx, s.ensureMeta(), keyword)
+				if merr != nil || match == nil {
+					return
+				}
+				supID = task.adapter.NormalizeID(strings.TrimSpace(match.ID))
 			}
-		} else {
-			match, merr := adapter.MatchByName(ctx, s.ensureMeta(), keyword)
-			if merr != nil || match == nil {
-				continue
+			if supID == "" {
+				return
 			}
-			supID = adapter.NormalizeID(strings.TrimSpace(match.ID))
-		}
-		if supID == "" {
+			if task.src == primarySource && strings.EqualFold(supID, primaryID) {
+				return
+			}
+			supWork, ferr := s.loadSupplementWork(sctx, task.src, supID, task.adapter)
+			if ferr != nil || supWork == nil {
+				return
+			}
+			results[index] = supWork
+		}(i, tasks[i])
+	}
+	wg.Wait()
+
+	// 按设置顺序合并结果：先出现的来源先占位，后面只补它还空着的字段。
+	filled := filledFromMapOf(work)
+	for i, task := range tasks {
+		if results[i] == nil {
 			continue
 		}
-		if src == primarySource && strings.EqualFold(supID, primaryID) {
-			continue
+		if countMissingSupplementFields(work) == 0 {
+			break
 		}
-		supWork, ferr := s.loadSupplementWork(ctx, src, supID, adapter)
-		if ferr != nil || supWork == nil {
-			continue
-		}
-		applySupplementWork(src, work, supWork, filled)
+		applySupplementWork(task.src, work, results[i], filled)
 	}
 	if len(filled) > 0 {
 		work["filledFrom"] = filled
 	}
+}
+
+// startAutoSupplementBackground 把自动补源放到后台执行（入库不再等它）：
+//   - 入库（Store）先把主源写库、封面、存档扫完并快速返回，补源在后台按并发 + 限时跑；
+//   - 后台拿着刚写库的记录 → 补缺 → 只把仍然空着的字段写回 raw_json（尊重用户编辑）；
+//   - 若补到了 coverUrl 而本地没有封面，顺手按 ensureSourceCover 下载；
+//   - 完成发 library-auto-supplement 事件，前端可据此把补上的字段同步到当前页。
+func (s *LibraryService) startAutoSupplementBackground(source, workID string) {
+	if s == nil || s.DB == nil {
+		return
+	}
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				fmt.Printf("后台自动补源 panic（%s|%s）: %v\n", source, workID, r)
+			}
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), autoSupplementBackgroundTimeout)
+		defer cancel()
+		row, err := s.DB.FindLibraryWork(ctx, source, workID)
+		if err != nil || row == nil {
+			return
+		}
+		work, ok := workFromRawJSON(row)
+		if !ok {
+			return
+		}
+		beforeFilled := filledFromMapOf(work)
+		beforeCoverURL := strings.TrimSpace(strOf(work["coverUrl"]))
+		s.fillMissingFromAutoSources(ctx, source, workID, work)
+		afterFilled := filledFromMapOf(work)
+
+		fields := make([]string, 0, 4)
+		for field := range afterFilled {
+			if _, existed := beforeFilled[field]; !existed {
+				fields = append(fields, field)
+			}
+		}
+		if len(fields) == 0 {
+			return
+		}
+		sort.Strings(fields)
+		s.persistRefreshFilledFields(ctx, source, workID, work)
+
+		coverURL := strings.TrimSpace(strOf(work["coverUrl"]))
+		if strings.TrimSpace(row.CoverAbsPath) == "" && coverURL != "" && coverURL != beforeCoverURL {
+			if cerr := s.ensureSourceCover(ctx, source, workID, work); cerr != nil {
+				fmt.Printf("后台补源补到封面但下载失败（可稍后重试）: %v\n", cerr)
+			}
+		}
+		emitAutoSupplementEvent(AutoSupplementEvent{Source: source, WorkID: workID, Fields: fields})
+	}()
+}
+
+// emitAutoSupplementEvent 发后台补源完成事件。application.Get() 在单测环境为 nil，必须判空。
+func emitAutoSupplementEvent(payload AutoSupplementEvent) {
+	app := application.Get()
+	if app == nil || app.Event == nil {
+		return
+	}
+	app.Event.Emit(EventLibraryAutoSupplement, payload)
 }
 
 // persistRefreshFilledFields 把「手动刷新时补上的缺失字段」写回已入库记录：
@@ -477,6 +597,14 @@ func (s *LibraryService) ApplySupplement(ctx context.Context, req ApplySupplemen
 	next := rowFromWork(source, work)
 	if err := s.DB.UpsertLibraryWork(ctx, &next); err != nil {
 		return nil, fmt.Errorf("保存补全结果失败: %w", err)
+	}
+	// 2026-12-23：补源可能刚把 coverUrl 补进来（主记录原本没有封面 URL）。光写 raw_json
+	// 不够 —— 作品页的封面读的是 covers/ 里的本地文件，这里按现有 ensureSourceCover
+	// 链路把图下载下来并回读新的封面指针；失败不阻断补全结果（库页下次还会自动补）。
+	if strings.TrimSpace(row.CoverAbsPath) == "" && strings.TrimSpace(strOf(work["coverUrl"])) != "" {
+		if cerr := s.ensureSourceCover(ctx, source, workID, work); cerr != nil {
+			fmt.Printf("补源补到封面但下载失败（可稍后重试）: %v\n", cerr)
+		}
 	}
 	if saved, ferr := s.DB.FindLibraryWork(ctx, source, workID); ferr == nil && saved != nil {
 		return decorate(work, saved, true), nil

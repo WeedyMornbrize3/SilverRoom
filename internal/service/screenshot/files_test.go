@@ -365,3 +365,69 @@ func TestMakeTestImageEncodable(t *testing.T) {
 		t.Fatalf("测试图片应可解码: %v", err)
 	}
 }
+
+// 旧版 Pictures\SilverRoom 的截图要自动搬到新的 screenshots 根目录：
+// 保留 <游戏名>/文件 结构；目标已有同名文件则跳过（不覆盖）；旧目录里变空的子目录删掉，
+// 但旧根目录本身保留。
+func TestMigrateLegacyScreenshots(t *testing.T) {
+	base := t.TempDir()
+	oldRoot := filepath.Join(base, "Pictures", "SilverRoom")
+	newRoot := filepath.Join(base, "screenshots")
+	write := func(path, content string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("建目录失败: %v", err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatalf("写文件失败: %v", err)
+		}
+	}
+	// 要搬的：GameB/b.png；会冲突的：GameA/a.png（新目录已有一份，应跳过并保留旧文件）
+	write(filepath.Join(oldRoot, "GameA", "a.png"), "old-a")
+	write(filepath.Join(oldRoot, "GameB", "b.png"), "old-b")
+	write(filepath.Join(newRoot, "GameA", "a.png"), "new-a")
+
+	moved, err := migrateLegacyScreenshots(oldRoot, newRoot)
+	if err != nil {
+		t.Fatalf("迁移失败: %v", err)
+	}
+	if moved != 1 {
+		t.Fatalf("应搬动 1 个文件，实际 %d", moved)
+	}
+	if data, err := os.ReadFile(filepath.Join(newRoot, "GameB", "b.png")); err != nil || string(data) != "old-b" {
+		t.Fatalf("GameB/b.png 应已搬到新目录: data=%q err=%v", data, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(newRoot, "GameA", "a.png")); err != nil || string(data) != "new-a" {
+		t.Fatalf("已存在的目标文件不应被覆盖: data=%q err=%v", data, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(oldRoot, "GameA", "a.png")); err != nil || string(data) != "old-a" {
+		t.Fatalf("冲突的旧文件应保留在旧目录: data=%q err=%v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(oldRoot, "GameB")); !os.IsNotExist(err) {
+		t.Fatalf("搬空后的旧子目录应被删除, err=%v", err)
+	}
+	if _, err := os.Stat(oldRoot); err != nil {
+		t.Fatalf("旧根目录本身应保留: %v", err)
+	}
+
+	// 幂等：再跑一次不应再搬动任何文件、也不报错
+	again, err := migrateLegacyScreenshots(oldRoot, newRoot)
+	if err != nil || again != 0 {
+		t.Fatalf("重复迁移应无操作: moved=%d err=%v", again, err)
+	}
+}
+
+// 默认截图根目录：应用工作目录下的 screenshots/（不再放 Pictures）。
+func TestDefaultScreenshotRootInWorkingDir(t *testing.T) {
+	wd := t.TempDir()
+	t.Chdir(wd)
+	s := &ScreenshotService{DisableHotkey: true}
+	root, err := s.screenshotRoot()
+	if err != nil {
+		t.Fatalf("取截图根目录失败: %v", err)
+	}
+	want, _ := filepath.Abs(filepath.Join(wd, "screenshots"))
+	if !strings.EqualFold(root, filepath.Clean(want)) {
+		t.Fatalf("截图根目录 = %q，期望 %q", root, want)
+	}
+}

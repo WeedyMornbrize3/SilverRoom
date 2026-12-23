@@ -4,6 +4,7 @@
        默认展开，折叠状态按 sectionId 记在 localStorage（settings-sections）。
        外观仍用 naive 的 n-card（底色/描边/圆角全部来自 styles/naiveTheme.ts）。 -->
   <n-card
+    ref="cardRef"
     size="small"
     :bordered="true"
     class="settings-section-card"
@@ -26,18 +27,33 @@
         />
       </button>
     </template>
-    <n-collapse-transition :show="open">
-      <div :id="`settings-section-${sectionId}`" class="settings-section-body">
-        <slot />
+    <!-- 2026-12-23：不用 n-collapse-transition（它在折叠时把内容整段卸载，重新展开时
+         数据源面板会重新挂载并异步加载，折叠过渡只量到「加载中」那行字的高度，
+         加载完高度突然跳到完整列表 —— 用户反馈的「源相关折叠位置突变」就是这个）。
+         改为常驻挂载的 CSS grid 0fr↔1fr 折叠：内容不卸载、高度按内容真实高度平滑过渡。 -->
+    <div
+      class="settings-section-collapse"
+      :class="{ 'settings-section-collapse--open': open }"
+      :aria-hidden="open ? undefined : 'true'"
+      :inert="!open"
+    >
+      <div class="settings-section-collapse-inner">
+        <div :id="`settings-section-${sectionId}`" class="settings-section-body">
+          <slot />
+        </div>
       </div>
-    </n-collapse-transition>
+    </div>
   </n-card>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { NCard, NCollapseTransition } from 'naive-ui'
+import { inject, ref } from 'vue'
+import { NCard } from 'naive-ui'
 import { readStorageJson, writeStorageJson } from '../../utils/storage'
+import {
+  SETTINGS_COLLAPSE_SPACER_KEY,
+  type SettingsCollapseSpacerState,
+} from './settingsCollapseSpacer'
 
 const props = defineProps<{
   /** 折叠状态的持久化键（每张设置卡唯一） */
@@ -57,8 +73,29 @@ function readInitialOpen(): boolean {
 
 const open = ref(readInitialOpen())
 
+/** n-card 实例（用来量内容区高度；n-card 的 DOM 在 $el 上） */
+const cardRef = ref<{ $el?: HTMLElement } | null>(null)
+const spacerState = inject<SettingsCollapseSpacerState | null>(SETTINGS_COLLAPSE_SPACER_KEY, null)
+
+/** 卡片内容区当前高度（含上下内边距）—— 就是折叠前后被收掉的那段高度 */
+function measureContentHeight(): number {
+  const el = cardRef.value?.$el?.querySelector('.n-card-content') as HTMLElement | null
+  return el ? el.getBoundingClientRect().height : 0
+}
+
 function toggle() {
-  open.value = !open.value
+  const next = !open.value
+  if (spacerState) {
+    if (next) {
+      // 展开：占位块同步收回 0，卡片内容长回来 → 页面总高度不变
+      delete spacerState[props.sectionId]
+    } else {
+      // 折叠：先量下收起前的内容高度，交给页面底部占位块补上
+      const height = measureContentHeight()
+      if (height > 0) spacerState[props.sectionId] = height
+    }
+  }
+  open.value = next
   const map = readStorageJson<Record<string, boolean>>(STORAGE_KEY, {})
   map[props.sectionId] = open.value
   writeStorageJson(STORAGE_KEY, map)
@@ -93,6 +130,25 @@ function toggle() {
 
 /* 用户口径「对大卡片容器本身折叠」：收起时把 n-card 内容区的上下内边距一起收到 0，
    卡片容器高度只剩标题行（而不是留一截空白内容区）。 */
+.settings-section-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 300ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 300ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.settings-section-collapse--open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.settings-section-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
 .settings-section-card :deep(.n-card-content) {
   transition:
     padding-top 300ms cubic-bezier(0.4, 0, 0.2, 1),

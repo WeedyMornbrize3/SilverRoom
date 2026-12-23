@@ -5,7 +5,7 @@
 // 背景（2026-11-27 用户要求）：
 //
 //	「hero图抖动 → hero图改用缓存，不再使用网络，网络只是兜底。默认不通过联网获取；
-//	  如果本地不存在缓存（hero 和 hero 模糊图都保存在 covers 文件夹中）才通过网络获取，
+//	  如果本地不存在缓存（hero 保存在 covers 文件夹中）才通过网络获取，
 //	  并且网络获取直接下载到本地 covers 当作以后缓存。将文件夹绝对路径或相对路径存入数据库中。」
 //
 // 抖动是怎么来的：以前前端先渲染远程预览图，Steam 本机 hero 读出来后再把 <img> 的 src
@@ -292,7 +292,7 @@ func (s *LibraryService) writeHeroImage(dir, source, workID string, data []byte,
 	if ext == "" || ext == "." {
 		ext = ".jpg"
 	}
-	name := fmt.Sprintf("hero_%s_%s%s", normalizeBlurSource(source), safeFileToken(workID), ext)
+	name := fmt.Sprintf("hero_%s_%s%s", normalizeImageSource(source), safeFileToken(workID), ext)
 	path := filepath.Join(dir, name)
 
 	// 先写临时文件再改名：避免读到半张图
@@ -331,7 +331,7 @@ func (s *LibraryService) recordHeroImage(ctx context.Context, source, workID, ab
 
 // findHeroImageFile 在 covers/ 里按命名规则找这个作品已缓存的 hero 图。
 func findHeroImageFile(dir, source, workID string) (string, bool) {
-	pattern := filepath.Join(dir, fmt.Sprintf("hero_%s_%s.*", normalizeBlurSource(source), safeFileToken(workID)))
+	pattern := filepath.Join(dir, fmt.Sprintf("hero_%s_%s.*", normalizeImageSource(source), safeFileToken(workID)))
 	matches, err := filepath.Glob(pattern)
 	if err != nil {
 		return "", false
@@ -349,7 +349,7 @@ func findHeroImageFile(dir, source, workID string) (string, bool) {
 // pruneHeroImageFiles 删掉同作品其它 hero 文件，keepPath 为空 = 全删。
 // 正在写的 .tmp 一律跳过（writeHeroImage 先写 tmp 再改名，进度中的文件不能当旧缓存删）。
 func pruneHeroImageFiles(dir, source, workID, keepPath string) {
-	pattern := filepath.Join(dir, fmt.Sprintf("hero_%s_%s.*", normalizeBlurSource(source), safeFileToken(workID)))
+	pattern := filepath.Join(dir, fmt.Sprintf("hero_%s_%s.*", normalizeImageSource(source), safeFileToken(workID)))
 	matches, err := filepath.Glob(pattern)
 	if err != nil {
 		return
@@ -366,7 +366,7 @@ func pruneHeroImageFiles(dir, source, workID, keepPath string) {
 	}
 }
 
-// removeHeroCache 删除一个作品的 hero 原图与模糊图（作品被移除时调用）。
+// removeHeroCache 删除一个作品的 hero 原图（作品被移除时调用）。
 // 删不掉只忽略：它们都是可再生成的缓存。
 func (s *LibraryService) removeHeroCache(workID, source string) {
 	workID = strings.TrimSpace(workID)
@@ -377,7 +377,6 @@ func (s *LibraryService) removeHeroCache(workID, source string) {
 	pruneHeroImageFiles(dir, source, workID, "")
 	// 作品被删除时 .orig 备份也一起清掉（pruneHeroImageFiles 本身跳过备份）
 	removeWorkImageBackups(dir, imageKindHero, source, workID)
-	s.pruneHeroBlurCache(workID, source, "")
 }
 
 // suffixOrSniff 决定缓存图的后缀：指针里记了就用它，否则按真实内容判断。

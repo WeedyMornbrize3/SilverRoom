@@ -46,7 +46,7 @@ const (
 	hikarinagiSearchPageSize = 20
 	hikarinagiTagLimit       = 30
 	hikarinagiMaxBodyBytes   = 8 << 20
-	hikarinagiUserAgent      = "WeedyMornbrize3/SilverRoom/1.0 (Windows) (https://github.com/WeedyMornbrize3/WeedyBox)"
+	hikarinagiUserAgent      = "WeedyMornbrize3/SilverRoom/beta (Windows) (https://github.com/WeedyMornbrize3/SilverRoom)"
 )
 
 // ===== API 数据结构 =====

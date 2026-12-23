@@ -140,7 +140,10 @@ export function baseChartOption() {
   return {
     backgroundColor: 'transparent',
     textStyle: { color: p.text, fontFamily: 'inherit' },
-    animationDuration: 320,
+    // 2026-12-23 用户口径：折线/条形动画调慢到与饼图同速。ECharts 饼图 series 自带
+    // animationDuration 1000ms（会覆盖这里），而折线/条形没设 series 级、继承底座值；
+    // 统一写 1000ms，所有图表入场动画同速。
+    animationDuration: 1000,
     animationEasing: 'cubicOut' as const,
   }
 }

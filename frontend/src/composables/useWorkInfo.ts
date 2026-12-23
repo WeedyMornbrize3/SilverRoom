@@ -22,11 +22,15 @@ export function useWorkInfo() {
   /** 来源名称：hero 的小字与「打开 xxx 作品页」按钮都用它 */
   const sourceLabel = computed(() => sourceLabelOf(meta.source))
 
-  /** hero 右侧的竖版小图：优先用游戏库卡片那张本地封面（用户要求）。 */
+  /**
+   * hero 右侧的竖版小图：优先用游戏库卡片那张本地封面（用户要求）；
+   * 入库前（或本地封面还没准备好）用 metaStore.workCoverSrc —— 那是走后端 cache/ 的
+   * 同一张封面（data URL），不会再出现「手动搜索点详情进来封面空白」。
+   */
   const coverSrc = computed(() => {
     const work = meta.work
     if (!work) return ''
-    return library.coverFor({ source: meta.source, workId: work.id })
+    return meta.workCoverSrc || library.coverFor({ source: meta.source, workId: work.id })
   })
 
   /** hero 副标题（原名 / 系列名）：VNDB 的 alttitle / title（与主标题不同时）优先，其次系列 */

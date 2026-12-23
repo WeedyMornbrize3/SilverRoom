@@ -48,10 +48,6 @@
 
     <!-- ② 图表区：外层横向 split（左栏 | 右栏），左栏内部再纵向 split -->
     <p v-if="play.error" class="m-0 py-8 text-center text-xs text-tertiary">{{ play.error }}</p>
-    <p v-else-if="play.isEmpty" class="m-0 py-8 text-center text-xs text-tertiary">
-      这个作品还没有游玩记录。从动作栏启动一次游戏后，这里会出现运行分析。
-    </p>
-
     <div v-else class="wp-split-host">
       <n-split
         direction="horizontal"
@@ -76,6 +72,7 @@
               :loading="play.loading && !play.loaded"
               :hours-error="play.hoursError"
               :days-error="play.daysError"
+              always-show-charts
             />
           </div>
         </template>
@@ -95,6 +92,7 @@
               :error="play.daysError"
               :summary="play.daysSpan"
               empty-text="这个作品还没有游玩记录。"
+              always-show-charts
             />
           </div>
         </template>

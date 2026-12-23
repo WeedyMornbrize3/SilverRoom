@@ -138,7 +138,7 @@
       <!-- ② 单日运行时长：柱状图 / 热力图（卡片与切换逻辑在 StatsDayDurationCard） -->
       <StatsDayDurationCard
         :days="stats.days"
-        :loading="stats.loading && !stats.loaded"
+        :loading="!stats.loaded"
         :loaded="stats.loaded"
         :error="stats.daysError"
         :summary="daysSummary"
@@ -195,14 +195,14 @@
                   <!-- 两种视图共用同一个 240px 盒子（.stats-pie-chart），切换时卡片高度不变、
                        与右侧「时长占比」保持等高。 -->
                   <TagSharePieChart
-                    v-if="tagView === 'pie'"
+                    v-show="tagView === 'pie'"
                     :tags="stats.tagCounts"
-                    :loading="stats.loading && !stats.loaded"
+                    :loading="!stats.loaded"
                   />
                   <TagWordCloud
-                    v-else
+                    v-if="tagView === 'cloud'"
                     :tags="stats.tagCounts"
-                    :loading="stats.loading && !stats.loaded"
+                    :loading="!stats.loaded"
                   />
                 </div>
                 <!-- 空态要说清"为什么没有"：标签分布同时认抓取来的标签与用户手动整理过的标签
@@ -233,7 +233,7 @@
                 </template>
                 <p v-if="stats.ranksError" class="m-0 text-xs text-tertiary">{{ stats.ranksError }}</p>
                 <div v-else-if="stats.ranks.some((r) => r.seconds > 0)" class="stats-pie-chart">
-                  <WorkSharePieChart :ranks="stats.ranks" :loading="stats.loading && !stats.loaded" />
+                  <WorkSharePieChart :ranks="stats.ranks" :loading="!stats.loaded" />
                 </div>
                 <!-- 没有数据时不画空环图（只会让人以为加载失败），直接说一句 -->
                 <p v-else class="stats-pie-empty">这段时间还没有游玩记录。</p>
@@ -279,7 +279,7 @@
               :hours="stats.hours"
               :days="stats.days"
               :has-session-data="stats.hasSessionData"
-              :loading="stats.loading && !stats.loaded"
+              :loading="!stats.loaded"
               :hours-error="stats.hoursError"
               :days-error="stats.daysError"
             />

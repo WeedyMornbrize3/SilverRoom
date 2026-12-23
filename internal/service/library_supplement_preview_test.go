@@ -5,6 +5,7 @@ import (
 	"SilverRoom/internal/model"
 	"context"
 	"encoding/json"
+	"sync"
 	"testing"
 )
 
@@ -126,10 +127,13 @@ func TestFillMissingFromAutoSources_AtStore(t *testing.T) {
 	}`)
 
 	matchedSources := make([]string, 0, 2)
+	var matchMu sync.Mutex
 	svc := &LibraryService{
 		DB: db,
 		MatchSourceByName: func(ctx context.Context, source, keyword string) (string, bool) {
+			matchMu.Lock()
 			matchedSources = append(matchedSources, source)
+			matchMu.Unlock()
 			if source == database.SourceSteam && keyword == "MissingFieldsGame" {
 				return "123456", true
 			}
@@ -143,8 +147,17 @@ func TestFillMissingFromAutoSources_AtStore(t *testing.T) {
 	}
 	svc.fillMissingFromAutoSources(ctx, database.SourceDLsite, "RJ00000002", work)
 
-	if len(matchedSources) == 0 || matchedSources[0] != database.SourceSteam {
-		t.Errorf("应按设置的补源顺序先查 Steam，实际 %v", matchedSources)
+	// 各来源并发搜索（2026-12-23 起），顺序不再固定；只要 Steam 确实被尝试过即可。
+	// 「补源顺序优先」由合并阶段保证（按设置顺序应用结果）。
+	foundSteam := false
+	for _, src := range matchedSources {
+		if src == database.SourceSteam {
+			foundSteam = true
+			break
+		}
+	}
+	if !foundSteam {
+		t.Errorf("自动补源应尝试 Steam，实际 %v", matchedSources)
 	}
 	if work["releaseDate"] != "2025-05-01" || work["summary"] != "Steam 简介" {
 		t.Errorf("入库自动补源应补上缺失字段: %#v", work)

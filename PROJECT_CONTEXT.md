@@ -43,7 +43,7 @@ SilverRoom/
 │   └── service/
 │       ├── todo_service.go / window_service.go / dialog_service.go
 │       ├── library_service.go（Fetch 只读缓存优先 / Store 唯一写库 / UpdateMeta 补丁 / Supplements 多源补缺 / EnsureWorkImages 自动补封面 / GetFavorite·SetFavorite 占位）
-│       ├── cover_backfill.go / cover_fallback.go / hero_image.go / hero_blur.go / work_image.go
+│       ├── cover_backfill.go / cover_fallback.go / hero_image.go / work_image.go / image_file_names.go
 │       ├── getMeta/         sources.go（SourceAdapter 注册表）+ getFromDlsite.go / getFromSteam.go / vndb.go / steam_browse.go / cover_store.go
 │       ├── scan/            scan.go / scan_depth.go（一级/按层 N/无限递归）/ steam*.go
 │       ├── game/            game_service.go / play_time.go / launch* / process* / open_folder*

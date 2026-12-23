@@ -47,7 +47,7 @@ const must = [
   'scroll-fade', '--scroll-fade-top', '--scroll-fade-bottom',
   // 游戏库封面：点击水纹 / 名称浮层 / 批量模式样式（2026-11-25）
   'lib-ripple', 'lib-card-caption', 'lib-batch-mode', 'lib-check',
-  // /works：页面背景/tab 区预模糊 hero 遮罩 + 页面背景 + 启动方式箭头旋转（2026-11-25）
+  // /works：页面背景/tab 区遮罩 + 启动方式箭头旋转（2026-11-25）
   'work-glass', 'work-page-ambient', 'work-tabs-wrap', 'launch-mode-chevron',
   // 描述块 hover 只把左竖线换成品牌色（单侧规则，不能退化成方框）
   'group-hover\\:border-l-brand',

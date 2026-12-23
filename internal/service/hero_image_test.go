@@ -3,7 +3,8 @@
 // hero 大图缓存的两条底线（2026-11-27 用户要求）：
 //  1. 本地没有缓存时才联网，取到的图落进 covers/ 并把目录/相对路径/绝对路径写进库；
 //  2. 有缓存之后**完全不联网**（换一个无效 URL 也照样给图）。
-// 顺带守住：模糊图直接复用这张 hero 缓存；移除作品时两张图一起删。
+//
+// 顺带守住：移除作品时 hero 缓存一起删。
 package service
 
 import (
@@ -24,7 +25,7 @@ import (
 	"SilverRoom/internal/model"
 )
 
-// tinyJPEG 生成一张可解码的小图（HeroBlur 要真的解码它，不能用假字节）。
+// tinyJPEG 生成一张可解码的小图。
 func tinyJPEG(t *testing.T) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, 16, 16))
@@ -176,66 +177,15 @@ func TestHeroImage_NoSourceReturnsEmpty(t *testing.T) {
 	}
 }
 
-// 模糊图直接用 covers/ 里的 hero 缓存（不再单独下载），盘上只留一张 v4 文件。
-func TestHeroBlur_UsesCachedHero(t *testing.T) {
-	t.Chdir(t.TempDir())
-	if err := os.MkdirAll("covers", 0o755); err != nil {
-		t.Fatalf("建封面目录失败: %v", err)
-	}
-	heroPath := filepath.Join("covers", "hero_dlsite_RJ01234567.jpg")
-	if err := os.WriteFile(heroPath, tinyJPEG(t), 0o644); err != nil {
-		t.Fatalf("写 hero 缓存失败: %v", err)
-	}
-
-	svc := &LibraryService{DB: newTestDB(t)}
-	blur, err := svc.HeroBlur(context.Background(), "RJ01234567", database.SourceDLsite, "")
-	if err != nil {
-		t.Fatalf("生成模糊图失败: %v", err)
-	}
-	if !strings.HasPrefix(blur, "data:image/jpeg;base64,") {
-		t.Fatalf("模糊图应是 JPEG data URL，实际前缀 %q", dataURLPrefix(blur))
-	}
-
-	matches, err := filepath.Glob(filepath.Join("covers", "hero_blur_v4_*.jpg"))
-	if err != nil || len(matches) != 1 {
-		t.Fatalf("盘上应只留一张 v4 模糊图: %v %v", matches, err)
-	}
-}
-
-// webp 的 hero 缓存也要能生成模糊图（2026-11-27 「所有图片尽量改为 webp」后，
-// hero 缓存可能是 webp；模糊图只引官方 x/image 的解码器，不引编码库）。
-func TestHeroBlur_DecodesWebPHero(t *testing.T) {
-	t.Chdir(t.TempDir())
-	if err := os.MkdirAll("covers", 0o755); err != nil {
-		t.Fatalf("建封面目录失败: %v", err)
-	}
-	heroPath := filepath.Join("covers", "hero_dlsite_RJ01234567.webp")
-	if err := os.WriteFile(heroPath, tinyWebP(t), 0o644); err != nil {
-		t.Fatalf("写 webp hero 缓存失败: %v", err)
-	}
-
-	svc := &LibraryService{DB: newTestDB(t)}
-	blur, err := svc.HeroBlur(context.Background(), "RJ01234567", database.SourceDLsite, "")
-	if err != nil {
-		t.Fatalf("webp 源生成模糊图失败: %v", err)
-	}
-	if !strings.HasPrefix(blur, "data:image/jpeg;base64,") {
-		t.Fatalf("模糊图应是 JPEG data URL，实际前缀 %q", dataURLPrefix(blur))
-	}
-}
-
-// 从游戏库移除作品时，hero 原图与模糊图都要删掉（与封面同一口径）。
+// 从游戏库移除作品时，hero 原图要删掉（与封面同一口径）。
 func TestRemoveDeletesHeroCache(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if err := os.MkdirAll("covers", 0o755); err != nil {
 		t.Fatalf("建封面目录失败: %v", err)
 	}
 	heroPath := filepath.Join("covers", "hero_dlsite_RJ01234567.jpg")
-	blurPath := filepath.Join("covers", "hero_blur_v4_dlsite_RJ01234567_12345678.jpg")
-	for _, path := range []string{heroPath, blurPath} {
-		if err := os.WriteFile(path, []byte("jpg"), 0o644); err != nil {
-			t.Fatalf("写缓存文件失败: %v", err)
-		}
+	if err := os.WriteFile(heroPath, []byte("jpg"), 0o644); err != nil {
+		t.Fatalf("写缓存文件失败: %v", err)
 	}
 
 	db := newTestDB(t)
@@ -245,10 +195,8 @@ func TestRemoveDeletesHeroCache(t *testing.T) {
 	if err := svc.Remove(context.Background(), "RJ01234567", database.SourceDLsite); err != nil {
 		t.Fatalf("移除作品失败: %v", err)
 	}
-	for _, path := range []string{heroPath, blurPath} {
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			t.Errorf("缓存文件应被删除: %s (err=%v)", path, err)
-		}
+	if _, err := os.Stat(heroPath); !os.IsNotExist(err) {
+		t.Errorf("缓存文件应被删除: %s (err=%v)", heroPath, err)
 	}
 }
 

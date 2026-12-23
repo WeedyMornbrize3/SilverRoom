@@ -379,7 +379,7 @@ func backupWorkImageOriginal(
 
 	var name string
 	if kind == imageKindHero {
-		name = fmt.Sprintf("hero_%s_%s.orig%s", normalizeBlurSource(source), safeFileToken(workID), ext)
+		name = fmt.Sprintf("hero_%s_%s.orig%s", normalizeImageSource(source), safeFileToken(workID), ext)
 	} else {
 		name = fmt.Sprintf("%s_cover.orig%s", safeFileToken(workID), ext)
 	}
@@ -394,7 +394,7 @@ func backupWorkImageOriginal(
 func workImageBackupPaths(dir, kind, source, workID string) []string {
 	var pattern string
 	if kind == imageKindHero {
-		pattern = filepath.Join(dir, fmt.Sprintf("hero_%s_%s.orig.*", normalizeBlurSource(source), safeFileToken(workID)))
+		pattern = filepath.Join(dir, fmt.Sprintf("hero_%s_%s.orig.*", normalizeImageSource(source), safeFileToken(workID)))
 	} else {
 		pattern = filepath.Join(dir, fmt.Sprintf("%s_cover.orig.*", safeFileToken(workID)))
 	}
@@ -548,12 +548,6 @@ func (s *LibraryService) applyHeroImage(
 		}
 		pruneHeroImageFiles(coversDir, source, workID, keep)
 	}
-
-	// 旧模糊遮罩一并作废：模糊图按**原图内容哈希**命名，换了图必然生成新文件（这点
-	// 本来就是对的），但旧文件会一直躺在 covers/ 里直到下次 HeroBlur；趁换图时清掉
-	// 既省空间也不会在调试时让人误以为"换了图但遮罩没变"。真正的重算仍留在 HeroBlur
-	// 里按需做，这里不烧 CPU。
-	s.pruneHeroBlurCache(workID, source, "")
 
 	return map[string]any{
 		"workId":      workID,

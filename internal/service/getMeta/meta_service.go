@@ -269,17 +269,40 @@ func (s *MetaApiService) CoversDir() string {
 //
 // 为什么要缓存：DLsite 的封面直链在 webview 里不一定加载得出来（Referer/成人确认），
 // 而搜索候选只是一排小图，落一份到本地最稳；目录不存在就建。
-// 已缓存过的作品**不再联网**：文件名固定 <编号>_cover.<ext>（缓存语义，允许覆盖，
+// 已缓存过的作品**不再联网**：文件名固定 <来源>_<编号>_cover.<ext>（缓存语义，允许覆盖，
 // 不像 covers 那样加 -2 后缀 —— 那是"存档"，一份都不能丢）。
 // 下载同样优先探测 .webp 版本（用户要求本机图片尽量用 webp），拿不到就回落到原图。
+//
+// 2026-12-23：此前只认 DLsite 编号（NormalizeDLsiteID），其他来源的候选缩略图根本不会
+// 被缓存，只能在前端直连远端图；而入库前的 /works 详情页也没有本地封面可读。
+// 现在带来源参数，所有来源统一走后端缓存这一条链路。
 func (s *MetaApiService) CacheCover(ctx context.Context, workID, coverURL string) (string, error) {
-	id, ok := NormalizeDLsiteID(workID)
-	if !ok {
+	return s.cacheCover(ctx, database.SourceDLsite, workID, coverURL)
+}
+
+// CacheCoverForSource 与 CacheCover 相同，但按来源区分缓存文件名（dlsite / steam /
+// vndb / bangumi / hikarinagi）。所有来源共用 cache/ 目录，文件名带来源前缀，
+// 避免「Steam appid 17」和「VNDB v17」或「Hikarinagi 54」互相串图。
+func (s *MetaApiService) CacheCoverForSource(ctx context.Context, source, workID, coverURL string) (string, error) {
+	return s.cacheCover(ctx, source, workID, coverURL)
+}
+
+// cacheCover 是 CacheCover / CacheCoverForSource 共用的实现。
+func (s *MetaApiService) cacheCover(ctx context.Context, source, workID, coverURL string) (string, error) {
+	src := normalizeCoverSource(source)
+	id := strings.TrimSpace(workID)
+	if src == database.SourceDLsite {
+		if dlsiteID, ok := NormalizeDLsiteID(workID); ok {
+			id = dlsiteID
+		}
+	}
+	if id == "" {
 		return "", nil
 	}
+	base := safeCoverBase(src + "_" + id)
 
 	// ① 已缓存：直接读回（后缀可能是 jpg/webp/png，不能假定）
-	if path, ext := findCachedCover(id); path != "" {
+	if path, ext := findCachedCover(base); path != "" {
 		if data, err := os.ReadFile(path); err == nil && len(data) > 0 {
 			return dataURL(data, ext), nil
 		}
@@ -300,7 +323,7 @@ func (s *MetaApiService) CacheCover(ctx context.Context, workID, coverURL string
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(cacheDir, id+"_cover"+ext)
+	path := filepath.Join(cacheDir, base+"_cover"+ext)
 	if werr := os.WriteFile(path, data, 0o644); werr != nil {
 		return "", fmt.Errorf("写入缓存 %s 失败: %w", path, werr)
 	}
@@ -429,9 +452,9 @@ func scanCacheDir() (cacheScan, error) {
 	return out, nil
 }
 
-// findCachedCover 在 cache/ 下找该作品的缩略图，返回路径与真实后缀。
-func findCachedCover(id string) (string, string) {
-	matches, err := filepath.Glob(filepath.Join(cacheDir, id+"_cover.*"))
+// findCachedCover 在 cache/ 下找该作品的缩略图（base 已含来源前缀），返回路径与真实后缀。
+func findCachedCover(base string) (string, string) {
+	matches, err := filepath.Glob(filepath.Join(cacheDir, base+"_cover.*"))
 	if err != nil || len(matches) == 0 {
 		return "", ""
 	}
@@ -491,7 +514,7 @@ func (s *MetaApiService) FetchImagePreferringWebP(ctx context.Context, rawURL st
 
 // FetchImageBytes 下载图片原始字节（带 UA / Referer 与一次重试）。
 //
-// 给 LibraryService 生成「预模糊 hero 图」用：hero 图既可能来自本机 Steam 缓存（data URL），
+// 给 LibraryService 缓存 hero 图用：hero 图既可能来自本机 Steam 缓存（data URL），
 // 也可能是 DLsite 的预览图直链，后者需要和封面下载同一套请求头，否则会被拦。
 func (s *MetaApiService) FetchImageBytes(ctx context.Context, rawURL string) ([]byte, error) {
 	data, _, err := s.fetchImage(ctx, rawURL)
@@ -554,7 +577,7 @@ func (s *MetaApiService) tryFetchImage(ctx context.Context, client *http.Client,
 const maxCoverBytes = 16 << 20
 
 // ImageExt 只按图片真实内容判断后缀。
-// 给「手里只有字节」的调用方用（hero 图缓存 / 模糊图缓存），口径与 DownloadCover 一致。
+// 给「手里只有字节」的调用方用（hero 图缓存 / 封面缓存），口径与 DownloadCover 一致。
 func ImageExt(data []byte) string {
 	return imageExt("", "", data)
 }
