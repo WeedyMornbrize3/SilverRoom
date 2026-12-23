@@ -1,3 +1,6 @@
+<!-- frontend/src/components/settings/CloseActionSelect.vue -->
+<!-- 关闭按钮行为：分段单选（与 ThemeModeSelector 同构）。
+     关联：frontend/src/stores/App.ts 的 CLOSE_ACTION_OPTIONS / CloseAction、frontend/src/components/layout/TitleBar.vue。 -->
 <template>
   <!-- 关闭按钮行为：与 ThemeModeSelector 同构的分段单选（选项文字短，比下拉更快也更直观） -->
   <n-radio-group

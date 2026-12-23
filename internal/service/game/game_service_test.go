@@ -1,8 +1,8 @@
 // internal/service/game/game_service_test.go
 //
-// 只测「不真的启动游戏」就能覆盖的部分：路径归一化/校验、位置读写、
-// 以及「位置没设/文件没了」时 Launch 返回 Missing 而不是报错
-// （这个分支决定了前端要不要弹选择框，最容易回归）。
+// 只测不真的启动游戏就能覆盖的部分：路径归一化/校验、位置读写、
+// 以及位置没设/文件没了时 Launch 返回 Missing 而不是报错。
+
 package game
 
 import (
@@ -16,8 +16,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/services/sqlite"
 )
 
-// newTestGameService 起一个真实临时库（与 database 包的测试同一套做法：
-// 不用 :memory:，因为要覆盖"文件里还没有表"的惰性建表路径）。
+// newTestGameService 起一个真实临时库（不用 :memory:，因为要覆盖「文件里还没有表」的惰性建表路径）。
 func newTestGameService(t *testing.T) *GameService {
 	t.Helper()
 
@@ -226,7 +225,7 @@ func textOf(v any) string {
 	return ""
 }
 
-// ===== 启动方式（launch_mode）：2026-11-23 新增，Steam 源可选 Steam URL / 本地 exe =====
+// ===== 启动方式（launch_mode）：Steam 源可选 Steam URL / 本地 exe =====
 
 // seedLibraryWorkSource 按指定来源预置一条库记录（Steam 源用 appid 当编号）。
 func seedLibraryWorkSource(t *testing.T, s *GameService, source, workID string) {
@@ -284,7 +283,7 @@ func TestSetLaunchMode_Persists(t *testing.T) {
 		t.Fatalf("库里应存 exe，实际 %q", got)
 	}
 
-	// 切回 Steam URL（用户要求：Steam 源默认使用 URL 启动）
+	// 切回 Steam URL（Steam 源默认使用 URL 启动）
 	state, err = s.SetLaunchMode(ctx, SetLaunchModeRequest{
 		WorkID: "1229490", Source: database.SourceSteam, Mode: database.LaunchModeSteam,
 	})
@@ -355,7 +354,7 @@ func TestLaunch_SteamModeRejectsInvalidAppID(t *testing.T) {
 	}
 }
 
-// 切回本地 exe 方式后：没有记录位置仍然是 Missing（走原来的选程序流程），
+// 切回本地 exe 方式后：没有记录位置仍然是 Missing（前端引导选程序），
 // 不会因为来源是 Steam 就误发 Steam URL。
 func TestLaunch_SteamWorkInExeModeWithoutPathIsMissing(t *testing.T) {
 	s := newTestGameService(t)
@@ -415,7 +414,7 @@ func TestStatus_ExistingNotRunning(t *testing.T) {
 	}
 }
 
-// Status：exe 被删除 → Exists=false，且缓存里残留的路径必须被移除（用户要求）。
+// Status：exe 被删除 → Exists=false，且缓存里残留的路径必须被移除。
 func TestStatus_FileGoneClearsRunningCache(t *testing.T) {
 	s := newTestGameService(t)
 	ctx := context.Background()

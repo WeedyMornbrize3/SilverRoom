@@ -1,7 +1,8 @@
 // internal/service/game/open_url.go
 //
-// #68（2026-12-20 用户口径）：外链不再用应用内置 webview 打开，统一交给系统默认浏览器。
-// 只放行 http / https；其它协议（file: / javascript: 等）一律拒绝。
+// 外链打开：统一交给系统默认浏览器，只放行 http / https；
+// 其它协议（file: / javascript: 等）一律拒绝。Windows 实现见 open_url_windows.go。
+
 package game
 
 import (

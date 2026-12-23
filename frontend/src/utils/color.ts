@@ -1,10 +1,6 @@
 // frontend/src/utils/color.ts
-// 设置页「自定义四色」用到的几个纯函数：校验、hex ↔ rgb 互转、明暗判断。
-//
-// 为什么单独放一个文件而不是塞进 styles/theme.ts：
-//   theme.ts 是「四色 → 全站变量」的计算引擎，只认已经合法的 ThemePalette；
-//   这里处理的是**用户输入**（ColorPicker 可能给出 rgba() / #rrggbbaa / 半截 hex），
-//   职责是"把任意输入收敛成 #rrggbb"。两者混在一起会让 theme.ts 也背上容错分支。
+// 设置页「自定义四色」用到的纯函数：校验、hex ↔ rgb 互转、明暗判断，以及把任意用户输入收敛成 #rrggbb。
+// 与 frontend/src/styles/theme.ts（只认合法 ThemePalette）分开；关联：frontend/src/components/settings/ThemePalettePicker.vue、frontend/src/utils/chartColors.ts。
 
 export interface Rgb {
   r: number
@@ -20,7 +16,7 @@ function toHexByte(value: number): string {
   return clampByte(value).toString(16).padStart(2, '0')
 }
 
-/** rgb 三元组 → #rrggbb（小写，与 themePresets.ts 里手写的色值同一种写法） */
+/** rgb 三元组 → #rrggbb（小写，与 frontend/src/styles/themePresets.ts 里手写的色值同一种写法） */
 export function rgbToHex({ r, g, b }: Rgb): string {
   return `#${toHexByte(r)}${toHexByte(g)}${toHexByte(b)}`
 }
@@ -29,7 +25,7 @@ export function rgbToHex({ r, g, b }: Rgb): string {
  * 任意 CSS 颜色 → #rrggbb；解析失败返回 null。
  *
  * 支持 #rgb / #rgba / #rrggbb / #rrggbbaa 与 rgb() / rgba()。
- * 半透明一律**丢掉 alpha**：四色主题的四个槽位必须是实色 —— theme.ts 会拿它们
+ * 半透明一律**丢掉 alpha**：四色主题的四个槽位必须是实色 —— frontend/src/styles/theme.ts 会拿它们
  * 算对比度、做混色，带 alpha 的底色会让整站文字对比度失去意义（也存不进 localStorage 的
  * 简单格式）。ColorPicker 那边已经把 show-alpha 关掉了，这里只是兜底。
  */
@@ -70,7 +66,7 @@ export function normalizeHex(input: string | null | undefined): string | null {
  *
  * 设置页的取色面板用它当 v-model 传入值：naive 的 ColorPicker 会按传进来的格式
  * 决定打开时的输入模式（`#…` → HEX、含 rgb → RGB），所以传 rgb() 就能让面板
- * 直接以「RGB 三个数字框」打开（用户要求「提供自定义 rgb 选色」）。
+ * 直接以「RGB 三个数字框」打开。
  */
 export function hexToRgbString(hex: string): string {
   const normalized = normalizeHex(hex)
@@ -92,7 +88,7 @@ export function hexToRgbString(hex: string): string {
  *     270–360° = 左上 → bgPrimary
  *   正好是「左上主背景 → 右上卡片 → 左下控件底 → 右下品牌色」的读图顺序。
  *
- * 传进来的是已经合法的 ThemePalette（theme.ts 侧同款数据结构），
+ * 传进来的是已经合法的 ThemePalette（frontend/src/styles/theme.ts 侧同款数据结构），
  * 这里不做容错：颜色来源要么是内置主题常量，要么是 store 里 sanitize 过的值。
  */
 export function paletteToQuadrant(palette: {

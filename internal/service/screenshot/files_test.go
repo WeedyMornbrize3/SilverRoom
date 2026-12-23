@@ -1,3 +1,7 @@
+// internal/service/screenshot/files_test.go
+//
+// 截图文件测试：列表/保存/读取/删除、路径越界与映射校验、旧目录迁移。
+
 package screenshot
 
 import (
@@ -366,7 +370,7 @@ func TestMakeTestImageEncodable(t *testing.T) {
 	}
 }
 
-// 旧版 Pictures\SilverRoom 的截图要自动搬到新的 screenshots 根目录：
+// 早期版本放在 Pictures\\SilverRoom 的截图要自动搬到新的 screenshots 根目录：
 // 保留 <游戏名>/文件 结构；目标已有同名文件则跳过（不覆盖）；旧目录里变空的子目录删掉，
 // 但旧根目录本身保留。
 func TestMigrateLegacyScreenshots(t *testing.T) {
@@ -417,7 +421,7 @@ func TestMigrateLegacyScreenshots(t *testing.T) {
 	}
 }
 
-// 默认截图根目录：应用工作目录下的 screenshots/（不再放 Pictures）。
+// 默认截图根目录：应用工作目录下的 screenshots/。
 func TestDefaultScreenshotRootInWorkingDir(t *testing.T) {
 	wd := t.TempDir()
 	t.Chdir(wd)

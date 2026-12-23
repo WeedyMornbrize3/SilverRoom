@@ -5,6 +5,7 @@
 //   - 入库时 quit 初始化为添加时间；
 //   - 启动写两格、退出结算总时长与日桶；
 //   - 刷新元数据（Upsert）不会把它们冲掉。
+
 package database
 
 import (
@@ -28,7 +29,7 @@ func TestPlayStats_InitialQuitIsAddTime(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读取游玩统计失败: %v", err)
 	}
-	// 用户要求：quitGameTimeStamp 初始值 = 添加时间
+	// quitGameTimeStamp 初始值 = 添加时间
 	if stats.QuitGameTimeStamp.IsZero() {
 		t.Fatal("入库后 quit_game_time_stamp 应有初始值（添加时间）")
 	}

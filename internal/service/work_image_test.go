@@ -1,16 +1,13 @@
 // internal/service/work_image_test.go
 //
-// 「用户自己换封面 / hero 大图」的两条路径（2026-12-13 用户需求①）。
-//
-// 为什么必须测：这两条路径的差别全在**文件系统副作用**上，而且都会静默写对库、
-// 静默删错文件：
-//   - 指针模式（copyInto=false）**绝不能**复制、更不能删用户的原图 —— 删错了是数据损坏，
-//     界面上看不出来（图还在、只是下次打不开）；
-//   - 复制模式必须把同一作品在 covers/ 里的旧图删掉，但**只能删 covers/ 里的**，
+// 「自己换封面 / hero 大图」两条路径的测试。
+// 两条路径的差别全在文件系统副作用上，且都会静默写对库、静默删错文件：
+//   - 指针模式（copyInto=false）绝不能复制、更不能删用户的原图——删错了是数据损坏；
+//   - 复制模式必须删掉同一作品在 covers/ 里的旧图，但只能删 covers/ 里的，
 //     外部指针指向的原图必须留着。
-//
 // 用真实临时目录 + 真实临时库（与 library_remove_test.go / hero_image_test.go 同一套），
-// 不 mock 文件系统 —— 要验证的正是"文件到底还在不在"。
+// 不 mock 文件系统。
+
 package service
 
 import (
@@ -372,7 +369,7 @@ func dataURLOf(mime string, data []byte) string {
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
 }
 
-// 裁剪保存（2026-12-19 需求③）：
+// 裁剪保存：
 //   - 当前 hero 先备份成 covers/ 下的 .orig（内容必须是裁剪前的原图）；
 //   - 裁剪结果按规范名写盘并替换指针，旧的裁剪产物被清掉、.orig 备份不被清；
 //   - 再裁一次不覆盖最初的 .orig 备份；

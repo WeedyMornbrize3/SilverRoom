@@ -1,6 +1,7 @@
 // internal/service/getMeta/hikarinagi_test.go
 //
 // Hikarinagi 源离线单测：令牌换取/缓存/过期重取、401 重试、统一信封错误、搜索与详情映射。
+
 package getmeta
 
 import (

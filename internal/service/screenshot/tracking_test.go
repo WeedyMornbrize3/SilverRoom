@@ -1,3 +1,7 @@
+// internal/service/screenshot/tracking_test.go
+//
+// 截图目标选择测试：前台 PID 优先、最近启动排序、空标题回退 workID、重复操作幂等。
+
 package screenshot
 
 import (

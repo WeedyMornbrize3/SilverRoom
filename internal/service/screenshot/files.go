@@ -1,15 +1,8 @@
 // internal/service/screenshot/files.go
 //
-// 截图文件相关：根目录、作品文件夹映射、Windows 文件名清洗、路径越界校验。
-//
-// 目录口径（用户拍板）：
-//   - 根目录固定 工作目录\screenshots（与 SilverRoomDB.db、covers/、cache/ 同级；
-//     单测通过 ScreenshotService.Root 注入临时目录）；旧版在 %USERPROFILE%\Pictures\SilverRoom，
-//     启动时由 migrateLegacyScreenshots 自动搬到新目录；
-//   - 根目录下按游戏标题建作品子文件夹；
-//   - 文件名 <标题>_YYYYMMDD_HHmmss.png，重名追加 _2、_3 ...；
-//   - 标题被编辑后旧截图不能丢：首次建文件夹时把文件夹名写进 app_settings
-//     （key = screenshots.dir.<source>|<workID>），之后 List / 保存优先用已存的文件夹名。
+// 截图文件相关：根目录（工作目录\\screenshots）、作品文件夹映射（app_settings，key = screenshots.dir.<source>|<workID>）、
+// 文件名清洗与命名（<标题>_YYYYMMDD_HHmmss.png，重名追加 _2、_3）、路径越界校验与旧目录迁移。
+
 package screenshot
 
 import (
@@ -31,7 +24,7 @@ import (
 const (
 	// screenshotRootDirName 是应用工作目录下的截图根目录名（与 covers / cache 同级）。
 	screenshotRootDirName = "screenshots"
-	// legacyScreenshotRootDirName 是旧版放在 %USERPROFILE%\Pictures 下的目录名（只用于迁移）。
+	// legacyScreenshotRootDirName 是早期版本放在 %USERPROFILE%\\Pictures 下的目录名（只用于迁移）。
 	legacyScreenshotRootDirName = "SilverRoom"
 	// folderSettingPrefix 是 app_settings 里「作品 → 截图文件夹名」映射的键前缀。
 	folderSettingPrefix = "screenshots.dir."
@@ -211,7 +204,7 @@ func (s *ScreenshotService) screenshotRoot() (string, error) {
 	return filepath.Join(wd, screenshotRootDirName), nil
 }
 
-// legacyScreenshotRoot 返回旧版截图根目录（%USERPROFILE%\Pictures\SilverRoom）。
+// legacyScreenshotRoot 返回早期版本使用的截图根目录（%USERPROFILE%\\Pictures\\SilverRoom）。
 func legacyScreenshotRoot() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -224,11 +217,11 @@ func legacyScreenshotRoot() string {
 	return filepath.Join(home, "Pictures", legacyScreenshotRootDirName)
 }
 
-// migrateLegacyScreenshots 把旧版截图从 %USERPROFILE%\Pictures\SilverRoom 搬进新根目录：
+// migrateLegacyScreenshots 把早期版本放在 %USERPROFILE%\\Pictures\\SilverRoom 的截图搬进新根目录：
 //   - 保留 <游戏名>/<文件> 的目录结构；
 //   - 新目录已有同名文件就跳过（旧文件留在原地，不覆盖新的）；
-//   - 搬完把旧目录下变空的子文件夹删掉，但保留 %USERPROFILE%\Pictures\SilverRoom 本身；
-//   - 跨盘时 os.Rename 会失败，退回复制 + 删除，保证迁移不依赖新旧目录在同一分区。
+//   - 搬完把旧目录下变空的子文件夹删掉，但保留旧根目录本身；
+//   - 跨盘时 os.Rename 会失败，退回复制 + 删除。
 //
 // 返回实际搬动的文件数。旧目录不存在时直接算 0。
 func migrateLegacyScreenshots(oldRoot, newRoot string) (int, error) {

@@ -1,9 +1,5 @@
 <!-- frontend/src/components/works/WorkTopBar.vue
-     作品详情页 hero 下方的那条动作栏（2026-11-24 按用户给的第一张 Steam 页面截图仿制）：
-       左：入库 / 游戏启动（+ 启动方式下拉）     ← WorkActions，状态判断仍在 store
-       中：库状态 / 入库时间 / 启动方式 / 上次启动时间 / 运行总时长   ← 每组「小图标 + 灰标签 + 亮值」，模仿截图里的
-                                                  云状态 / 最后运行日期 / 游戏时间
-       右：两颗方形（圆角）图标按钮 —— 重新抓取、打开原始作品页（截图右侧的设置/信息图标位）
+     作品详情页 hero 下方的动作栏：左为入库 / 游戏启动（WorkActions）；右为图标按钮（打开游戏存档 / 打开游戏所在文件夹 / 重新抓取元数据 / 打开原始作品页）。
      只负责长相与事件转发；请求都在 stores/metaStore.ts。 -->
 <template>
   <section class="work-topbar">
@@ -24,13 +20,11 @@
         @set-launch-mode="emit('setLaunchMode', $event)"
       />
 
-      <!-- 2026-12-19 Hikarinagi 改版：库状态 / 入库时间 / 启动方式 / 上次启动 / 运行总时长
-           全部移到左窄栏的「游玩与库信息」表；这条动作栏只留动作按钮与右侧图标。 -->
+      <!-- 动作栏只留动作按钮与右侧图标；库状态 / 入库时间 / 启动方式 / 上次启动 / 运行总时长在左窄栏的表里。 -->
     </div>
 
     <div class="flex items-center gap-2 shrink-0">
-      <!-- 2026-12-21 用户 B 组：「work界面添加打开游戏存档界面btn」。
-           有可用存档 → 直接打开文件夹；没有 → 由 WorksPage 弹出存档管理（重新搜索/手动选路径）。 -->
+      <!-- 打开游戏存档：有可用存档 → 直接打开文件夹；没有 → 由 WorksPage 弹出存档管理（重新搜索 / 手动选路径）。 -->
       <n-tooltip trigger="hover">
         <template #trigger>
           <span class="work-topbar-icon">
@@ -174,10 +168,9 @@ const sourceLinkLabel = computed(() =>
 </script>
 
 <style scoped>
-/* 动作栏本体（「启动所在卡片」）：玻璃效果开启时 65% 半透明底，让内容下方唯一那张遮罩透出来
-   （80% 时遮罩那 12% 的透光几乎看不出来，用户反馈「没有透明效果」）。
-   2026-11-28 起由父组件的 glass 控制：关掉玻璃效果（浅色默认）时用卡片实色底，
-   不铺自己的遮罩、不用 backdrop-filter；按钮等 UI 控件自身始终不透明。 */
+/* 动作栏本体（启动所在卡片）：玻璃效果开启时 65% 半透明底，让内容下方唯一那张遮罩透出来。
+   由父组件的 glass 控制：关掉玻璃效果（浅色默认）时用卡片实色底，不铺遮罩、不用 backdrop-filter；
+   按钮等 UI 控件自身始终不透明。 */
 .work-topbar {
   position: relative;
   z-index: 1;
@@ -218,7 +211,7 @@ const sourceLinkLabel = computed(() =>
   margin: 0;
 }
 
-/* 一组状态：小图标 + 上下两行（灰标签 / 亮值），与截图的「云状态 / 已是最新」同构 */
+/* 一组状态：小图标 + 上下两行（灰标签 / 亮值） */
 .work-topbar-stat {
   display: flex;
   align-items: center;

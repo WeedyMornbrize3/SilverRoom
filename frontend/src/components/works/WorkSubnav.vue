@@ -1,7 +1,5 @@
 <!-- frontend/src/components/works/WorkSubnav.vue
-     作品详情页吸顶子导航（2026-12-19 从 views/WorksPage.vue 拆出）：
-     只保留三个下划线 tab（作品信息 / 游戏统计 / 编辑），带 role=tablist / role=tab。
-     2026-12-19 用户：「tab左侧的小图加文字描述去除」「吸顶 tab 条右侧的状态徽章删除」。
+     作品详情页吸顶子导航：下划线 tab（作品信息 / 游戏统计 / 编辑 / 截图），带 role=tablist / role=tab。
      sticky 定位与背景渐变留在页面（.work-subnav 在滚动容器里），这里自带完整样式。 -->
 <template>
   <div class="work-subnav">
@@ -54,8 +52,7 @@ const emit = defineEmits<{
   border-bottom: 1px solid var(--work-dyn-border, var(--color-border-light));
 }
 
-/* 2026-12-19 用户「hero与tab柔和过渡 同色调」：
-   子导航（tab 条）顶部向上铺一段同色渐变，把 hero 底部（同用 --work-dyn-bg 收尾）
+/* 子导航（tab 条）顶部向上铺一段同色渐变，把 hero 底部（同用 --work-dyn-bg 收尾）
    与 tab 条之间的边界柔化掉；吸顶后这段会在滚动容器顶部被裁掉，不影响吸顶观感。 */
 .work-subnav::before {
   content: '';

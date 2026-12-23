@@ -1,22 +1,9 @@
 // internal/service/scan/scan.go
 //
-// 本地磁盘扫描：把「一个装着游戏文件夹的根目录」读成游戏列表的两种粒度。
-//
-// 两个方法的分工（对应两种用途，**别混用**）：
-//   - ScanExecutablesInSubfolders：通用。往一级子文件夹里看一眼 .exe，
-//     用 exe 文件名当游戏名候选 —— 文件夹怎么命名都行，靠 exe 认游戏。
-//   - ScanSubfolderNames：特定。**只读根目录本身**，把一级子文件夹名当游戏名 ——
-//     给「已经按规则命名好」的库用，不打开任何子文件夹，省掉 N 次 I/O。用户原话：
-//     「第二个服务函数是用来已经规范命名文件夹内的游戏(节约资源 特定)」。
-//
-// 共同约束（用户明确要求）：
-//   - 只扫一层：根目录下的 .exe 不算（那是散装文件，不构成「一个游戏文件夹」）；
-//   - 不递归：游戏目录里常有几十层资源/存档，递归会把盘读穿。
-//
-// 暂未在 main.go 注册为 Wails 服务（用户要求「暂时不为前端提供 api 调用」），
-// 但方法一律按可绑定的形状写（导出方法 + ctx 首参 + json tag 的返回结构体）：
-// 将来要暴露给前端时，只要在 main.go 里加一行
-// application.NewService(&scan.ScanService{}) 并重新生成绑定即可。
+// 本地磁盘扫描：把一个装着游戏文件夹的根目录读成文件夹名或 exe 列表。
+// ScanExecutablesInSubfolders 往一级子文件夹里找 .exe；ScanSubfolderNames 只读一级子文件夹名；
+// 共同约束：只扫一层、不递归进下一层，根目录下的散装 .exe 不算；结果路径一律为绝对路径。
+
 package scan
 
 import (
@@ -30,9 +17,7 @@ import (
 )
 
 // ScanService 本地目录扫描服务。
-//
-// 无状态：根目录由每次调用的参数传入（游戏库可能挂多个根），所以结构体里
-// 刻意不放 Root 字段 —— 有字段就会有人改它，然后并发调用互相踩。
+// 无状态：根目录由每次调用的参数传入（游戏库可能挂多个根），并发调用互不影响。
 type ScanService struct{}
 
 // GameExecutable 是一级子文件夹里的一个 .exe。
@@ -51,9 +36,7 @@ type GameFolder struct {
 }
 
 // Subfolder 是一级子文件夹的轻量引用（名字 + 绝对路径）。
-//
-// 用途：游戏库「按文件夹名」添加时，名字喂给搜索、路径留着**入库时到里面挑 exe**
-// （用户要求：通过文件夹名匹配到的作品，入库时读取该文件夹内的 exe 记录启动位置）。
+// 用途：按文件夹名添加时，名字用于搜索、路径用于入库时进文件夹挑 exe。
 type Subfolder struct {
 	Name string `json:"name"`
 	Path string `json:"path"` // 绝对路径
@@ -74,16 +57,11 @@ type GameScanResult struct {
 
 // ===== 对外方法 =====
 
-// ScanExecutablesInSubfolders 扫描根目录的**一级子文件夹**，返回每个文件夹里的 .exe。
+// ScanExecutablesInSubfolders 扫描根目录的一级子文件夹，返回每个文件夹里的 .exe（按文件名排序）。
 //
-// 语义边界（都是用户明确要求的）：
-//   - 不含根目录本身的 .exe；
-//   - 不递归进子文件夹的下一层；
-//   - 没有 .exe 的子文件夹不进结果（工具/资料/存档目录不是游戏），
-//     但它们在 ScanSubfolderNames 里会出现 —— 那个方法是纯名单，不做判断。
-//
-// 容错：某个子文件夹读不动（无权限、坏盘、被独占）只记进 Skipped 并继续，
-// 不让一个坏文件夹毁掉整次扫描。
+// 边界：不含根目录本身的 .exe；不递归进子文件夹的下一层；
+// 没有 .exe 的子文件夹不进结果（ScanSubfolderNames 是纯名单，不做此过滤）。
+// 某个子文件夹读不动（无权限、坏盘、被独占）只记进 Skipped 并继续，中止只由 ctx 取消触发。
 func (s *ScanService) ScanExecutablesInSubfolders(ctx context.Context, root string) (GameScanResult, error) {
 	root, folders, err := readChildDirectories(ctx, root)
 	if err != nil {
@@ -125,9 +103,7 @@ func (s *ScanService) ScanExecutablesInSubfolders(ctx context.Context, root stri
 }
 
 // ScanSubfolders 只读根目录一层，返回一级子文件夹的「名字 + 绝对路径」。
-//
-// 与 ScanSubfolderNames 的区别只是多带路径：游戏库「按文件夹名」添加时，
-// 入库要拿这个路径到文件夹里挑 exe（见 PickGameExecutable）。
+// 入库时拿路径到文件夹里挑 exe（见 PickGameExecutable）。
 func (s *ScanService) ScanSubfolders(ctx context.Context, root string) ([]Subfolder, error) {
 	_, folders, err := readChildDirectories(ctx, root)
 	if err != nil {
@@ -138,12 +114,8 @@ func (s *ScanService) ScanSubfolders(ctx context.Context, root string) ([]Subfol
 
 // ScanSubfolderNames 只读根目录一层，返回一级子文件夹名（按名称排序）。
 //
-// 给「文件夹已经规范命名」的游戏库用：**不打开任何子文件夹**，一次 ReadDir 结束，
-// 名称本身就是游戏名。比 ScanExecutablesInSubfolders 省掉 N 次目录读取，
-// 代价是对命名没有兜底 —— 名字不规范就直接是脏数据。
-//
-// 与上一个方法的另一个差别：没有 .exe 的文件夹这里也照样返回（纯名单不做判断），
-// 要不要过滤交给调用方。
+// 给文件夹已规范命名的游戏库用：不打开任何子文件夹，一次 ReadDir 结束，名称即游戏名；
+// 代价是对命名没有兜底。没有 .exe 的文件夹也照样返回，是否过滤交给调用方。
 func (s *ScanService) ScanSubfolderNames(ctx context.Context, root string) ([]string, error) {
 	folders, err := s.ScanSubfolders(ctx, root)
 	if err != nil {
@@ -156,21 +128,18 @@ func (s *ScanService) ScanSubfolderNames(ctx context.Context, root string) ([]st
 	return names, nil
 }
 
-// 挑主程序时的规则常量（用户 2026-11-16 定的初版 + 2026-12-21 #88 的递归补充）。
+// 挑主程序时的规则常量。
 const (
 	unityCrashHandler64 = "UnityCrashHandler64.exe"
 	preferredGameExe    = "Game.exe"
 	// maxExecutableSearchDepth 递归找主程序的最大深度（游戏根目录 = 0）。
-	// 用户 2026-12-21 选了「最多 4 层」：Steam 游戏的 exe 常在
-	// <游戏目录>\Binaries\Win64\xxx-Win64-Shipping.exe（深度 2~4），
+	// Steam 游戏的 exe 常在 <游戏目录>\\Binaries\\Win64\\xxx-Win64-Shipping.exe（深度 2~4），
 	// 更深的基本是资源/日志，再往下读只是白扫盘。
 	maxExecutableSearchDepth = 4
 )
 
 // excludedExeDirNames 递归找主程序时整棵跳过的目录（小写，大小写不敏感）。
-//
-// 这些目录里全是安装器/运行库/反作弊/卸载工具，绝不会有游戏主程序；
-// 跳过它们既避免误选，也避免把大游戏里的运行库扫一遍。
+// 这些目录里全是安装器/运行库/反作弊/卸载工具，不会有游戏主程序。
 var excludedExeDirNames = map[string]struct{}{
 	"_commonredist":        {},
 	"commonredist":         {},
@@ -225,18 +194,15 @@ type exeCandidate struct {
 	ParentName string // 所在目录名（Game.exe 有多个时用来打分）
 }
 
-// PickGameExecutable 从一个游戏文件夹里挑出最可能是「游戏主程序」的 .exe。
+// PickGameExecutable 从一个游戏文件夹里挑出最可能是游戏主程序的 .exe。
 //
-// 规则（2026-11-16 初版 + 2026-12-21 用户 #88 追加的递归口径）：
-//  1. **默认递归**：游戏目录（Steam common 文件夹常只有子目录、根层没有 exe）
-//     往下找最多 maxExecutableSearchDepth(4) 层；
+// 规则：
+//  1. 默认递归：往下找最多 maxExecutableSearchDepth(4) 层；
 //  2. 跳过运行库/安装器/反作弊目录和崩溃处理器、卸载器、安装器等非游戏 exe；
-//  3. 有 Game.exe 就优先选它（最常见的主程序命名；多个时按下方匹配规则挑）；
-//  4. 否则在剩下的 exe 里，选「文件名与文件夹名匹配字符最多」的那个
-//     （按去掉扩展名后的名字算最长公共子序列，大小写不敏感）；
-//     并列时：层级浅优先 → 文件大的优先（更像主程序）→ 路径字典序保证确定性；
-//  5. 找不到任何可用 exe 时返回空串 + nil：这不是错误 —— 入库照常进行，
-//     位置留空，由调用方提醒用户手动选择（用户 2026-12-21 确认）。
+//  3. 有 Game.exe 就优先选它；
+//  4. 否则选去掉扩展名后与文件夹名最长公共子序列最长的 exe；
+//     并列时：层级浅优先 → 文件大优先 → 路径字典序保证确定性；
+//  5. 找不到时返回空串 + nil：入库照常进行，位置留空，由调用方提醒用户手动选择。
 func PickGameExecutable(ctx context.Context, folderPath, folderName string) (string, error) {
 	folderPath = strings.TrimSpace(folderPath)
 	if folderPath == "" {
@@ -455,10 +421,8 @@ func readChildDirectories(ctx context.Context, root string) (string, []Subfolder
 	return root, folders, nil
 }
 
-// normalizeScanRoot 把用户给的目录变成可靠的绝对路径，并在解析前就拒掉坏输入。
-//
-// 为什么要 Abs：扫描结果里的 Path 将来要用来启动游戏，而应用的工作目录是
-// 可执行文件所在目录（开发态是仓库根），相对路径换一个上下文就失效。
+// normalizeScanRoot 把入参目录转成绝对路径，并校验它存在且为目录。
+// 注意：扫描结果的 Path 要用于启动游戏，必须存绝对路径（进程工作目录不可依赖）。
 func normalizeScanRoot(root string) (string, error) {
 	root = strings.TrimSpace(root)
 	if root == "" {
@@ -484,7 +448,7 @@ func normalizeScanRoot(root string) (string, error) {
 	return abs, nil
 }
 
-// executablesIn **只读一层**，返回 folderPath 里所有 .exe 文件（按文件名排序）。
+// executablesIn 只读一层，返回 folderPath 里所有 .exe 文件（按文件名排序）。
 func executablesIn(ctx context.Context, folderPath string) ([]GameExecutable, error) {
 	entries, err := os.ReadDir(folderPath)
 	if err != nil {

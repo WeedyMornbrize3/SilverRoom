@@ -1,5 +1,7 @@
 // internal/service/scan/scan_depth_test.go
-// 子文件夹级数可控的扫描测试（2026-12-18）：严格第 N 层、无限递归、碰底报错。
+//
+// 子文件夹级数可控的扫描测试：严格第 N 层、无限递归、碰底报错。
+
 package scan
 
 import (

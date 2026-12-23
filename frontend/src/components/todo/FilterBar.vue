@@ -1,6 +1,6 @@
 <!-- frontend/src/components/todo/FilterBar.vue -->
-<!-- 筛选栏：创建时间（「完成状态」筛选已随完成功能移除；优先级筛选 2026-12-19 随优先级字段整个移除）。
-     横向排列，放不下时横向滚动（scrollbar-theme 定义在 global.css，不能写进 UnoCSS shortcut）。 -->
+<!-- 筛选栏：按创建时间筛选。
+     横向排列，放不下时横向滚动（scrollbar-theme 定义在 frontend/src/styles/global.css，不能写进 UnoCSS shortcut）。 -->
 <template>
   <div class="filter-bar">
     <span class="i-lucide-list-filter icon-sm text-tertiary flex-shrink-0" aria-hidden="true" />

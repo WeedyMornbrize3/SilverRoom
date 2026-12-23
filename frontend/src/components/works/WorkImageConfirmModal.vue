@@ -1,9 +1,6 @@
 <!-- frontend/src/components/works/WorkImageConfirmModal.vue
-     选完图片后的「是否保存到 covers/？」三选一确认框。
-     右键换封面 / 换 hero 与编辑 tab 共用同一套文案与落法口径：
-       - 保存到 covers/：复制进 covers/ 并用规范文件名，删掉同作品旧图；
-       - 仅使用路径：只把绝对路径写进库当指针，不复制；
-       - 取消：关闭弹窗，不写库。 -->
+     选完图片后的「是否保存到 covers/？」三选一确认框：右键换封面 / 换 hero 与编辑 tab 共用；
+     保存到 covers/ 会复制并用规范文件名（删同作品旧图），仅使用路径只写绝对路径指针，取消不写库。 -->
 <template>
   <n-modal
     :show="show"

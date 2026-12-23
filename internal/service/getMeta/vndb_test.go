@@ -1,3 +1,7 @@
+// internal/service/getMeta/vndb_test.go
+//
+// VNDB 源离线单测：编号归一化、简介格式清理、标签过滤与翻译、详情字段映射。
+
 package getmeta
 
 import (

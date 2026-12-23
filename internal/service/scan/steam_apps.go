@@ -1,20 +1,9 @@
 // internal/service/scan/steam_apps.go
 //
-// 「Steam 游戏」的两种本地扫描（2026-11-21 新增 Steam 元数据源）：
-//
-//  1. ScanSteamApps —— 按 **appid** 列出本机已安装的 Steam 游戏。
-//     数据来源是每个库 `steamapps\appmanifest_<appid>.acf`（Steam 卸载/校验都靠它），
-//     里面有 appid / 名称 / 安装目录 / 占用大小。以前「扫描添加」只能拿到
-//     `common\<文件夹名>`，还得拿去 DLsite 搜；有了 appid 就能直接问 Steam 商店。
-//
-//  2. SteamCoverImage —— 在 `<Steam>\appcache\librarycache` 下找封面。
-//     用户要求：librarycache 里按游戏 id 找文件夹 → 进去不限深度递归找文件名含
-//     `600x900` 或 `capsule` 的图片；**没有对应文件夹就没有封面**（不联网兜底）。
-//     Steam 客户端的 2:3 竖版封面正是 `<appid>\library_600x900.jpg`（中文界面还会
-//     优先用 `library_600x900_schinese.jpg`）。
-//
-// 这里只负责「在磁盘上找到东西」，不联网、不写库：
-// 商店详情在 internal/service/getMeta/getFromSteam.go，入库编排在 library_service.go。
+// Steam 游戏的两项本地扫描：按 appmanifest_<appid>.acf 列出已安装应用的 appid / 名称 / 安装目录 / 库根，
+// 以及在 Steam appcache\\librarycache 下按 appid 找 2:3 竖版封面（文件名含 600x900 或 capsule）与 hero 背景图。
+// 只读磁盘、不联网、不写库；商店详情在 internal/service/getMeta/getFromSteam.go，入库编排在 internal/service/library_service.go。
+
 package scan
 
 import (
@@ -43,9 +32,8 @@ type SteamApp struct {
 	SizeOnDisk  int64  `json:"sizeOnDisk"`  // 字节；读不到时为 0
 }
 
-// steamStateFullyInstalled 是 appmanifest `StateFlags` 里「已完整安装」的位。
-// 实测 R.E.P.O. 的 StateFlags 是 6（= 4 已安装 | 2 待更新），所以只能用按位判断，
-// 不能写 `StateFlags == 4`。
+// steamStateFullyInstalled 是 appmanifest StateFlags 里「已完整安装」的位。
+// 注意：只能用按位判断，不能写 StateFlags == 4（实际值可能同时带「待更新」位）。
 const steamStateFullyInstalled = 4
 
 // ScanSteamApps 列出本机所有库里已完整安装的 Steam 应用（按名称排序、按 appid 去重）。
@@ -60,8 +48,8 @@ func (s *ScanService) ScanSteamApps(ctx context.Context) ([]SteamApp, error) {
 	return scanSteamAppsFromRoots(ctx, roots)
 }
 
-// scanSteamAppsFromRoots 从若干 Steam 安装目录出发汇总已安装应用（注册表在单测里
-// 没法伪造，所以把「找到 Steam 之后」的这一半单独抽出来，测试直接喂临时目录）。
+// scanSteamAppsFromRoots 从若干 Steam 安装目录出发汇总已安装应用。
+// 单独抽出便于测试直接喂临时目录（注册表在单测里没法伪造）。
 func scanSteamAppsFromRoots(ctx context.Context, steamRoots []string) ([]SteamApp, error) {
 	apps := make([]SteamApp, 0, 64)
 	seen := make(map[string]struct{}, 64) // key = appid
@@ -145,7 +133,7 @@ func readSteamAppManifest(manifestPath, steamRoot, libraryRoot string) (SteamApp
 		return SteamApp{}, false
 	}
 
-	// StateFlags 的第 4 位才是「已安装」；位不存在（旧格式/读不到）时不拦，
+	// StateFlags 的第 4 位才是「已安装」；位不存在（老格式/读不到）时不拦，
 	// 免得因为一个可选字段把整台机器的游戏都漏掉。
 	if flagsText := firstMatch(appManifestStateFlags, text); flagsText != "" {
 		if flags, perr := strconv.Atoi(flagsText); perr == nil && flags&steamStateFullyInstalled == 0 {
@@ -182,12 +170,10 @@ func readSteamAppManifest(manifestPath, steamRoot, libraryRoot string) (SteamApp
 
 // ===== 封面：<Steam>\appcache\librarycache\<appid>\ =====
 
-// SteamCoverImage 在 Steam 的 appcache\librarycache 里找某个 appid 的封面图。
+// SteamCoverImage 在 Steam 的 appcache\\librarycache 里找某个 appid 的封面图。
 //
-// 用户要求（2026-11-21）：「查找封面图片文件夹目录在 ...\Steam\appcache\librarycache 内，
-// 目录下含有游戏 id 名称的文件夹，进入查找相关图像，没有文件夹则不适用图像」。
-// 所以：先按 id 找目录（精确同名优先），再**不限深度**递归找文件名含 `600x900` 或
-// `capsule` 的图片；一个候选都没有就返回空串（不是错误，也不联网兜底）。
+// 先按 appid 找目录（精确同名优先），再不限深度递归找文件名含 600x900 或 capsule 的图片；
+// 没有对应目录或没有候选图都返回空串（不是错误，也不联网兜底）。
 func SteamCoverImage(ctx context.Context, appID string) (string, error) {
 	return steamCoverImageInRoots(ctx, steamInstallRoots(), appID)
 }
@@ -278,7 +264,7 @@ func bestSteamCoverIn(ctx context.Context, folder string) (string, error) {
 	return best, nil
 }
 
-// isSteamCoverImageName 只认图片，且文件名必须带 `600x900` 或 `capsule`（用户要求）。
+// isSteamCoverImageName 只认图片，且文件名必须带 600x900 或 capsule。
 func isSteamCoverImageName(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".jpg", ".jpeg", ".png", ".webp":
@@ -308,14 +294,10 @@ func steamCoverScore(name string) int {
 
 // ===== hero 背景图：<Steam>\appcache\librarycache\<appid>\ 里找 library_hero* =====
 
-// SteamHeroImage 在 Steam 的 appcache\librarycache 里找某个 appid 的 hero 背景图。
+// SteamHeroImage 在 Steam 的 appcache\\librarycache 里找某个 appid 的 hero 背景图。
 //
-// 用户要求（2026-11-23）：「背景图如果是 steam 源使用本地扫描函数扫描含 hero 字样图片」。
-// Steam 客户端库页顶部那张大图就是 `<appid>\<hash>\library_hero.jpg`（中文界面还会
-// 下 `library_hero_schinese.jpg`）。找法与封面同构：先按 appid 找目录，再**不限深度**
-// 递归找文件名含 hero 的图片；`*_blur*` 只有几 KB 的模糊占位图，`*logo*` 是徽标，
-// 都不能当背景，一并排除。**没有对应目录 / 没有候选图就返回空串**（不是错误）：
-// 调用方会退回商店接口给的预览图（用户要求「没有就使用 api 获取的预览图填充」）。
+// 先按 appid 找目录，再不限深度递归找文件名含 hero 的图片；排除 *_blur* 模糊占位图与 *logo* 徽标。
+// 没有对应目录或没有候选图时返回空串（不是错误），调用方退回商店接口给的预览图。
 func SteamHeroImage(ctx context.Context, appID string) (string, error) {
 	return steamHeroImageInRoots(ctx, steamInstallRoots(), appID)
 }
@@ -382,7 +364,7 @@ func bestSteamHeroIn(ctx context.Context, folder string) (string, error) {
 	return best, nil
 }
 
-// isSteamHeroImageName 只认图片，且文件名必须带 hero（用户要求）；
+// isSteamHeroImageName 只认图片，且文件名必须带 hero；
 // blur（模糊占位）与 logo（徽标）不是背景图，排除。
 func isSteamHeroImageName(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {

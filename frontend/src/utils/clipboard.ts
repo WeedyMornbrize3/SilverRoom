@@ -1,14 +1,6 @@
 // frontend/src/utils/clipboard.ts
-//
-// 复制的统一入口。
-//
-// 为什么不在每个组件里直接 `navigator.clipboard.writeText`：
-//   - Clipboard API 只在「安全上下文」可用，且 WebView2 里偶尔会抛权限错误；
-//   - 旧 WebView / 自定义协议下 navigator.clipboard 可能整个不存在。
-// 所以这里做一次降级：优先 Clipboard API，失败退回 textarea + execCommand('copy')。
-//
-// 注意：调用方必须在**用户手势**（点击/keydown）的同步调用链里调用它，
-//      否则浏览器会以「缺少用户激活」为由拒绝写入。
+// 复制统一入口：优先 Clipboard API，失败退回 textarea + execCommand('copy')（WebView2 权限/旧内核兼容）。
+// 注意：调用方必须在用户手势（点击/keydown）的同步调用链里调用，否则浏览器以「缺少用户激活」拒绝写入。
 
 /** 复制一段文本。成功 resolve，失败 reject（错误里带原因，调用方可直接提示）。 */
 export async function copyText(text: string): Promise<void> {

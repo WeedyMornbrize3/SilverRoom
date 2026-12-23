@@ -1,7 +1,8 @@
 // internal/service/scan/scan_test.go
 //
-// 用 t.TempDir() 搭真实目录结构测，不 mock 文件系统：这两个方法的全部价值
-// 就在「只读一层、不递归」的边界上，mock 出来的树证明不了这一点。
+// 用 t.TempDir() 搭真实目录结构测目录扫描，不 mock 文件系统：
+// 只读一层、不递归、坏输入与取消的边界都在真实目录上验证。
+
 package scan
 
 import (
@@ -228,7 +229,7 @@ func TestScanSubfolders(t *testing.T) {
 	}
 }
 
-// TestPickGameExecutable 覆盖用户定的挑主程序规则。
+// TestPickGameExecutable 覆盖挑主程序规则。
 func TestPickGameExecutable(t *testing.T) {
 	ctx := context.Background()
 

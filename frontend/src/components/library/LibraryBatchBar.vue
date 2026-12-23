@@ -1,20 +1,11 @@
 <!-- frontend/src/components/library/LibraryBatchBar.vue
-     右侧批量操作长条（2026-12-19 从 views/LibraryPage.vue 拆出）：
-       · 浮空的独立小卡片（宽 56px），胶囊形、半透明毛玻璃，Teleport 到 body；
-       · 不挤压网格：网格宽度在任何窗口尺寸下都与批量模式无关；
-       · 定位由本组件自己测量（要同时知道网格行的 rect 与自身 offsetHeight）：
-           · 横向 right：外侧留白够就贴在内容区右边缘之外，不够就收到离窗口右边 12px；
-           · 纵向 top：在网格区域（网格顶部 → 视口底部）里居中，不压标题栏按钮。
-       · 条内只放图标：标题图标 + 已选数量 + 全选 / 删除 / 退出三个图标按钮。
-     页面通过 anchor-el 传入网格行元素（gridRowEl），并监听 toggle-all / delete / exit。 -->
+     右侧批量操作长条：浮空胶囊卡片（宽 56px），Teleport 到 body，不挤压网格；定位由组件自己测量
+     （横向贴内容区右边缘 / 纵向按网格区域居中）；页面通过 anchor-el 传入网格行元素并监听 toggle-all / delete / exit。 -->
 <template>
   <Transition name="lib-drawer">
-    <!-- ⚠️ 必须 Teleport 到 body（2026-12-14 修「大窗口下胶囊只显示部分」）。
-         根因：这一页的滚动容器 `.lib-page.scroll-fade` 同时有
-         `overflow-y: auto`（→ overflow-x 被算成 auto/hidden）和 `mask-image`
-         （scroll-fade 的边缘渐隐），两者都会把**内部 position:fixed 的后代裁到自己的
-         边界内**。而胶囊的 right 是相对**视口**算的，大窗口下内容区只有 1280 宽、
-         居中后外侧留白在滚动容器之外 —— 胶囊右半边就伸出了滚动容器，被整条切掉。 -->
+    <!-- 必须 Teleport 到 body：页面滚动容器 `.lib-page.scroll-fade` 同时有 overflow-y:auto
+         与 mask-image，会把内部 position:fixed 的后代裁到自身边界内，而胶囊的 right 相对视口算，
+         大窗口下会被滚动容器切掉右半边。 -->
     <Teleport to="body">
       <aside
         v-if="show"
@@ -31,7 +22,7 @@
           <span class="lib-batch-total">/{{ totalCount }}</span>
         </p>
 
-        <!-- 操作竖向排布（用户要求）：全选 / 删除所选 / 退出 -->
+        <!-- 操作竖向排布：全选 / 删除所选 / 退出 -->
         <div class="lib-batch-actions">
           <n-tooltip placement="left" :delay="300">
             <template #trigger>
@@ -204,19 +195,16 @@ onUnmounted(() => {
 
 <style scoped>
 /* ===== 右侧批量操作长条（批量模式下浮出的独立小卡片，胶囊形）=====
-   定位（两个方向的算法都在 script 里，见 measureRight / measureTop）：
-     · 横向 right 由 JS 算 —— 外侧留白够就整条贴到内容区右边缘之外（只用那条本来空着的
-       留白，谁也碰不到）；不够就收到离窗口右边 12px（宁可轻微压住最后一列卡片的右角，
-       也不能被窗口裁掉）。
-     · 纵向 top 由 JS 算 —— 在**网格区域**（网格顶部 → 视口底部）里居中，
-       而不是相对整个视口居中（旧写法会让长条压住标题卡片里的「退出批量」按钮）。
-     · fixed 而不是 absolute：页面滚动时它要一直停在视野里。
+   定位（算法见 script 的 measureRight / measureTop）：
+     · 横向 right 由 JS 算：外侧留白够就贴在内容区右边缘之外，不够就收到离窗口右边 12px；
+     · 纵向 top 由 JS 算：在网格区域（网格顶部 → 视口底部）里居中，不压标题栏按钮；
+     · fixed 而不是 absolute：页面滚动时一直停在视野里。
    胶囊形：border-radius 取宽度的一半 999px，两端自然成半圆。
    z-index 1050：低于标题栏（1100）、高于侧栏（1000）与页面内容。 */
 .lib-batch-panel {
   position: fixed;
   /* 纵向位置由 measureTop() 按「网格区域」算出来写进内联 top。
-     ⚠️ 这里**不能再写 translateY(-50%)**：内联 top 已经给的是上边缘坐标。 */
+     注意：这里不能再写 translateY(-50%)，内联 top 已经是上边缘坐标。 */
   top: 50%;
   z-index: 1050;
   display: flex;
@@ -228,7 +216,7 @@ onUnmounted(() => {
   padding: 16px 0;
   border: 1px solid var(--color-border);
   border-radius: 999px;
-  /* 2026-12-14：改成半透明毛玻璃，窄窗口压住最后一列封面右角时还能透出下面的图 */
+  /* 半透明毛玻璃：窄窗口压住最后一列封面右角时还能透出下面的图 */
   background: color-mix(in srgb, var(--color-bg-card) 72%, transparent);
   backdrop-filter: blur(14px) saturate(1.2);
   -webkit-backdrop-filter: blur(14px) saturate(1.2);
@@ -256,7 +244,7 @@ onUnmounted(() => {
   color: var(--color-text-tertiary);
 }
 
-/* 操作竖向排布（用户要求）：一条竖线三个图标按钮 */
+/* 操作竖向排布：一条竖线三个图标按钮 */
 .lib-batch-actions {
   display: flex;
   flex-direction: column;

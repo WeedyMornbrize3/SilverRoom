@@ -1,6 +1,7 @@
 //go:build !windows
 
 // 非 Windows 平台用系统命令打开 URL（macOS 用 open，其他用 xdg-open）。
+
 package service
 
 import (

@@ -1,9 +1,8 @@
 // internal/service/screenshot/thumb.go
 //
-// 截图缩略图与尺寸读取：
-//   - 列表缩略图固定宽约 360px 的 JPEG data URL；
-//   - 按「路径 + 修改时间纳秒 + 文件大小」做内存缓存，文件被替换/覆盖会自动失效；
-//   - 同时读出原图像素宽高（只读图片头 DecodeConfig，不解码整张图），给前端灯箱占位。
+// 截图缩略图与尺寸读取：列表缩略图固定宽约 360px 的 JPEG data URL，按「路径 + 修改时间纳秒 + 文件大小」做内存缓存；
+// 同时只读图片头（DecodeConfig）拿到原图宽高，给前端灯箱占位。
+
 package screenshot
 
 import (
@@ -111,7 +110,7 @@ func encodeThumbDataURL(img image.Image) (string, error) {
 }
 
 // resizeToWidth 按比例缩到宽 ≤ maxWidth（原图更窄保持原尺寸，不放大）。
-// 使用 x/image/draw 的 CatmullRom（已在 go.mod，不新增依赖）。
+// 使用 x/image/draw 的 CatmullRom（已在 go.mod，无需额外依赖）。
 func resizeToWidth(img image.Image, maxWidth int) image.Image {
 	bounds := img.Bounds()
 	srcW, srcH := bounds.Dx(), bounds.Dy()

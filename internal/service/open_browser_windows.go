@@ -1,6 +1,7 @@
 //go:build windows
 
 // 用系统默认浏览器打开 URL（ShellExecuteW 的 "open" 动作，不经过 cmd、不闪黑框）。
+
 package service
 
 import "golang.org/x/sys/windows"

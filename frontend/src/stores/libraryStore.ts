@@ -1,16 +1,6 @@
 // frontend/src/stores/libraryStore.ts
-// 游戏库：已入库作品列表 + 本地封面缓存。
-//
-// 为什么单独一个 store 而不是塞进 metaStore：
-//   metaStore 描述「一次搜索/抓取的过程」（关键词、候选、当前作品、原始 json），
-//   libraryStore 描述「库里现在有什么」（列表、封面 data URL、删除）。
-//   两者生命周期完全不同 —— 退出一部作品不该把游戏库列表清空。
-//
-// 封面走 base64 data URL（后端 libraryApi.coverDataUrl）：Wails webview 对 file:// 的
-// 支持至今没实机验证过，而 data URL 一定显示得出来，封面本来也只有几百 KB。
-//
-// 多来源（2026-11-21 加 Steam）：列表**不按来源过滤**（dlsite / steam 一起显示），
-// 封面缓存的 key 用 `来源:编号`，避免两个来源的编号撞车。
+// 游戏库：已入库作品列表 + 本地封面/hero 缓存。
+// 与 metaStore 分工：metaStore 描述一次搜索/抓取过程，libraryStore 描述库里现在有什么。
 
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
@@ -25,19 +15,17 @@ function coverKey(work: Pick<LibraryWork, 'source' | 'workId'>): string {
 }
 
 /**
- * 库页顶部轮播的容量（2026-12-10 用户：「容量为5」）。
+ * 库页顶部轮播的容量。
  *
- * 为什么写死 5 而不是做成设置：轮播一次只显示一张 hero，圆点也最多 5 个；
- * 再多用户根本点不完，反而把"最近"稀释成"最近一堆"。
+ * 轮播一次只显示一张 hero，圆点也最多 5 个，因此固定为 5 而非设置项。
  */
 export const RECENT_QUEUE_SIZE = 5
 
 /**
  * last_launch_at → 毫秒时间戳；解析不出来（空串 / 老库的怪格式）返回 0。
  *
- * 为什么要容错：这一列历史上出现过空串、以及入库时被写成"添加时间"的记录，
- * 直接 new Date(...).getTime() 拿到 NaN 会让排序整个失效（NaN 比较永远 false，
- * 结果是"顺序完全乱掉"而不是"排错一两个"）。统一归到 0 就只是排到队尾。
+ * 这一列可能为空串或在入库时被写成"添加时间"，直接 new Date(...).getTime() 拿到 NaN
+ * 会让排序整个失效；统一归到 0 只是排到队尾。
  */
 function launchTimeOf(work: Pick<LibraryWork, 'lastLaunchAt'>): number {
   const raw = work.lastLaunchAt
@@ -65,17 +53,14 @@ export const useLibraryStore = defineStore('library', () => {
   const count = computed(() => works.value.length)
 
   /**
-   * 「最近游玩的队列」—— 库页顶部 hero 轮播用（2026-12-10 用户要求
-   * 「library界面 header使用最近游玩的游戏 队列排序 显示队列顶部游戏 容量为5」）。
+   * 「最近游玩的队列」—— 库页顶部 hero 轮播用。
    *
-   * 排序依据（用户选定）：**按 last_launch_at 降序取前 5，最近启动的在前，
-   * 没启动过的不进队列**。所以：
+   * 排序：按 last_launch_at 降序取前 5，最近启动的在前，没启动过的不进队列。
    *   · 只看真的跑起来过的作品（last_launch_at 非空且能解析成合法时间）；
-   *   · 不拿"入库时间"补位 —— 用户明确不要"没启动过的也算最近游玩"；
+   *   · 不拿入库时间补位；
    *   · 队列可能不足 5 个（甚至 0 个），调用方要自己兜空态。
    *
-   * 为什么在这里算而不在后端加一个新接口：列表接口已经把 last_launch_at 带过来了，
-   * 前端排序几十条记录是零成本的；进一次页面多一次 IPC 反而慢。
+   * 前端排序：列表接口已带 last_launch_at，不必为它多一次 IPC。
    */
   const recentQueue = computed<LibraryWork[]>(() => {
     return works.value
@@ -111,11 +96,8 @@ export const useLibraryStore = defineStore('library', () => {
   /**
    * 顶栏「刷新」：重新读库 + 封面。
    *
-   * **不再弹「刷新完成」的成功 toast**（2026-12-13 用户要求「刷新成功土司提醒去除」）。
-   * 为什么原来那条提示必须删掉：这个函数不只被「刷新」按钮调，hero 轮播启动完游戏、
-   * 右键菜单改过状态之后也会调它来同步列表 —— 于是"启动游戏"会连带弹出两条提示
-   * （「已启动游戏」+「刷新完成」），看起来像出了两次事。
-   * 失败仍然由 load() 里的 toastError 报出来，静默的只有成功这一条。
+   * 不弹刷新成功的 toast：这个函数也被 hero 轮播启动完游戏、右键菜单改状态后调用，
+   * 弹成功提示会与「已启动游戏」重复。失败仍由 load() 里的 toastError 报出。
    */
   async function refresh(): Promise<void> {
     if (loading.value) return
@@ -149,7 +131,7 @@ export const useLibraryStore = defineStore('library', () => {
   }
 
   /**
-   * 某个作品的 hero 大图（库页顶部轮播用，2026-12-10）。
+   * 某个作品的 hero 大图（库页顶部轮播用）。
    *
    * 与 coverFor 分开缓存：hero 是满幅大图、比封面大好几倍，
    * 混在一个 map 里会让"封面已缓存"的判据失效（两者的存在性互不相关）。
@@ -186,7 +168,7 @@ export const useLibraryStore = defineStore('library', () => {
   }
 
   /**
-   * 批量从游戏库里删除（页面上不再有「单卡删除」，只有批量操作栏的「删除所选」）。
+   * 批量从游戏库里删除（页面只保留批量操作栏的「删除所选」）。
    * 逐条调后端：后端会同时删掉这条作品在 covers/ 里的封面文件；
    * 成功的从本地列表与封面缓存里移除，失败的汇总进 error（其余照删，不整体回滚）。
    * 返回实际删掉的条数。
@@ -236,7 +218,7 @@ export const useLibraryStore = defineStore('library', () => {
   }
 
   /**
-   * 给缺本地封面的作品补封面（2026-12-18 用户要求「下次进入重新抓取」）。
+   * 给缺本地封面的作品补封面。
    * 库页 load() 成功之后自动调一次；失败不写任何状态，下次进入自然会再试。
    * 模块级 promise 防止多个页面/多次 load 同时发起同一批补图。
    */

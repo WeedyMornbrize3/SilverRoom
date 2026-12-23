@@ -1,17 +1,6 @@
 <!-- frontend/src/components/settings/CacheCleanup.vue
-     设置页的「清理缓存」控件（放在 SettingsItem 的默认插槽里）。
-     用户要求：「设置界面添加清理缓存功能（将缓存 cache 内所有文件删去，并在进入设置界面时
-     扫描 cache 文件夹大小，并显示在清理缓存功能旁边）」。
-
-     职责很窄：
-       - onMounted 扫一次 cache/ 占用（后端 CacheInfo → 文件数 + 字节），显示在按钮左边；
-       - 点「清理缓存」调后端 ClearCache（只删 cache/ 里的文件，目录保留，covers/ 不动），
-         然后把占用重新扫一遍，以真实结果为准（有删不掉的文件也能立刻看见）；
-       - 操作结果用一行小字反馈（成功绿 / 失败红），4 秒后自动消失。
-
-     为什么不在进入路由时扫而是 onMounted：设置页是动态导入的路由页，每次进来都会重新挂载，
-     onMounted 等价于「进入设置界面」，不用额外写路由钩子。
-     数据全部走 services/metaService.ts（Wails 绑定的唯一入口），components 里不直接 import 绑定。 -->
+     设置页「清理缓存」控件：onMounted 统计 cache/ 占用，清理（只删 cache/ 内文件，covers/ 不动）后重扫。
+     结果用一行小字反馈，4 秒后消失；关联：frontend/src/components/settings/SettingsItem.vue（默认插槽）、frontend/src/services/metaService.ts。 -->
 <template>
   <div class="flex flex-col items-end gap-1">
     <div class="flex items-center gap-3">

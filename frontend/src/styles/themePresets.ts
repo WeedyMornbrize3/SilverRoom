@@ -1,28 +1,8 @@
 // frontend/src/styles/themePresets.ts
-// ===== 四色主题清单（新增主题只改这一个文件）=====
-//
-// 用户 2026-11-25 定的口径：**一套主题由四个颜色决定** ——
-//   ① 主要背景色（页面底）
-//   ② 次一级背景色（卡片 / 浮层）
-//   ③ 再次一级背景色（输入框 / 悬停 / 控件底）
-//   ④ 品牌色（最次一级，也用于主按钮、勾选、焦点环）
-// 其余 token（文字、边框、hover 派生、状态色、阴影、滚动条…）全部由
-// styles/theme.ts 的 buildThemeVars() 统一计算，不要在主题清单里手写第二份颜色。
-//
-// 要加主题：往 THEME_PRESETS 里追加一项（浅色 / 深色各四个颜色即可），
-// 设置页会自动出现新的选项；其它代码不用动。
-//
-// 2026-11-28 起多了一种「自定义」主题：四个颜色由用户在设置页用 naive 的
-// ColorPicker 现调（用户原话「主题配色由四色选择改为四色圆盘显示四种颜色，
-// 并提供自定义 rgb 选色」）。它**不进** THEME_PRESETS —— 值存在
-// stores/Theme.ts 的 localStorage（键 theme-custom），这里只负责把「四色 +
-// 明暗」拼成一个和内置主题同构的 ThemePreset，好让 theme.ts 不用区分两者。
-//
-// 配色来源：https://colorhunt.co/palettes/popular
-//   · 夜岚（默认）：404258 / 474E68 / 50577A / 6B728E
-//   · 暖砂：保留迁移前的暖米色 + 青绿，作为回退选项。
+// 四色主题清单：一套主题 = 主背景 / 次一级 / 再次一级 / 品牌色，其余 token 由 frontend/src/styles/theme.ts 计算，勿在此手写第二份颜色。
+// 新增主题往 THEME_PRESETS 追加一项；自定义主题由设置页现调（存 frontend/src/stores/Theme.ts，不在此列表）；配色来源 colorhunt.co。
 
-/** 一套主题的四个基准色（其余颜色由 theme.ts 推导） */
+/** 一套主题的四个基准色（其余颜色由 frontend/src/styles/theme.ts 推导） */
 export interface ThemePalette {
   /** 主要背景色 */
   bgPrimary: string
@@ -72,8 +52,8 @@ export const DEFAULT_THEME_ID = 'nightfall'
 /**
  * 「自定义」主题的固定 id：用户在设置页的四个圆盘上现调颜色时切到它。
  * 它**不在** THEME_PRESETS 里 —— 值由用户在 localStorage 里维护
- * （stores/Theme.ts 的 theme-custom），这里只负责把四色拼成同构的 ThemePreset，
- * 好让 styles/theme.ts 完全不用区分内置主题与自定义主题。
+ * （frontend/src/stores/Theme.ts 的 theme-custom），这里只负责把四色拼成同构的 ThemePreset，
+ * 好让 frontend/src/styles/theme.ts 完全不用区分内置主题与自定义主题。
  */
 export const CUSTOM_THEME_ID = 'custom'
 
@@ -119,9 +99,9 @@ export function buildCustomPreset(palette: CustomThemePalette): ThemePreset {
 }
 
 /**
- * 按 id 取主题；未知 id（旧版本 localStorage / 拼错）回落到默认主题，
+ * 按 id 取主题；未知 id（localStorage 里残留的失效 id / 拼错）回落到默认主题，
  * 保证任何情况下都能拿到一份可用的四色。
- * ⚠️ 自定义主题不走这里（它的四色在 store 里），store 会先判断 id。
+ * 注意：自定义主题不走这里（它的四色在 store 里），store 会先判断 id。
  */
 export function getThemePreset(id?: string | null): ThemePreset {
   const found = THEME_PRESETS.find((preset) => preset.id === id)

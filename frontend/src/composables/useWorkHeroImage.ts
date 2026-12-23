@@ -1,7 +1,6 @@
 // frontend/src/composables/useWorkHeroImage.ts
-// 作品详情页 hero 图像的右键菜单 / 更换 / 裁剪（2026-12-19 从 views/WorksPage.vue 抽出）。
-//   · 右键 hero：只包含「更改 hero 图像」「裁剪 hero 图像」；
-//   · 更换：选图 → WorkImageConfirmModal 三选一（保存到 covers/ / 仅使用路径 / 取消）；
+// 作品详情页 hero 图像的右键菜单 / 更换 / 裁剪。
+// 更换：选图 → WorkImageConfirmModal 三选一；裁剪：优先取 .orig 原图备份，没有则回退当前显示图。
 //   · 裁剪：优先取后端原图备份（.orig）作裁剪源，没有则回退当前显示图。
 import { ref } from 'vue'
 import { useMetaStore } from '../stores/metaStore'
@@ -82,9 +81,8 @@ export function useWorkHeroImage() {
   }
 
   /**
-   * 右键「裁剪 hero 图像」：优先拿后端保存的原图备份（.orig）作为裁剪源
-   * （2026-12-19 用户「裁剪添加使用原图裁剪」）；没有备份时后端会返回当前本地图，
-   * 再没有才用页面正在显示的 heroSrc 兜底。
+   * 右键「裁剪 hero 图像」：优先拿后端保存的原图备份（.orig）作为裁剪源；
+   * 没有备份时后端会返回当前本地图，再没有才用页面正在显示的 heroSrc 兜底。
    */
   async function startHeroCrop() {
     const current = meta.work

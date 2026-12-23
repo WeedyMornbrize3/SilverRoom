@@ -1,12 +1,6 @@
 <!-- frontend/src/components/works/WorkHero.vue
-     作品详情页顶部的参考式全幅 hero（2026-12-19 按用户口径重做，参照 hikarinagi.org/galgames/780）：
-       · 全幅背景图（后端缓存的本地 hero 图）+ 渐变遮罩（左/下压暗，底部融入页面底色）；
-       · 左侧叠层信息：来源 + 社团小字 → 大标题（约 60px）→ 副标题（原名/系列）→
-         元数据行（发售日 / 平台 / 语言 …）→ 大评分（数字 + 星级 + 评价数 + Steam 好评）→
-         按钮行（由父页面通过 #actions 插槽传入：入库/启动 + 状态 + 收藏 + 图标按钮）→ 截图缩略图条；
-       · 右侧：2:3 竖版封面（16px 圆角、浮在 hero 上）；
-       · 左上角返回按钮、右上角游玩状态胶囊（已入库才显示），右键 hero 弹「更改 hero 图像」。
-     背景图失败时只保留渐变底；缩略图点击只在本地预览切换 hero 背景，不改库里的 hero 图。 -->
+     作品详情页顶部的全幅 hero：全幅背景图 + 渐变遮罩；左侧叠层信息（来源 / 社团 → 标题 → 副标题 → 元数据行 → 评分 → #actions 插槽），
+     右侧 2:3 竖版封面；左上返回、右上状态胶囊（已入库才显示），右键弹「更改 hero 图像」；背景图失败时只保留渐变底。 -->
 <template>
   <section
     class="work-hero"
@@ -90,8 +84,7 @@
           <slot name="actions" />
         </div>
 
-        <!-- 2026-12-19 用户：「hero不抓取多余轮播图 取第一张 去除轮播」——截图缩略图轮播已整块去除，
-             hero 背景只使用后端给的那一张图（第一张截图/预览图）。 -->
+        <!-- hero 背景只使用后端给的那一张图（第一张截图 / 预览图），不做缩略图轮播。 -->
       </div>
 
       <!-- 右侧 2:3 竖版封面 -->
@@ -144,9 +137,9 @@ const props = withDefaults(
     ratingCountText?: string
     /** Steam 好评率文案（如「好评率 98%」） */
     steamReviewText?: string
-    /** 上次启动时间文案（旧动作栏「上次启动时间」，已入库才显示） */
+    /** 上次启动时间文案（已入库才显示） */
     lastLaunchText?: string
-    /** 运行总时长文案（旧动作栏「运行总时长」，已入库才显示） */
+    /** 运行总时长文案（已入库才显示） */
     playTimeText?: string
   }>(),
   {
@@ -183,8 +176,7 @@ function onHeroContextMenu(event: MouseEvent) {
 
 /**
  * 返回按钮的配色：压在 hero 图片上，与 WorkStatus 同一套主题玻璃底
- * （卡片色半透明 + 细描边），图标跟 --color-text-on-hero 走 ——
- * hero 遮罩随主题变化后，浅色主题是浅底深图标、深色主题是深底浅图标。
+ * （卡片色半透明 + 细描边），图标跟 --color-text-on-hero 走。
  */
 const backButtonStyle = {
   '--n-color': 'color-mix(in srgb, var(--color-bg-card) 72%, transparent)',
@@ -198,7 +190,7 @@ const backButtonStyle = {
   '--n-ripple-color': 'var(--color-text-on-hero)',
 } as Record<string, string>
 
-/** hero 背景：只用后端给的那一张图（第一张截图/预览图），不再有缩略图轮播 */
+/** hero 背景：只用后端给的那一张图（第一张截图 / 预览图） */
 const displayBackground = computed(() => props.backgroundSrc)
 
 const backgroundOk = ref(true)
@@ -262,9 +254,9 @@ const metaItems = computed<Array<{ icon: string; label: string }>>(() => {
   // VNDB 的语言代码大小写混用（zh-Hans / zh-Hant / ja…）：统一转小写再查表
   const langs = (vn?.languages ?? []).map((l) => LANG_LABELS[l.toLowerCase()] ?? l).filter(Boolean)
   if (langs.length) items.push({ icon: 'i-lucide-languages', label: langs.join('、') })
-  // 2026-12-19 用户：work 界面缺失的「上次启动」「运行总时长」补在 hero 日期/标签行末尾，
-  // 沿用旧 action 的实时数据（meta.lastLaunchAt / meta.playTimeTotalSeconds，5 秒轮询更新）。
-  // 与旧动作栏同一口径：只有已入库的作品才显示这两项；没启动过显示「尚未启动」、时长「—」。
+  // 「上次启动」「运行总时长」补在 hero 日期 / 标签行末尾，数据来自 meta.lastLaunchAt /
+  // meta.playTimeTotalSeconds（5 秒轮询更新）。只有已入库的作品才显示这两项；
+  // 没启动过显示「尚未启动」、时长「—」。
   if (props.stored) {
     items.push({
       icon: 'i-lucide-history',
@@ -278,10 +270,10 @@ const metaItems = computed<Array<{ icon: string; label: string }>>(() => {
   return items
 })
 
-/* ===== 动态配色取色（2026-12-19 用户：「改用hikarinagi的动态配色」）=====
+/* ===== 动态配色取色 =====
    把 hero 图缩到 1×1 取平均色（浏览器缩放采样本身就是重采样平均），
-   把 {r,g,b} 抛给父页面（WorksPage 负责提饱和/夹亮度并混进主题色）。
-   遮罩本身不再用图片色乘色（用户：「遮罩使用现有主题色统一色调」），改由主题色渐变完成。 */
+   把 {r,g,b} 抛给父页面（WorksPage 负责提饱和 / 夹亮度并混进主题色）。
+   遮罩用主题色渐变完成，不用图片色乘色。 */
 function pickPalette(event: Event) {
   const image = event.target as HTMLImageElement | null
   if (!image || !image.naturalWidth) return
@@ -309,7 +301,7 @@ watch(
 </script>
 
 <style scoped>
-/* ===== 参考式全幅 hero（2026-12-19 改版）===== */
+/* ===== 全幅 hero ===== */
 .work-hero {
   position: relative;
   display: flex;
@@ -338,9 +330,8 @@ watch(
   z-index: 0;
 }
 
-/* 渐变遮罩（2026-12-19 用户：「遮罩使用现有主题色统一色调」）：
-   左侧 / 底部都用当前主题的页面底色 var(--color-bg-primary) 做半透明叠加，
-   不再用 hero 图自己的乘色；底部淡入动态页面底色 var(--work-dyn-bg)。 */
+/* 渐变遮罩：左侧 / 底部都用当前主题的页面底色 var(--color-bg-primary) 做半透明叠加，
+   不用 hero 图自己的乘色；底部淡入动态页面底色 var(--work-dyn-bg)。 */
 .work-hero-shade {
   position: absolute;
   inset: 0;
@@ -500,7 +491,7 @@ watch(
   max-width: 100%;
 }
 
-/* 按钮行插槽里的 .work-topbar 在 hero 里透明铺开（不再是一张大卡片） */
+/* 按钮行插槽里的 .work-topbar 在 hero 里透明铺开（不是一张大卡片） */
 .work-hero-actions :deep(.work-topbar) {
   background: transparent;
   border: 0;

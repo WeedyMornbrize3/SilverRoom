@@ -1,9 +1,5 @@
 <!-- frontend/src/components/works/WorkDataSourceCard.vue
-     编辑页「数据源」卡片（#58 / #67 / 2026-12-20 用户口径）：
-       ① 显示当前数据源 + 编号，可手改来源/编号后「应用并重新抓取」（#58）；
-       ② 按名称搜索当前选择的新来源候选，点候选填入编号再应用；
-       ③ 手动补全缺失字段：选补源 + 搜候选 + 点「应用补全」确认后落库（#67 的候选确认路径）；
-       ④ 显示当前已补上的字段及来源（raw_json.filledFrom）。
+     编辑页「数据源」卡片：可手改来源 / 编号后「应用并重新抓取」、按名称搜索新来源候选、手动补全缺失字段、列出已补字段及来源。
      抓取字段以新源为准；游玩记录 / 我的评分 / 短评 / 手动改过的字段 / 本地封面由后端保留。 -->
 <template>
   <n-card size="small">
@@ -88,7 +84,7 @@
         </li>
       </ul>
 
-      <!-- 手动补全缺失字段：先给候选 → 用户点「应用补全」确认 -->
+      <!-- 手动补全缺失字段：先给候选 → 点「应用补全」确认 -->
       <div class="src-supplement">
         <div class="src-supplement-head">
           <span class="text-xs font-medium text-primary">补全缺失字段</span>
@@ -145,7 +141,7 @@
       </div>
     </div>
 
-    <!-- #73（2026-12-21）：候选详情预览弹窗 —— 确认后才填入编号 / 应用补全。
+    <!-- 候选详情预览弹窗：确认后才填入编号 / 应用补全。
          补源模式会同时列出「将补上的字段」与「不会覆盖的字段及原因」，避免盲点候选直接改库。 -->
     <n-modal
       v-model:show="detailOpen"
@@ -271,7 +267,7 @@ const searching = ref(false)
 const searchingSupplement = ref(false)
 const supplementApplying = ref(false)
 
-// ===== #73 候选详情预览（2026-12-21）=====
+// ===== 候选详情预览 =====
 const detailOpen = ref(false)
 const detailLoading = ref(false)
 const detailApplying = ref(false)
@@ -423,7 +419,7 @@ async function searchSupplements() {
 }
 
 /**
- * 打开候选详情预览（#73）：换源候选按编号抓一份详情；补源候选走 PreviewSupplement，
+ * 打开候选详情预览：换源候选按编号抓一份详情；补源候选走 PreviewSupplement，
  * 一次拿到候选详情 + 将补上的字段 + 不会覆盖的字段。只读，不改库、不改草稿。
  */
 async function openCandidateDetail(item: SourceMatchItem, mode: 'change' | 'supplement') {
@@ -527,7 +523,7 @@ async function applyCandidate(item: SourceMatchItem, targetSource: LibrarySource
   }
 }
 
-// ===== 预览字段的中文标签与展示格式（#73）=====
+// ===== 预览字段的中文标签与展示格式 =====
 const FIELD_LABELS: Record<string, string> = {
   name: '标题',
   maker: '社团 / 开发商',
@@ -681,7 +677,7 @@ function formatPreviewValue(field: SupplementPreviewField): string {
   color: var(--color-brand);
 }
 
-/* ===== 候选详情预览弹窗（#73）===== */
+/* ===== 候选详情预览弹窗 ===== */
 .cand-detail {
   display: flex;
   flex-direction: column;

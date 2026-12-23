@@ -1,22 +1,6 @@
 <!-- frontend/src/components/library/TagFilterInput.vue
-     标签筛选的输入控件（2026-12-14 新增，用户要求「标签筛选参考 shadcn vue 的 tags input」）。
-
-     形态（用户拍板）：**chip 输入框** —— 已选标签显示成带 ✕ 的 chip，输入时下拉建议
-     库里已有的标签（可搜索），回车 / 逗号确认，**也允许输入库里没有的新词**。
-     最后这条很重要：库里标签是抓取来的（DLsite 的日文标签），用户可能想用自己记得的
-     中文词试一下有没有；不许自由输入等于把这条路堵死。
-
-     为什么不直接用 naive 的 n-dynamic-tags：
-       · 它是"编辑器"的形态（末尾一个 + 号，点开才有输入框），筛选场景要的是
-         "输入框常驻、下拉建议跟着打字出来"；
-       · 它不支持 suggestions（这个组件没有下拉面板）。
-     所以这里手写一个受控组件，行为对齐 shadcn-vue 的 tags-input：
-       输入 → 匹配建议 → 点击/回车加入 → chip 上 ✕ 或退格删除。
-
-     ⚠️ 为什么建议面板用 absolute + 相对父容器定位，而不是 n-popselect：
-       这个组件会放进抽屉的滚动内容区，n-popselect 的浮层是 teleport 到 body 的，
-       滚动抽屉时浮层不会跟着字段走（会"漂"在原地）。相对定位虽然可能被滚动区裁掉
-       半截，但至少不会漂 —— 而且字段在抽屉中段，下拉向下展开默认不会被裁。 -->
+     标签筛选输入控件：chip 输入框 + 下拉建议，回车 / 逗号确认，也允许输入库里没有的新词；行为对齐 shadcn-vue 的 tags-input。
+     建议面板用 absolute 相对父容器定位而非 n-popselect：组件在抽屉滚动区，body 浮层会脱离字段定位。 -->
 <template>
   <div ref="rootEl" class="tag-input-root">
     <!-- 输入区：chip + 输入框共用一个外框，点外框任意位置都聚焦到输入框 -->
@@ -76,14 +60,13 @@
         @mousedown.prevent="pick(item.tag)"
       >
         <span class="tag-suggest-text">{{ item.tag }}</span>
-        <!-- 带上"库里有多少部作品带它"：用户选标签时最想知道的就是这个
+        <!-- 带上"库里有多少部作品带它"：选标签时最想知道的就是这个
              （只有一个作品的标签往往是误抓，不值得筛） -->
         <span class="tag-suggest-count">{{ item.count }}</span>
       </li>
     </ul>
 
-    <!-- 没有任何已选标签时给一行提示：告诉用户"不选 = 不限制"，
-         避免以为这个框必须填。 -->
+    <!-- 没有任何已选标签时给一行提示：说明"不选 = 不限制"，避免以为这个框必须填。 -->
     <p v-if="!modelValue.length" class="tag-input-hint">
       不选标签 = 不限制；输入后回车添加，也可以点建议里的标签。
     </p>
@@ -94,8 +77,8 @@
 import { computed, ref } from 'vue'
 import type { TagOption } from '../../composables/useLibraryFilter'
 
-// ⚠️ 这里不 re-export TagOption：<script setup> 里不允许写 export。
-// 需要这个类型的组件（抽屉）直接从 composables/useLibraryFilter 引入。
+// 这里不 re-export TagOption：<script setup> 里不允许写 export；
+// 需要该类型的组件（抽屉）直接从 composables/useLibraryFilter 引入。
 
 const props = withDefaults(
   defineProps<{
@@ -131,11 +114,8 @@ const cursor = ref(-1)
 const selectedLower = computed(() => new Set(props.modelValue.map((tag) => tag.toLowerCase())))
 
 /**
- * 匹配建议：按**包含**匹配（不区分大小写），已选中的排除，
- * 排序按「库里作品数降序」—— 带得多的是用户更可能想筛的。
- *
- * 只在有输入时给建议：空输入时铺一屏"全部标签"会像一堵墙，
- * 而且用户看不出该点哪个（本组件下面还有一行提示说明怎么用）。
+ * 匹配建议：按包含匹配（不区分大小写），已选中的排除，按库里作品数降序。
+ * 只在有输入时给建议：空输入铺一屏全部标签会像一堵墙。
  */
 const suggestions = computed<TagOption[]>(() => {
   const keyword = text.value.trim().toLowerCase()
@@ -166,7 +146,7 @@ function onBlur() {
   cursor.value = -1
 }
 
-/** 加入一个标签。去重按不区分大小写（"巨乳" 与 "巨乳 " 视为同一个），保留用户输入的原样文本 */
+/** 加入一个标签。去重按不区分大小写（"巨乳" 与 "巨乳 " 视为同一个），保留输入的原样文本 */
 function addTag(raw: string) {
   const tag = raw.trim()
   if (!tag) return
@@ -193,10 +173,10 @@ function pick(tag: string) {
 
 /**
  * 键盘：
- *   · Enter / 逗号：加入（有建议且游标停在某项时，优先加那个建议项）；
- *   · ↑ / ↓：在建议间移动（阻止默认，否则输入框的光标/滚动会跟着动）；
- *   · Backspace：输入框空时删掉最后一个 chip（shadcn 的 tags input 也是这个手感）；
- *   · Esc：有建议时先收建议，没有就让事件冒泡（抽屉自己关）。
+ *   - Enter / 逗号：加入（有建议且游标停在某项时，优先加那个建议项）；
+ *   - ↑ / ↓：在建议间移动（阻止默认，否则输入框光标 / 滚动会跟着动）；
+ *   - Backspace：输入框空时删掉最后一个 chip；
+ *   - Esc：有建议时先收建议，没有则冒泡（抽屉自己关）。
  */
 function onKeydown(event: KeyboardEvent) {
   const key = event.key

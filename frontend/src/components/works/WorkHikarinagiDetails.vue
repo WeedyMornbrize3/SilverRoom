@@ -1,11 +1,6 @@
 <!-- frontend/src/components/works/WorkHikarinagiDetails.vue
-     Hikarinagi 源的附加区块（与 VNDB 的附加区块同一种排版口径）：
-       - 角色（/galgames/{id}/characters：头像 / 译名 / 原名 / 定位 / 声优）
-       - 制作人员（/galgames/{id}/staff：按职责分组，中文职责名）
-       - 开发 / 发行（/galgames/{id}/producers：开发商 / 本地化 / 发行商）
-       - 关联作品（/galgames/{id}/relations：点击跳到对应 Hikarinagi 作品）
-     原始数据都在 raw_json 的 hikarinagi / hikarinagiCharacters / hikarinagiStaff /
-     hikarinagiRelations / hikarinagiDevelopers / hikarinagiProducers 里。 -->
+     Hikarinagi 源的附加区块（与 VNDB 的附加区块同一种排版口径）：角色（/characters）/ 制作人员（/staff）/ 开发发行（/producers）/ 关联作品（/relations）。
+     原始数据都在 raw_json 的 hikarinagi / hikarinagiCharacters / hikarinagiStaff / hikarinagiRelations 等下。 -->
 <template>
   <div class="hk-extra">
     <section v-if="show('characters') && characters.length" class="hk-block">

@@ -1,25 +1,6 @@
 <!-- frontend/src/components/stats/TagWordCloud.vue
-     标签分布的「词云」视图（2026-12-17 用户要求：保留现有标签分布饼图，新增词云视图，两者可切换）。
-
-     实现依据：dsh-ui-design 知识库「词云」（Spherical Word Cloud）提示词 + demo：
-       · 3D 球面：斐波那契球面均匀撒点；位置索引与权重排名交错（POS），
-         避免最大的几个词挤在球面同一侧、投影后叠在一起；y 与 th 用同一个索引；
-       · 每帧纯 JS 算旋转 + 椭圆投影（RX / RY 必须分开），不用 CSS 3D rotate；
-       · 位置只用基础缩放 sBase，只有 hover 的 scale 乘 1.35 ——
-         如果位置也乘放大后的 s，hover 时词会外移、中心跳动、鼠标跟着跑；
-       · 恒定缓慢自转（不从鼠标位置改朝向），按住拖拽旋转、松手从当前角度继续自转；
-       · hover 判定在**容器级**按「鼠标到词中心的距离」做，词自身 pointer-events: none；
-         带 R_IN / R_OUT 滞后（当前词用更大的离开半径），避免放大后边界来回抖；
-       · prefers-reduced-motion 时停自转（仍可手动拖动）；
-       · ResizeObserver 重新量尺寸 + 重绘；启动时量不到尺寸就每 80ms 重试（最多 80 次）；
-       · 无障碍：容器 role="list"，每个词 role="listitem" + aria-label。
-
-     数据口径：只取 works > 0 的标签，按 works 降序截前 12 个（与标签分布饼图同源）。
-     配色：按权重排名用品牌色 color-mix 从 100% 递减到 28%（跟随 --color-primary，
-           换四色主题 / 换明暗自动生效，深浅主题都可读）。
-     字号：按作品数在 12~22px 之间线性映射（第一名 22px、末名 12px，全部相同取中档 17px）。
-     父容器是 StatsPage 的 .stats-pie-chart（高 240px、flex 列），本组件 flex-1 填满。
--->
+     标签分布词云视图（与饼图可切换）：3D 球面斐波那契撒点 + 每帧 JS 旋转投影，hover 在容器级按距离判定。
+     只取 works > 0 的标签、降序截前 12 个，配色/字号随权重排名；关联：frontend/src/components/stats/TagSharePieChart.vue、设计知识库「词云」。 -->
 <template>
   <div class="wc-root" :class="{ 'wc-root--loading': loading && words.length > 0 }">
     <!-- 顶部读数行（对应知识库 demo 的 .hd 右侧 #read）：靠右显示当前 hover 的词 -->
@@ -299,7 +280,7 @@ function endDrag() {
     const el = cloudEl.value
     if (el?.hasPointerCapture(pointerId)) el.releasePointerCapture(pointerId)
   } catch {
-    /* ignore */
+    /* 忽略：释放指针捕获失败不影响状态 */
   }
   readout.value = DEFAULT_TIP
 }

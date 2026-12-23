@@ -3,6 +3,7 @@
 // internal/service/save/open_folder_windows.go
 //
 // 在资源管理器里打开存档文件夹（走 ShellExecuteW，不经过 cmd、不闪黑框）。
+
 package save
 
 import (

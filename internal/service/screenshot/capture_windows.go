@@ -2,18 +2,10 @@
 
 // internal/service/screenshot/capture_windows.go
 //
-// Windows 下的游戏窗口定位与内容捕获（参考 internal/service/game/process_windows.go、
-// internal/service/game/open_folder_windows.go 的写法，x/sys/windows + LazyDLL，不新增依赖）。
-//
-// 捕获口径（用户拍板）：
-//  1. 只截当前游戏窗口的内容（不是整屏）；
-//  2. 优先 PrintWindow(PW_RENDERFULLCONTENT) 取整个窗口位图再裁到客户区；
-//  3. PrintWindow 调用失败或结果全黑时，回退到屏幕 BitBlt 客户区
-//     （GetClientRect + ClientToScreen）。
-//
-// 已知限制：独占全屏（exclusive fullscreen）游戏、受保护内容（DRM）或部分 DirectX
-// 交换链窗口，PrintWindow 可能失败/全黑，屏幕 BitBlt 也只能抓到桌面合成后的画面，
-// 这类情况会返回错误（热键路径发 screenshot-error 事件），不会写出坏图。
+// Windows 下的游戏窗口定位与内容捕获：优先 PrintWindow(PW_RENDERFULLCONTENT) 取整个窗口位图再裁到客户区，
+// 失败或结果全黑时回退屏幕 BitBlt 客户区（GetClientRect + ClientToScreen）。
+// 已知限制：独占全屏、受保护内容（DRM）或部分 DirectX 交换链窗口可能失败/全黑，此时返回错误，不写坏图。
+
 package screenshot
 
 import (

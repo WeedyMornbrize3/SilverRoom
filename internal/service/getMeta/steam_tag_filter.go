@@ -1,8 +1,8 @@
 // internal/service/getMeta/steam_tag_filter.go
 //
-// #60（2026-12-20 用户口径）：Steam 源标签里有「完全支持控制器 / Steam 云 /
-// Steam 成就 / 家庭共享」这类商店功能标签，与游戏本身的内容无关，入库前过滤掉。
-// 同时屏蔽 GetItems 返回的 `#category_*` 内部标签。
+// Steam 源标签过滤：「完全支持控制器 / Steam 云 / Steam 成就 / 家庭共享」等商店功能标签
+// 与游戏内容无关，入库前过滤；同时屏蔽 GetItems 返回的 `#category_*` 内部标签。
+
 package getmeta
 
 import "strings"

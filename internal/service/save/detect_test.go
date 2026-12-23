@@ -1,3 +1,7 @@
+// internal/service/save/detect_test.go
+//
+// 存档探测规则测试：Unity/Godot/Documents/AppData 候选、本地存档递归扫描与名称匹配。
+
 package save
 
 import (
@@ -47,8 +51,8 @@ func hasCandidate(cands []Candidate, path, kind string) bool {
 	return false
 }
 
-// Unity：_Data\app.info 解析公司/产品名 → LocalLow\<公司>\<产品>；
-// _Data 里的 save 文件夹优先作为本地候选（#79 #80 #81）。
+// Unity：_Data\\app.info 解析公司/产品名 → LocalLow\\<公司>\\<产品>；
+// _Data 里的 save 文件夹优先作为本地候选。
 func TestDetect_UnityAppInfoAndLocalSave(t *testing.T) {
 	env := testEnv(t)
 	gameDir := filepath.Join(t.TempDir(), "SomeGame")
@@ -86,7 +90,7 @@ func TestDetect_UnityAppInfoAndLocalSave(t *testing.T) {
 	}
 }
 
-// _Data 内只有 .sav 文件（没有 save 文件夹）时，指向 _Data 目录本身（#80）。
+// _Data 内只有 .sav 文件（没有 save 文件夹）时，指向 _Data 目录本身。
 func TestDetect_LocalDataSavFile(t *testing.T) {
 	env := testEnv(t)
 	gameDir := filepath.Join(t.TempDir(), "RpgGame")
@@ -102,7 +106,7 @@ func TestDetect_LocalDataSavFile(t *testing.T) {
 	}
 }
 
-// Godot：AppData\Roaming\Godot\app_userdata\<游戏名>\saves（#84）。
+// Godot：AppData\\Roaming\\Godot\\app_userdata\\<游戏名>\\saves。
 func TestDetect_GodotAppUserData(t *testing.T) {
 	env := testEnv(t)
 	savesDir := filepath.Join(env.AppData, "Godot", "app_userdata", "MyGodotGame", "saves")
@@ -114,7 +118,7 @@ func TestDetect_GodotAppUserData(t *testing.T) {
 	}
 }
 
-// Documents / My Games / 公司名目录 / AppData 直接目录（#89 #90 #85）。
+// Documents / My Games / 公司名目录 / AppData 直接目录。
 func TestDetect_DocumentsAndAppDataCandidates(t *testing.T) {
 	env := testEnv(t)
 	docs := env.Documents[0]
@@ -141,7 +145,7 @@ func TestDetect_DocumentsAndAppDataCandidates(t *testing.T) {
 	}
 }
 
-// AppData 目录名匹配（#83）：先开发商名再游戏名；宽松匹配去符号/大小写。
+// AppData 目录名匹配：先开发商名再游戏名；宽松匹配去符号/大小写。
 func TestDetect_AppDataNameSearch(t *testing.T) {
 	env := testEnv(t)
 	devGame := filepath.Join(env.AppData, "Dev One", "My Game")
@@ -165,7 +169,7 @@ func TestDetect_AppDataNameSearch(t *testing.T) {
 	}
 }
 
-// 没有任何线索时返回空列表（#87 自研引擎 → 前端提醒手动选择）。
+// 没有任何线索时返回空列表（自研引擎等 → 前端提醒手动选择）。
 func TestDetect_NothingFound(t *testing.T) {
 	env := testEnv(t)
 	cands := Detect(context.Background(), DetectInput{Name: "UnfindableGame123"}, env)
@@ -174,8 +178,8 @@ func TestDetect_NothingFound(t *testing.T) {
 	}
 }
 
-// 2026-12-21 用户追加：优先递归找游戏本地文件夹内 saves/savedata/存档 字样文件夹
-// 和 .sav 文件所在目录；找到多个全部列出（Tsuki ni Yorisou Otome no Sahou 同款结构）。
+// 游戏本地文件夹内 saves/savedata/存档 字样文件夹与 .sav 文件所在目录递归扫描；
+// 找到多个全部列出。
 func TestDetect_LocalRecursiveSaveFoldersAndSavFiles(t *testing.T) {
 	env := testEnv(t)
 	gameDir := filepath.Join(t.TempDir(), "Tsukiniyorisou")

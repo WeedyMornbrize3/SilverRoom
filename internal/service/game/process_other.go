@@ -2,9 +2,9 @@
 
 // internal/service/game/process_other.go
 //
-// 非 Windows 兜底：不检测进程，状态永远显示"未运行"。
-// 本项目只构建 Windows，这里只是保证其他 GOOS 的 build 检查不炸
-// （与 launch_other.go / scan/steam_other.go 同一套思路）。
+// 非 Windows 兜底：不检测进程，状态永远显示未运行。
+// 本项目只构建 Windows，这里只保证其他 GOOS 的 build 检查不炸
+
 package game
 
 import "time"

@@ -1,10 +1,10 @@
 // internal/service/hero_image_test.go
 //
-// hero 大图缓存的两条底线（2026-11-27 用户要求）：
+// hero 大图缓存的测试：
 //  1. 本地没有缓存时才联网，取到的图落进 covers/ 并把目录/相对路径/绝对路径写进库；
-//  2. 有缓存之后**完全不联网**（换一个无效 URL 也照样给图）。
-//
-// 顺带守住：移除作品时 hero 缓存一起删。
+//  2. 有缓存之后完全不联网（换一个无效 URL 也照样给图）。
+// 另守住：移除作品时 hero 缓存一起删。
+
 package service
 
 import (
@@ -94,7 +94,7 @@ func TestHeroImage_DownloadOnceThenServeCache(t *testing.T) {
 	if err != nil {
 		t.Fatalf("第一次取 hero 失败: %v", err)
 	}
-	// 2026-11-27 用户要求「所有图片尽量改为 webp」：源站有同名 webp 就用它
+	// 源站有同名 webp 就用它，没有则回落原图
 	if !strings.HasPrefix(first, "data:image/webp;base64,") {
 		t.Fatalf("应优先返回源站 webp 的 data URL，实际前缀 %q", dataURLPrefix(first))
 	}

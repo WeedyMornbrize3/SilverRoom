@@ -1,11 +1,6 @@
 <!-- frontend/src/components/stats/StatsCard.vue
-     统计页/作品统计页共用的卡片外壳（2026-12-19 整理）：
-       · 在 MetaSection（header 图标 + 标题 + 右侧动作）之上，增加 fill 模式：
-         header + body 都撑开，图表/列表自适应剩余高度（原 .stats-fill-card / .wp-fill-card /
-         .stats-pie-card 三套重复样式）；
-       · 其余 props（icon / title）与插槽（title / actions / default）原样透传；
-       · class 由 Vue 自动落到根元素（n-card）上，调用方可继续追加自己的样式类。
-     body 里的类名带 :deep()：bodyClass 是字符串 prop，那个 div 拿不到本组件的 data-v 属性。 -->
+     统计页/作品统计页共用卡片外壳：在 MetaSection 上增加 fill 模式（header + body 撑开，图表/列表自适应剩余高度）。
+     关联：frontend/src/components/meta/MetaSection.vue、frontend/src/components/stats/StatsDayDurationCard.vue、frontend/src/components/stats/StatsTimeAnalysisCard.vue。 -->
 <template>
   <MetaSection :icon="icon" :title="title" :class="{ 'stats-card--fill': fill }" :body-class="bodyClass">
     <template v-if="$slots.title" #title><slot name="title" /></template>

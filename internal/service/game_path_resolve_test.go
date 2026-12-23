@@ -3,6 +3,7 @@
 // 入库时决定「记录哪个 exe」的接线测试：前端带到 Store 的三种形态
 // （直接给 exe / 给文件夹 + 文件夹名 / 什么都不给）分别应该落到什么路径。
 // 挑程序的细节规则在 scan 包的 TestPickGameExecutable 里覆盖，这里只验接线。
+
 package service
 
 import (

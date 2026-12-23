@@ -1,7 +1,5 @@
 <!-- frontend/src/components/settings/TagLimitInput.vue
-     设置页里的紧凑数字控件（2026-11-24 改为 naive 的 n-input-number，带上下步进按钮）。
-     设置页规范：约 28px 高、12px 字，不用 35.2px 的大按钮；
-     边界（4–64）由 stores/App.ts 的常量统一约束，这里只负责交互与显示。 -->
+     设置页紧凑数字控件（n-input-number + 步进按钮）：28px 高、12px 字；边界（4–64）由 frontend/src/stores/App.ts 的常量约束。 -->
 <template>
   <n-input-number
     :value="modelValue"

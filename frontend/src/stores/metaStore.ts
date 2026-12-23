@@ -1,11 +1,6 @@
 // frontend/src/stores/metaStore.ts
-// DLsite 元数据抓取的状态与动作（唯一一份）。
-// 调试页（components/test/MetaApiTestCard.vue）现在用它；作品库（views/WorksPage.vue）的
-// 路由已摘掉但页面文件与 components/meta/* 保留，等重做浏览入口时直接复用同一个 store：
-//   stores/metaStore.ts       状态 + 请求（怎么拿数据）
-//   components/meta/*         积木（长什么样）
-//   views/*                   排布（放在哪）
-// 顺带的好处：页面之间切换时搜索条件与结果都还在，不用重新搜一遍。
+// 元数据抓取的状态与动作（唯一一份）：搜索候选、当前作品、标签、封面、游玩状态与评价、启动与入库。
+// 调试页（components/test/MetaApiTestCard.vue）与 /works 共用同一个 store。
 
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
@@ -50,8 +45,7 @@ export const useMetaStore = defineStore('meta', () => {
   /** 搜索候选的缩略图（编号 → data URL）：来自 workdir 的 cache/，没缓存过才下载 */
   const candidateCovers = ref<Record<string, string>>({})
   /**
-   * 手动搜索当前页候选（2026-12-17 起所有来源统一一份，不再按来源分三个数组）：
-   * 来源由 manualSearchSource 决定，翻页/搜索都走后端统一的 SearchSource。
+   * 手动搜索当前页候选：来源由 manualSearchSource 决定，翻页/搜索都走后端统一的 SearchSource。
    */
   const searchCandidates = ref<SearchCandidate[]>([])
   /** 当前页 / 总页数 / 总数（由后端各来源 adapter 给出；Steam 固定 1 页） */
@@ -82,22 +76,21 @@ export const useMetaStore = defineStore('meta', () => {
    */
   const gamePath = ref('')
   /**
-   * 库里记录的启动方式（2026-11-23）：'' = 没选过（按来源取默认），
+   * 库里记录的启动方式：'' = 没选过（按来源取默认），
    * 'steam' = steam://rungameid/<appid>，'exe' = 本地程序。
    * 与 gamePath 同表（library_works.launch_mode），随 Fetch/Store 带回来。
    */
   const launchMode = ref<LibraryLaunchMode>('')
   /**
-   * 游览状态（2026-12-03 用户要求，hero 右上角）：想玩 / 在玩 / 玩过 / 搁置 / 弃坑。
+   * 游玩状态（hero 右上角）：想玩 / 在玩 / 玩过 / 搁置 / 弃坑。
    * 存在 library_works.play_status，与标签完全独立；
-   * **永远有一个值**（用户要求「默认想玩，必须选一个」），入库默认 wishlist。
-   * 只管手动设置 —— 启动游戏 / 累计时长都不自动改它。
+   * **永远有一个值**，入库默认 wishlist。只管手动设置，启动游戏 / 累计时长都不自动改它。
    */
   const playStatus = ref<LibraryPlayStatus>(LIBRARY_PLAY_STATUS_DEFAULT)
   /** 正在写状态（胶囊 loading + 防连点） */
   const playStatusSaving = ref(false)
   /**
-   * 用户自定义评价（2026-12-03 用户要求，作品信息页**网上评分左边**那颗可点的星）。
+   * 用户自定义评价（作品信息页**网上评分左边**那颗可点的星）。
    * 存在 library_works.user_rating，0–5、0.5 一档，**0 = 没有评价**（初始值）。
    * 与网上缓存评分（webRating）是两份互不干扰的数据：重抓元数据只改网上那份。
    */
@@ -110,7 +103,7 @@ export const useMetaStore = defineStore('meta', () => {
   const gameRunning = ref(false)
   /** 正在查询游戏状态（防轮询重叠） */
   const gameStatusLoading = ref(false)
-  /** exe 不存在时的提示文案（用户要求：提示游戏已删除或变更位置） */
+  /** exe 不存在时的提示文案（提示游戏已删除或变更位置） */
   const gameWarning = ref('')
   /** 正在启动游戏（按钮 loading + 防连点） */
   const launching = ref(false)
@@ -121,7 +114,7 @@ export const useMetaStore = defineStore('meta', () => {
   const tagList = ref<string[]>([])
   /** 上一次写入数据库的那份（或刚载入时的初始列表）；与 tagList 不同 = 有未保存改动 */
   const tagSaved = ref<string[]>([])
-  /** 库里存的是不是用户整理过的整份列表（false = 只是旧版逐条加的标签） */
+  /** 库里存的是不是用户整理过的整份列表（false = 只有逐条加的标签） */
   const tagsEdited = ref(false)
   const tagsSaving = ref(false)
   const tagError = ref('')
@@ -130,7 +123,7 @@ export const useMetaStore = defineStore('meta', () => {
 
   /** 搜索/入库结果的附加提示（某个来源失败但整体还有结果、或需要用户注意的说明） */
   const searchNotice = ref('')
-  /** 手动搜索选定的数据源（用户要求：选定数据源后只搜该源） */
+  /** 手动搜索选定的数据源（选定后只搜该源） */
   const manualSearchSource = ref<LibrarySource>(LIBRARY_SOURCE_DLSITE)
   /**
    * 手动搜索是否正在进行（候选区据此判断「还在路上」）。
@@ -145,11 +138,11 @@ export const useMetaStore = defineStore('meta', () => {
   const steamStats = ref<SteamStats | null>(null)
   const steamStatsLoading = ref(false)
   /**
-   * 详情页 hero 大图（data URL，2026-11-27）：后端只读 covers/ 的本地缓存，
-   * 本地没有才联网取一张并落盘。页面只渲染这一张，不会先挂远程图再换成另一张
-   * —— 这是「hero 图抖动」的根治办法。
+  /**
+   * 详情页 hero 大图（data URL）：后端只读 covers/ 的本地缓存，
+   * 本地没有才联网取一张并落盘。页面只渲染这一张，不会先挂远程图再换成另一张。
    * 空串 = 没有 hero 图（页面退成渐变底，不影响文字与操作）。
-  */
+   */
   const heroSrc = ref('')
 
   /** 上一次启动时间（ISO；空 = 还没启动过）——动作栏「上次启动时间」 */
@@ -174,18 +167,15 @@ export const useMetaStore = defineStore('meta', () => {
    * 或本次会话刚点过入库（saved），或后端带了库里这条记录的更新时间（libraryUpdatedAt）。
    * 按钮据此从「入库」切换成「游戏启动」（不再有禁用态）。
    * 判定刻意不用"在游戏库里"：元数据随抓取就可能已有缓存行，按此判定按钮永远不可点。
-   *
-   * 为什么要带 libraryUpdatedAt：Steam 游戏可能本机没有 librarycache 封面（用户要求
-   * 没有就不使用图像），此时 coverAbsPath 为空，只看 coverAbsPath 会误判成"没入库"。
+   * 带 libraryUpdatedAt 是因为 Steam 游戏可能本机没有 librarycache 封面，此时 coverAbsPath 为空。
    */
   const stored = computed(
     () => Boolean(saved.value) || Boolean(coverAbsPath.value) || Boolean(libraryUpdatedAt.value),
   )
   /**
-   * 生效的启动方式（2026-11-23）：
+   * 生效的启动方式：
    *   - 用户显式选过（库里 launch_mode 非空）就用它；
-   *   - 否则按来源取默认 —— Steam 源走 steam://rungameid/<appid>（用户要求：默认 URL），
-   *     DLsite 源只能跑本地 exe。
+   *   - 否则按来源取默认 —— Steam 源走 steam://rungameid/<appid>，DLsite 源只能跑本地 exe。
    */
   const effectiveLaunchMode = computed<Exclude<LibraryLaunchMode, ''>>(() => {
     if (launchMode.value === 'steam' || launchMode.value === 'exe') return launchMode.value
@@ -213,16 +203,13 @@ export const useMetaStore = defineStore('meta', () => {
   })
 
   /**
-   * 首选的**远程** hero 图（2026-11-27 起只作为后端联网兜底用的 fallbackURL）：
+   * 首选的**远程** hero 图（只作为后端联网兜底用的 fallbackURL）：
    *   - Steam 源：商店接口的预览图（截图 → background_raw → background → 16:9 封面），
    *     后端会先尝试本机 Steam 客户端缓存里的本地 hero，本地没有才用这里的 URL；
    *   - DLsite 源：画廊的**第二张**预览图（第一张是游戏库卡片封面，见
    *     getFromDlsite.go 的 previewImages）。
-   * 旧缓存（2026-11-23 之前入库的）没有预览图列表，从封面 URL 推一张 `_img_smp1`
-   * 兜底 —— 推出来的图不一定存在，后端下载失败会再试元数据里的其它候选。
-   *
-   * 页面**不再直接渲染这个 URL**：<img> 只用后端缓存的 heroSrc，避免先远程后本地
-   * 两次换 src 造成抖动。
+   * 旧缓存没有预览图列表时，从封面 URL 推一张 `_img_smp1` 兜底。
+   * 页面不直接渲染这个 URL：<img> 只用后端缓存的 heroSrc。
    */
   const heroFallbackUrl = computed(() => {
     const current = work.value
@@ -234,10 +221,9 @@ export const useMetaStore = defineStore('meta', () => {
       const screenshots = Array.isArray(steam.screenshots)
         ? (steam.screenshots as Array<Record<string, unknown>>)
         : []
-      // 用户要求「没有本地 hero 就使用 api 获取的预览图填充」：预览图 = 商店截图，
-      // 比 page_bg_raw（Steam 页头背景，很多游戏是一张很暗的纹理）更像"游戏画面"。
-      // background* 放在截图之后兜底，最后才是 16:9 header 封面。
-      // 2026-12-19 用户「hero不抓取多余轮播图 取第一张 去除轮播」：只取第一张截图作为 hero 候选
+      // 没有本地 hero 时用 api 获取的预览图填充：预览图 = 商店截图，
+      // 比 page_bg_raw 更像"游戏画面"；background* 放在截图之后兜底，最后才是 16:9 header 封面。
+      // 只取第一张截图作为 hero 候选。
       const url = firstImageUrl([
         screenshots.length ? screenshots[0].path_full : undefined,
         steam.background_raw,
@@ -253,18 +239,16 @@ export const useMetaStore = defineStore('meta', () => {
       return current.coverUrl || ''
     }
 
-    // DLsite：第二张预览图作背景（用户要求）；只有一张预览图时就用它
+    // DLsite：第二张预览图作背景；只有一张预览图时就用它
     if (previews.length > 1) return previews[1]
     if (previews.length === 1) return previews[0]
     return deriveDlsitePreviewUrl(current.coverUrl) || current.coverUrl || ''
   })
 
   /**
-   * 让后端把当前作品的 hero 大图准备成**本地缓存**。
+   * 让后端把当前作品的 hero 大图准备成本地缓存。
    *
-   * 2026-11-27 用户要求：「hero 图改用缓存，不再使用网络，网络只是兜底；本地不存在缓存
-   * 才通过网络获取，并且直接下载到 covers 当作以后缓存」。这里只在换作品/换来源时取一次
-   * （后端命中缓存时完全不联网）。
+   * 只在换作品/换来源时取一次；后端命中缓存时完全不联网，本地不存在才下载到 covers/ 缓存。
    */
   let heroToken = 0
   async function refreshHero() {
@@ -295,16 +279,12 @@ export const useMetaStore = defineStore('meta', () => {
   )
 
   // ===== 一次性反馈 =====
-  // 2026-11-25 用户要求：页面内的 MetaMessage 全部改成 toast；随即又要求
-  // 「减少 toast 频率 —— 只有删除成功、编辑保存后、出现错误、刷新完成后才弹」。
-  // 2026-12-13 又去掉了「刷新完成」那一条（用户：「刷新成功土司提醒去除」）——
-  // 重新抓取的结果本身会把整页刷一遍，看得见的更新比一条 toast 更能说明成功了。
-  // 所以这里重新分工：
-  //   · fail  → 错误，**继续弹**（用户明确保留）；
+  // 分工：
+  //   · fail  → 错误，弹 toast；
   //   · note  → 例行状态（搜索了几条、按编号命中、从缓存读取…），只写 status 不弹；
   //   · done  → 非编辑类的成功（入库 / 启动 / 换程序 / 切启动方式），只写 status 不弹，
   //             页面本身的状态变化（按钮变「运行中」、库状态变已入库）就是反馈；
-  //   · 只剩「删除成功 / 编辑保存（saveMeta / saveTags）/ 换图成功」这三类会弹成功 toast。
+  //   · 只有「删除成功 / 编辑保存（saveMeta / saveTags）/ 换图成功」这三类会弹成功 toast。
   function fail(message: string) {
     error.value = message
     toastError(message)
@@ -372,18 +352,17 @@ export const useMetaStore = defineStore('meta', () => {
   }
 
   /**
-   * 搜索：关键词含 RJ/RE/VJ 编号走精确抓取（**缓存优先**，库里有的不打网络），
-   * 否则走模糊搜索（一定联网 —— 搜索本身就是问 DLsite 有哪些作品，没有缓存的意义）。
-   * refresh = true 时跳过本地库强制联网（调试页用，要核对后端解析结果）。
+   * 搜索：关键词含 RJ/RE/VJ 编号走精确抓取（缓存优先，库里有的不打网络），
+   * 否则走模糊搜索（一定联网）。refresh = true 时跳过本地库强制联网（调试页用）。
    *
-   * ⚠️ **返回"这次是否真的发起了搜索"**：空关键词只提示、不搜索（返回 false）。
+   * **返回"这次是否真的发起了搜索"**：空关键词只提示、不搜索（返回 false）。
    * 调用方不能只看 `work` 判断要不要跳详情页 —— store 里还留着上一次的 work，
-   * 空关键词点「搜索」会拿旧结果跳详情（用户报的 bug），必须靠这个布尔值把关。
+   * 必须靠这个布尔值把关。
    */
   async function runSearch(query?: string, refresh = false): Promise<boolean> {
     const q = (query ?? keyword.value).trim()
     if (!q) {
-      // 用户要求：搜索栏为空时点「搜索」只提示「搜索栏不能为空」，不做任何跳转
+      // 搜索栏为空时点「搜索」只提示「搜索栏不能为空」，不做任何跳转
       fail('搜索栏不能为空')
       return false
     }
@@ -428,28 +407,7 @@ export const useMetaStore = defineStore('meta', () => {
     }
   }
 
-  /**
-   * 手动搜索（游戏库「添加游戏 → 手动搜索」）：**一次同时查 DLsite 与 Steam**。
-   *
-   * 用户 2026-11-23 要求「手动搜索只显示 DLsite 数据源，应该也显示 steam 数据源」，
-   * 所以不再让用户先选来源再搜，而是把两边的候选并列出来：
-   *   - DLsite：名字模糊搜（每页 30 条，前端 10 条一页，可翻页）；
-   *   - Steam：storesearch（最多 10 条、没有分页）。
-   *
-   * 用户 2026-11-28 追加要求：「不同数据源之间，那个搜索先返回就优先使用那个；
-   * 如果有一条源返回数据则立刻显示返回了的源，不原子操作」——
-   * 所以这里**不再 Promise.allSettled 等两边都回来**：两路各自返回就各自写进 store，
-   * 页面上的候选列表与会「当前查看来源」跟着第一个带回数据的源先亮出来；
-   * 后到的源只补自己的列表，不会把已经显示的源切走。
-   *
-   * 两路各取各的，一路失败不影响另一路（失败原因写进 searchNotice 显示为警告）。
-   * 编号输入（RJ/RE/VJ）仍然只走 DLsite 精确抓取 —— 它本来就不是"搜索"（这条路要等，见下）。
-   *
-   * 返回值语义与 runSearch 一致：true = 这次真的发了请求（空关键词只提示、不搜索）。
-   * 关键词搜索时这个 Promise 在**两路都结束**后才 resolve（便于调用方判断是否命中了作品），
-   * 但 store 里的候选是两路各自回来就各自写 —— 界面早就亮出来了，不会被"等齐"拖住。
-   */
-  /** 切换手动搜索的数据源：切源清空上一源的结果（用户口径）。 */
+  /** 切换手动搜索的数据源：切源清空上一源的结果。 */
   function setManualSearchSource(src: LibrarySource) {
     if (!LIBRARY_SOURCE_VALUES.includes(src)) return
     if (manualSearchSource.value === src) return
@@ -472,13 +430,12 @@ export const useMetaStore = defineStore('meta', () => {
   }
 
   /**
-   * 手动搜索（游戏库「添加游戏 → 手动搜索」，2026-12-17 重做：完全走数据源注册表）：
+   * 手动搜索（游戏库「添加游戏 → 手动搜索」）：完全走数据源注册表。
    *   ① 后端 ResolveSourceInput 判断输入是不是当前来源的编号（RJ… / appid / v17）；
    *      是 → 按编号精确抓详情（缓存优先），命中就直接进 /works；
    *   ② 否则 MetaApiService.SearchSource 按名字搜当前来源第 1 页候选（分页信息由后端给）。
    *
-   * 以前这里按 dlsite / steam / vndb 写了三段分支与三套候选数组；现在新增数据源
-   * 只需后端注册 adapter + 前端 sources.ts 加一条，这里不用改。
+   * 后续增加数据源只需后端注册 adapter + 前端 sources.ts 加一条，这里不用改。
    * 返回值语义与 runSearch 一致：true = 这次真的发起了请求（空关键词只提示、不搜索）。
    */
   async function runMultiSearch(query?: string): Promise<boolean> {
@@ -588,7 +545,7 @@ export const useMetaStore = defineStore('meta', () => {
     lastLaunchAt.value = meta.lastLaunchAt ?? ''
     playTimeTotalSeconds.value = meta.playTimeTotalSeconds ?? 0
     quitGameTimeStamp.value = meta.quitGameTimeStamp ?? ''
-    // 用户要求：进入相关界面时先检测 exe 是否存在、游戏是否在运行
+    // 进入相关界面时先检测 exe 是否存在、游戏是否在运行
     void refreshGameStatus()
     // 标签跟着作品走：换作品时重新拉一份（抓取标签 + 库里保存过的整理结果）。
     // 同一个作品重新 apply（例如刚点完「入库」）且手上还有没保存的标签改动时跳过，
@@ -634,7 +591,7 @@ export const useMetaStore = defineStore('meta', () => {
   /**
    * 载入候选缩略图：后端把图缓存到 workdir 的 cache/（目录不存在会建，已缓存则不联网），
    * 返回 data URL。失败就留空 —— 列表会退回远端直链，加载不出来时显示占位图。
-   * 2026-12-23：所有来源统一走后端缓存（此前 CacheCover 只认 DLsite 编号，其他来源直连远端图）。
+   * 所有来源统一走后端缓存。
    */
   async function loadCandidateCovers(list: SearchCandidate[], src: LibrarySource = manualSearchSource.value) {
     const pending = list.filter((c) => c.cover && !candidateCovers.value[c.id])
@@ -684,9 +641,7 @@ export const useMetaStore = defineStore('meta', () => {
    * 后端抓文本元数据、把封面（优先 webp）落到 covers/ 并记账，返回带 cover_* 的完整数据。
    * 搜索、打开详情都只读不写，所以游戏库里只会出现点过入库的作品。
    *
-   * 2026-12-23 用户口径：**手动搜索入库不再自动弹出 exe 选择框** —— 直接入库，
-   * 不带游戏位置；需要计时/启动时到作品页点「选择游戏程序」或在首次启动时再选。
-   * 已有位置（老数据 / 从扫描详情进来）照旧沿用。
+   * 手动搜索入库不弹 exe 选择框：沿用已有位置，否则留空；需要计时/启动时到作品页点「选择游戏程序」或首次启动时再选。
    */
   async function storeIn() {
     const current = work.value
@@ -717,7 +672,7 @@ export const useMetaStore = defineStore('meta', () => {
           ? `已入库：${data.id}（元数据已载入数据库，封面存到 covers/，游戏位置已记录）`
           : `已入库：${data.id}（元数据已载入数据库，封面存到 covers/；未记录游戏位置，启动时会再让你选）`
       }
-      // 2026-12-21 用户口径：找不到监控 exe / 存档位置要提醒用户去作品页手动处理。
+      // 找不到监控 exe / 存档位置要提醒用户去作品页手动处理。
       const manualNotes: string[] = []
       if (source.value === LIBRARY_SOURCE_STEAM && !data.gamePath) {
         manualNotes.push('未找到用于计时的游戏程序，请到作品页点「选择游戏程序」手动指定')
@@ -846,7 +801,7 @@ export const useMetaStore = defineStore('meta', () => {
   }
 
   /**
-   * 切换启动方式（Steam 源作品才有两种可选，用户 2026-11-23 要求）：
+   * 切换启动方式（Steam 源作品才有两种可选）：
    *   - 'steam'：写库后下次启动跑 steam://rungameid/<appid>；
    *   - 'exe'：还没记录本地程序时先弹系统文件框选一次 exe（取消则保持原样），再写库。
    * 只改「下次怎么启动」，不会顺手启动游戏。
@@ -861,7 +816,7 @@ export const useMetaStore = defineStore('meta', () => {
     try {
       if (mode === 'exe' && !gamePath.value) {
         const picked = await gameApi.pickExecutable(`选择「${current.name}」的游戏程序`)
-        if (!picked) return // 用户取消：保持原来的启动方式
+        if (!picked) return // 用户取消：保持原启动方式
         const savedPath = await gameApi.setPath(current.id, picked, source.value)
         gamePath.value = savedPath.path
         gamePathExists.value = true
@@ -882,9 +837,9 @@ export const useMetaStore = defineStore('meta', () => {
   }
 
   /**
-   * 切换游玩状态（2026-12-03 用户要求，hero 右上角胶囊点选后调用）。
+   * 切换游玩状态（hero 右上角胶囊点选后调用）。
    *
-   * 规则（用户逐条定的）：
+   * 规则：
    *   - 五个状态必须选一个，没有"未标记"，所以这里不接受空值；
    *   - **只对手动操作生效**：启动游戏、累计时长都不会调它；
    *   - 只对已入库的作品有效（未入库时后端会报错，胶囊本身也不显示）。
@@ -916,14 +871,14 @@ export const useMetaStore = defineStore('meta', () => {
   }
 
   /**
-   * 写用户自定义评价（2026-12-03 用户要求，作品信息页那颗可点的星）。
+   * 写用户自定义评价（作品信息页那颗可点的星）。
    *
    * 规则：
-   *   - 0 = 清空（再点一次同一个档位就是取消评价，与「初始 0 代表没有评价」一致）；
+   *   - 0 = 清空（再点一次同一个档位就是取消评价，与初始 0 代表没有评价一致）；
    *   - 0.5 一档，最多 5 星（后端 NormalizeUserRating 还会再收一次）；
    *   - 只对**已入库**的作品有效（未入库时星是只读的）；
    *   - 与网上缓存评分完全独立：这条路径只写 user_rating。
-   * 乐观更新 + 失败回滚，和 setPlayStatus 同一套写法。
+   * 乐观更新 + 失败回滚，与 setPlayStatus 同一套写法。
    */
   async function setUserRating(next: number): Promise<void> {
     const current = work.value
@@ -964,7 +919,7 @@ export const useMetaStore = defineStore('meta', () => {
   /**
    * 读当前作品的标签集合，拼出编辑稿：
    *   - 库里存的是用户整理过的整份列表（edited=true）→ 直接用它（重抓也不会被冲掉）；
-   *   - 还没整理过 → 抓取来的 tags 打底，旧版逐条加过的标签接在后面（去重）。
+   *   - 还没整理过 → 抓取来的 tags 打底，逐条加过的标签接在后面（去重）。
    * 失败就当没有：标签是辅助功能，不该让详情页整体报错。
    */
   async function loadTags(workId: string) {
@@ -1019,7 +974,7 @@ export const useMetaStore = defineStore('meta', () => {
       tagSaved.value = saved
       tagList.value = [...saved]
       tagsEdited.value = state.edited
-      // 「编辑保存后」弹一次（用户 2026-11-25 只保留的四种成功提示之一）
+      // 「编辑保存后」弹一次
       toastSuccess('标签已保存', { description: `整份列表已写进数据库（${saved.length} 个）` })
       return true
     } catch (err) {
@@ -1072,18 +1027,15 @@ export const useMetaStore = defineStore('meta', () => {
   }
 
   /**
-   * 用户自己换一张图（2026-12-13 需求①：「hero图像 cover图像可以自定义」）。
+   * 用户自己换一张图。
    *
    * 这是 `编辑` tab 里那两个「选择图片」按钮最终落到的地方。三件事：
    *   1. 调后端 setWorkImage（copyInto 决定"复制进 covers"还是"只记路径"）；
-   *   2. 把返回里的**指针字段**并回 meta.work —— 编辑页/信息页读的是 work 上的值，
-   *      不并回去的话刚设好的图要等重新拉整页才看得到；
-   *   3. 把返回的 data URL 立刻写进 coverAbsPath / heroSrc 相关缓存（见下）。
+   *   2. 把返回里的**指针字段**并回 meta.work；
+   *   3. 把返回的 data URL 立刻写进封面 / hero 显示缓存。
    *
-   * 为什么这里单独维护一个 workCoverSrc：这个 store 原本没有"当前作品封面图"的 ref
-   * （封面是 libraryStore 管的，按 `来源:编号` 缓存）。编辑页只要显示当前这一张，
-   * 为它拉整个 libraryStore 没有意义；而换图接口本来就把新图一起返回了，
-   * 直接接住最省事。组件读 workCoverSrc 优先、拿不到再退回 libraryStore。
+   * workCoverSrc 单独维护：封面通常由 libraryStore 按 `来源:编号` 缓存，
+   * 编辑页只需要显示当前这一张，换图接口已把新图一起返回。
    */
   const workCoverSrc = ref('')
   const imageSaving = ref(false)
@@ -1162,7 +1114,7 @@ export const useMetaStore = defineStore('meta', () => {
   }
 
   /**
-   * 保存裁剪后的图片（2026-12-19 裁剪功能）：新图由裁剪弹窗导出成 data URL，
+   * 保存裁剪后的图片：新图由裁剪弹窗导出成 data URL，
    * 后端负责备份原图到 covers/*.orig、写入规范文件并替换指针。
    */
   async function setWorkImageData(kind: WorkImageKind, dataUrl: string): Promise<boolean> {
@@ -1198,9 +1150,8 @@ export const useMetaStore = defineStore('meta', () => {
   /**
    * 重新取当前作品的封面图（进入详情页 / 换图之后调）；失败就留空，不打扰用户。
    *
-   * 2026-12-23：入库前的 /works 详情页也有封面了 —— 已入库作品读 covers/ 里的本地图，
-   * 没入库（手动搜索点详情进来）或本地封面缺失时，用 work.coverUrl 走后端 cache/ 缓存
-   * 转 data URL（与候选缩略图同一条链路），不再依赖 webview 直连远端图。
+   * 已入库作品读 covers/ 里的本地图；未入库或本地封面缺失时，
+   * 用 work.coverUrl 走后端 cache/ 转 data URL（与候选缩略图同一条链路）。
    */
   async function refreshWorkCover() {
     const current = work.value
@@ -1230,14 +1181,12 @@ export const useMetaStore = defineStore('meta', () => {
   }
 
   // 换作品 / 换来源时先清掉上一部那张封面图。
-  // 为什么必须单独写这一条：workCoverSrc 是本次新增的缓存，applyWork / clearResult
-  // 都不认识它（那两个函数不允许改），不清的话上一部的封面会短暂贴到新作品的编辑页上
-  // —— 用户看到"这两张图的封面一模一样"就会怀疑换图没生效。
+  // workCoverSrc 是独立缓存，applyWork / clearResult 不清它；不清会把上一部的封面贴到新作品编辑页。
   watch(
     () => [work.value?.id ?? '', source.value] as const,
     (next, prev) => {
-      // ⚠️ 必须自己比一遍值：getter 每次返回新数组，只要依赖里有任何一格被读到就
-      // 会触发回调 —— 而 `work.value = next`（保存元数据、换图成功）同样会触发。
+      // 注意：必须自己比一遍值：getter 每次返回新数组，依赖里有任何一格变化都会触发回调，
+      // 而 `work.value = next`（保存元数据、换图成功）同样会触发。
       // 不比的话，刚换好的封面会被这条 watch 立刻抹掉，表现为"点了没反应"。
       if (prev && next[0] === prev[0] && next[1] === prev[1]) return
       workCoverSrc.value = ''
@@ -1253,7 +1202,7 @@ export const useMetaStore = defineStore('meta', () => {
   })
 
   /**
-   * 后台自动补源完成（2026-12-23）：把补上的字段合并进当前正在看的作品页。
+   * 后台自动补源完成：把补上的字段合并进当前正在看的作品页。
    * 只更新事件里列出的字段（后端按「只补空值、尊重用户编辑」算出来的），不整体重载，
    * 避免把用户正在编辑的表单/标签草稿冲掉；不是当前作品就什么都不做。
    * 返回 true = 确实合并到了当前页（调用方据此决定要不要提示）。
@@ -1333,7 +1282,7 @@ export const useMetaStore = defineStore('meta', () => {
     steamStats,
     steamStatsLoading,
     heroSrc,
-    // 自定义图像（2026-12-13 需求①）
+    // 自定义图像
     workCoverSrc,
     imageSaving,
     setWorkImage,
@@ -1386,7 +1335,7 @@ function firstImageUrl(values: unknown[]): string {
 }
 
 /**
- * 2026-11-23 之前入库的作品没有 previewImages：从封面 URL 推一张预览大图
+ * 旧缓存没有 previewImages 时，从封面 URL 推一张预览大图
  * （`_img_main.jpg` → `_img_smp1.jpg`）。推出来的图未必存在，加载失败时由 <img> 报错兜底。
  */
 function deriveDlsitePreviewUrl(coverUrl: unknown): string {

@@ -1,8 +1,6 @@
 <!-- frontend/src/components/meta/MetaTags.vue
-     标签云。这里不可点（DLsite 的 tag 我们没做筛选路由），所以用普通 n-tag，
-     不给 checkable（避免看起来能点进去）。
-     limit = 最多显示几个（0 = 不限）；超出的折成一个「+N」tag，鼠标悬停给出提示。
-     数量由设置页「标签显示数量」控制（stores/App.ts 的 tagLimit）。 -->
+     标签云（不可点，用普通 n-tag）：limit 控制最多显示几个（0 = 不限），超出的折成「+N」。
+     数量由设置页「标签显示数量」控制（frontend/src/stores/App.ts 的 tagLimit）。 -->
 <template>
   <ul v-if="tags.length" class="list-none m-0 p-0 flex flex-wrap gap-1.5">
     <li v-for="tag in visibleTags" :key="tag">

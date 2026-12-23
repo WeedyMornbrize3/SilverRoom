@@ -1,28 +1,15 @@
 // internal/service/work_image.go
 //
 // 「自己换封面 / 换 hero 大图」的服务端实现。
-//
-// 背景（2026-12-13 用户需求①）：
-//
-//	「本地缓存指针 work界面 编辑tab界面添加 可编辑接口(hero图像 cover图像可以自定义
-//	  使用naive ui的文件选择或者直接使用绝对路径获得图像 选择完成后询问使用者是否将
-//	  选中图片保存在当前目录covers文件夹中)」
-//
-// 两位一体的两种用法（用户拍板）：
-//
-//	① copyInto=false —— **只记路径，不复制**。库里 cover_abs_path / hero_abs_path 直接
-//	   指向用户自己那张图。好处是不占双份磁盘、用户改图等于改显示；代价是**指针语义**：
-//	   那张图被移走 / 改名 / 删掉，库里的指针就指向空气，页面回到"没有图"的状态，
-//	   需要用户重新选一次。这里刻意不做"自动去别处找"的兜底 —— 悄悄换一张图比显示
-//	   空白更让人困惑。
-//	② copyInto=true —— **复制进 covers/**，用规范文件名（<编号>_cover<ext> /
-//	   hero_<来源>_<编号><ext>），并把同一作品的旧图删掉。这是"存档"语义：原图之后
-//	   怎么挪都不影响显示，代价是 covers/ 里多一份。
-//
-// 为什么两个都在这个文件里、而不是塞进 library_service.go：换图是一条完整的
-// 「校验 → 落盘/记账 → 清旧 → 回图」流程，和游戏库的增删查是两件事；放在一个文件里
-// 读起来才像一件事。命名规则与写库全部复用既有函数（writeHeroImage / pruneHeroImageFiles /
-// database.RecordCoverFile / database.SetWorkHeroImage），不另造一套。
+// 两种用法：
+//   - copyInto=false：只记路径，不复制。库中 cover_abs_path / hero_abs_path 直接指向用户自己的图，
+//     不占双份磁盘；指针所指文件被移走 / 改名 / 删掉后指针失效，页面回到没有图的状态，需重新选择。
+//     注意：不做「自动去别处找图」兜底，避免悄悄换一张图。
+//   - copyInto=true：复制进 covers/，用规范文件名（<编号>_cover<ext> / hero_<来源>_<编号><ext>），
+//     并删掉同一作品的旧图；原图之后怎么移动都不影响显示，代价是 covers/ 里多一份。
+// 命名与写库复用 internal/service/hero_image.go 的 writeHeroImage / pruneHeroImageFiles
+// 与 internal/database 的 RecordCoverFile / SetWorkHeroImage。
+
 package service
 
 import (
@@ -44,12 +31,9 @@ const (
 	imageKindCover = "cover"
 	imageKindHero  = "hero"
 
-	// maxWorkImageBytes 用户自选图片的体积上限，与 getMeta 抓远程图的上限同一个口径
-	// （16MB：最大的 _smp1 预览图约 808KB，留足余量）。超了直接报错而不是静默截断 ——
-	// 用户能看见是哪一张太大。
-	//
-	// 为什么不直接引用 getmeta.maxCoverBytes：那个常量在别的包且未导出，这里写同一个
-	// 数值并在注释里标明口径来源，比为了一个数去改别的包的可见性更省事。
+	// maxWorkImageBytes 自选图片体积上限：16MB，与 getMeta 抓远程图的上限同一口径
+	// （最大的 _smp1 预览图约 808KB，留足余量）。超限直接报错而非截断。
+	// getmeta.maxCoverBytes 未导出，这里写同一数值。
 	maxWorkImageBytes = 16 << 20
 )
 
@@ -69,10 +53,10 @@ type WorkImageRequest struct {
 	CopyInto bool `json:"copyInto"`
 }
 
-// WorkImageDataRequest 是「裁剪结果由前端 canvas 导出后保存」的入参（2026-12-19 裁剪功能）。
+// WorkImageDataRequest 是「裁剪结果由前端 canvas 导出后保存」的入参。
 //
-// 为什么不把裁剪矩形传给后端：WebP 编码只在浏览器 canvas 里现成可用，Go 标准库/现有依赖
-// 只能解码 webp 不能编码；前端裁完直接给 data URL，后端只负责校验、备份原图与落盘记账。
+// 注意：WebP 编码只在浏览器 canvas 里可用，Go 标准库只能解码 webp 不能编码；
+// 前端裁完直接给 data URL，后端只负责校验、备份原图与落盘记账。
 type WorkImageDataRequest struct {
 	WorkID  string `json:"workId"`
 	Source  string `json:"source"`
@@ -82,14 +66,9 @@ type WorkImageDataRequest struct {
 
 // PickImageFile 打开系统「选择文件」对话框，供用户挑一张封面 / hero 图。
 //
-// 写法与 DialogService.PickExecutable 完全一致（Wails v3 beta：PromptForSingleSelection
-// 内部走 InvokeSync 切主线程，从服务 goroutine 里调用是安全的）：取消 → 空串 + nil
-// （取消不是错误），只有应用实例没起来或对话框创建失败才报错。
-//
-// 为什么挂在 LibraryService 而不是 DialogService：这个框的语义是「为某个作品选一张图」，
-// 前端拿到的路径紧接着就是 SetWorkImage 的入参；放在同一个服务里调用链读起来是一件事。
-// 过滤器只给图片后缀，且 AllowsOtherFileTypes(false)：选个 txt 进来没有任何意义
-// （SetWorkImage 也会按文件头再校验一次）。
+// 写法与 DialogService.PickExecutable 一致：PromptForSingleSelection 内部走 InvokeSync 切主线程，
+// 从服务 goroutine 调用安全；取消返回空串 + nil，只有应用实例没起来或对话框创建失败才报错。
+// 注意：过滤器只给图片后缀且 AllowsOtherFileTypes(false)，SetWorkImage 还会按文件头再校验一次。
 func (s *LibraryService) PickImageFile(title string) (string, error) {
 	app := application.Get()
 	if app == nil {
@@ -169,19 +148,19 @@ func (s *LibraryService) SetWorkImage(ctx context.Context, req WorkImageRequest)
 	if err != nil {
 		return nil, err
 	}
-	// 用户在「更换图片」里主动换了一张新原图：之前裁剪留下的 .orig 备份已经对不上新图，
-	// 删掉它，下次裁剪时再按当前原图重新备份（裁剪接口自己不走这里，备份会保留）。
+	// 主动换新原图时，之前裁剪留下的 .orig 备份已对不上新图，删掉它，
+	// 下次裁剪时按当前原图重新备份（裁剪接口不走这里，备份会保留）。
 	removeWorkImageBackups(s.ensureMeta().CoversDir(), kind, source, workID)
 	return result, nil
 }
 
-// SetWorkImageData 保存前端裁剪导出的图片（2026-12-19 hero/cover 裁剪功能）。
+// SetWorkImageData 保存前端裁剪导出的图片。
 //
 // 流程（与 SetWorkImage 的区别只有「新图字节从 data URL 来」和「先备份原图」）：
 //  1. 校验作品已入库、data URL 合法且是图片、不超过上限；
-//  2. 把**当前** cover / hero 文件复制一份到 covers/ 下 `<规范名>.orig<ext>` 当备份
-//     （已有备份就不覆盖 —— 保留最初的未裁剪原图；外部指针的图也备份进 covers/，
-//     原外部文件本身永远不动）；
+//  2. 把当前 cover / hero 文件复制一份到 covers/ 下 `<规范名>.orig<ext>` 当备份
+//     （已有备份就不覆盖，保留最初的未裁剪原图；外部指针的图也备份进 covers/，
+//     原外部文件本身不动）；
 //  3. 复用 applyCoverImage / applyHeroImage 的 copyInto=true 分支：写规范文件名、
 //     替换指针、清理同作品旧的裁剪产物（清理会跳过 .orig 备份）。
 func (s *LibraryService) SetWorkImageData(ctx context.Context, req WorkImageDataRequest) (map[string]any, error) {
@@ -244,8 +223,7 @@ func (s *LibraryService) SetWorkImageData(ctx context.Context, req WorkImageData
 	return s.applyHeroImage(ctx, source, workID, srcPath, data, suffix, true)
 }
 
-// WorkImageCropSource 给裁剪弹窗同时取「原图」与「当前图」两份裁剪源，供前端显式选择
-// （2026-12-19 用户「裁剪添加使用原图裁剪」+「没有在前端看到接口」→ 弹窗里加原图/当前图选择）：
+// WorkImageCropSource 给裁剪弹窗同时取「原图」与「当前图」两份裁剪源，供前端显式选择：
 //   - originalUrl：covers/ 下 .orig 备份（裁剪前的原图；没有备份时为空串）；
 //   - currentUrl ：当前指针指向的图（可能是裁剪结果，也可能是首次裁剪前的原图；
 //     读不到时为空串，前端用页面正在显示的图兜底）。
@@ -428,8 +406,8 @@ func (s *LibraryService) applyCoverImage(
 	coversDir := s.ensureMeta().CoversDir()
 
 	// 换图前先记下这件作品原来有哪些封面文件：复制模式成功之后要把它们删掉，
-	// 否则 covers/ 里会越积越多张同一作品的封面（用户要求「替换旧图」「旧文件删掉」）。
-	// 指针模式**不删**：那些旧文件可能正是上一张外部指针，或者用户还想留着。
+	// 否则 covers/ 里会越积越多同一作品的封面。
+	// 指针模式不删：那些旧文件可能正是上一张外部指针，或者用户还要留着。
 	oldPaths, err := s.coverFilePaths(ctx, source, workID)
 	if err != nil {
 		return nil, err
@@ -535,12 +513,11 @@ func (s *LibraryService) applyHeroImage(
 		return nil, fmt.Errorf("记录 hero 图位置失败: %w", err)
 	}
 
-	// 指针模式下，covers/ 里那些按命名规则缓存的老 hero 已经没人引用了（指针改指外部
-	// 文件），顺手清掉省空间。**复制模式不用清**：writeHeroImage 内部已经做过
-	// 「写新的 + 删同作品旧的」，这里再来一次会把刚写好的那张也删掉（踩过这个坑）。
-	//
-	// 用户选的图本身就在 covers/ 里时（例如直接挑了上一张 hero），必须把它排除在外；
-	// 这种情况下它的文件名不一定符合 hero_<来源>_<编号> 的规则，所以按绝对路径 keep。
+	// 指针模式下，covers/ 里按命名规则缓存的 hero 已无人引用（指针改指外部文件），
+	// 顺手清掉省空间。注意：复制模式不用清——writeHeroImage 内部已做「写新的 + 删同作品旧的」，
+	// 这里再来一次会把刚写好的那张也删掉。
+	// 用户选的图本身就在 covers/ 里时（如直接挑了上一张 hero），必须排除在外；
+	// 其文件名不一定符合 hero_<来源>_<编号> 规则，所以按绝对路径 keep。
 	if !copyInto {
 		keep := ""
 		if pathInsideDir(srcPath, coversDir) {
@@ -672,14 +649,12 @@ func readUserImage(raw string) ([]byte, string, string, error) {
 	return data, path, suffix, nil
 }
 
-// imageSuffixByContent 只看文件头判断"这是不是图片、是什么格式"。
+// imageSuffixByContent 只看文件头判断是不是图片、是什么格式。
 //
-// 为什么不复用 getmeta.ImageExt：那个函数是给"确定是图、只需要一个后缀"的场景写的，
-// 认不出来时默认回落到 .jpg（下载兜底友好）；拿来做校验会把任何一坨字节都放行，
-// 于是库里的指针指向一个 txt 也能"成功"，页面永远显示不出来。
-//
-// 后缀按真实内容判定而不是按扩展名：用户把 png 存成 .jpg 的文件很多，
-// 用扩展名会让 mimeBySuffix 给出错误的 data URL 类型（浏览器按声明类型解码，可能直接不显示）。
+// 不能复用 getmeta.ImageExt：它面向「确定是图、只需要后缀」的场景，认不出时默认回落 .jpg，
+// 用于校验会把任意字节放行。
+// 后缀按真实内容判定而不是按扩展名：png 存成 .jpg 的文件很常见，
+// 用扩展名会让 mimeBySuffix 给出错误的 data URL 类型，浏览器按声明类型解码可能不显示。
 func imageSuffixByContent(data []byte) string {
 	switch {
 	case len(data) >= 12 && string(data[0:4]) == "RIFF" && string(data[8:12]) == "WEBP":

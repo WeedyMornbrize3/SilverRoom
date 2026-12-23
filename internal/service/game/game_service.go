@@ -1,19 +1,9 @@
 // internal/service/game/game_service.go
 //
-// 游戏启动服务：把「游戏库里的一个作品」和「本机上的游戏程序」接起来。
-//
-// 位置存哪儿：和游戏库元数据**同一张表** —— internal/database/library_repo.go 的
-// library_works.game_path 列（一个作品对应本机一个游戏程序）。没有单开表：
-// 位置的生命周期就和这条库记录绑在一起（删库记录自动消失），重新抓取/重新入库
-// 也不会把它冲掉（Upsert 的 ON CONFLICT SET 刻意不含 game_path）。
-//
-// 为什么单独一个服务而不是塞进 LibraryService：
-// LibraryService 回答「作品是什么」（抓取 / 缓存 / 入库），这里回答
-// 「怎么把游戏跑起来」（定位 exe、校验文件、起进程）。两者依赖的东西不同，
-// 混在一起以后加"启动参数 / 工作目录 / 启动前检查"又得改一个已经很大的服务。
-//
-// 放在独立子包（与 scan 一致）：同一功能域的文件集中在一处，service 根目录
-// 只留跨域编排（TODO / 窗口 / 游戏库 / 对话框）。
+// 游戏启动服务：把游戏库里的作品和本机游戏程序接起来——记录/校验位置、按 steam/exe 方式启动、
+// 查询运行状态、打开游戏文件夹。位置存在 library_works.game_path；计时见 play_time.go，
+// 进程检测见 process_windows.go，启动进程见 launch_windows.go。
+
 package game
 
 import (
@@ -38,11 +28,9 @@ type SteamEnglishNameFetcher interface {
 }
 
 // GameTracker 由截图服务（internal/service/screenshot.ScreenshotService）实现：
-// GameService 在会话观测到游戏进程运行时上报「正在运行的游戏」，会话结束/丢弃/关闭时清除。
-//
-// 用接口回调而不是让 game 包 import screenshot：两个包互相独立，避免循环依赖；
-// 未注入（nil）时所有上报都是空操作。
-// 约束：所有回调都在释放 GameService.mu 之后调用，避免回调实现再间接调回本服务造成死锁。
+// GameService 在会话观测到游戏进程运行时上报正在运行的游戏，会话结束/丢弃/关闭时清除。
+// 用接口回调避免 game 包 import screenshot；未注入（nil）时所有上报都是空操作。
+// 约束：所有回调都在释放 GameService.mu 之后调用，避免回调实现间接调回本服务造成死锁。
 type GameTracker interface {
 	TrackRunningGame(source, workID, title string, pid uint32, exePath string)
 	UntrackRunningGame(source, workID string)
@@ -59,15 +47,12 @@ type GameService struct {
 
 	// running 是「正在运行的游戏」缓存：key = 归一化后的 exe 绝对路径，value = 进程号。
 	//
-	// 用户要求的语义：游戏在运行 → 把路径载入缓存，方便前端轮询实时看状态；
-	// 不再运行且路径还在缓存里 → 移除缓存。缓存只是加速与状态来源，
-	// 每次查询仍会复核进程是否真的还在（PID 可能被系统复用，进程也可能自己退出）。
+	// 缓存只是加速与状态来源；每次查询仍会复核进程是否真的还在（PID 可能被系统复用，进程也可能自己退出）。
 	mu      sync.Mutex
 	running map[string]uint32
 
 	// playSessions 是「正在计时」的游戏会话：key = 来源|编号（见 play_time.go）。
-	// 与 running 共用一把锁；两者语义不同：running 是"进程在不在"，playSessions 是
-	// "这一段时间该记给谁、从什么时候开始算"。
+	// 与 running 共用一把锁；running 表示进程在不在，playSessions 表示这段时长记给谁、从何时起算。
 	playSessions map[string]*playSession
 }
 
@@ -90,8 +75,7 @@ type GamePathState struct {
 	Exists bool   `json:"exists"`
 }
 
-// SetGamePathRequest 是「设置游戏位置」的入参。
-// 可选参数在 Wails 绑定里不好表达，所以统一用结构体（与 FetchWorkRequest 同一风格）。
+// SetGamePathRequest 是「设置游戏位置」的入参；可选参数统一用结构体承载。
 type SetGamePathRequest struct {
 	WorkID string `json:"workId"`
 	Path   string `json:"path"`
@@ -116,10 +100,8 @@ type GameLaunchModeState struct {
 
 // GameLaunchResult 是「启动游戏」的结果。
 //
-// Missing 单独给一个布尔字段（而不是只靠错误字符串）：前端靠它判断
-// 「是位置没设置/文件不在了，需要让用户选一次 exe」还是「启动真的失败了」，
-// 解析中文错误文案来分支太脆。
-//
+// Missing 单独给一个布尔字段（而不是只靠错误字符串）：前端靠它判断是「位置没设置/文件不在了，
+// 需要让用户选一次 exe」还是「启动真的失败了」，不解析中文错误文案来分支。
 // Mode 是这次实际用的启动方式（steam / exe），前端据此显示回执。
 type GameLaunchResult struct {
 	WorkID  string `json:"workId"`
@@ -133,17 +115,15 @@ type GameLaunchResult struct {
 
 // GameStatus 是「这个作品的游戏状态」：位置、文件是否还在、是否正在运行。
 //
-// 前端进入作品详情 / 定时轮询时调它：
-//   - Path 为空        → 还没设置位置（按钮第一次点击去选程序）；
-//   - Exists = false   → 位置记了但 exe 已不在（提示"已删除或变更位置"，启动按钮禁用）；
-//   - Running = true   → 游戏正在运行（按钮显示「运行中」并禁用，防止重复启动）。
+// 前端进入作品详情 / 定时轮询时调用：
+//   - Path 为空      → 还没设置位置（第一次点启动去选程序）；
+//   - Exists = false → 位置记了但 exe 已不在（提示已删除或变更位置，启动按钮禁用）；
+//   - Running = true → 游戏正在运行（按钮显示「运行中」并禁用，防止重复启动）。
 //
 // LaunchMode 是生效的启动方式（steam / exe）：Steam 源默认 steam，其余默认 exe。
 //
-// 最后三个字段是 2026-11-27 加的游玩统计（动作栏直接显示）：
-//   - LastLaunchAt：上一次启动时间，启动时写、退出后保留；
-//   - PlayTimeTotalSeconds：累计运行总时长（**含当前正在跑的这一段**，所以动作栏能实时涨）；
-//   - QuitGameTimeStamp：上一次退出时间（入库时等于添加时间，还没退出过）。
+// LastLaunchAt 是上次启动时间；PlayTimeTotalSeconds 是累计运行总时长（含当前正在跑的这一段）；
+// QuitGameTimeStamp 是上次退出时间（入库时等于添加时间，还没退出过）。
 type GameStatus struct {
 	WorkID     string `json:"workId"`
 	Path       string `json:"path"`
@@ -193,7 +173,7 @@ func (s *GameService) SetPath(ctx context.Context, req SetGamePathRequest) (Game
 // 前端进入作品详情时调一次，之后定时轮询（运行中 ↔ 已退出 要能实时反映）。
 // 运行状态的判定顺序：
 //  1. 路径为空 → 一切都是 false；
-//  2. exe 不在 → 丢掉缓存里的路径，返回 Exists=false（前端提示"已删除或变更位置"）；
+//  2. exe 不在 → 丢掉缓存里的路径，返回 Exists=false；
 //  3. 先查缓存：缓存里有 PID 且该 PID 的映像仍是这个 exe → 运行中；
 //     缓存里的 PID 已失效（进程退出 / PID 被复用）→ 从缓存移除；
 //  4. 缓存没有命中 → 扫一遍系统进程找这个 exe，找到就把路径+PID 载入缓存。
@@ -224,8 +204,7 @@ func (s *GameService) Status(ctx context.Context, workID, source string) (GameSt
 	}
 	status.LaunchMode = resolveLaunchMode(mode, src)
 
-	// 游玩统计先读出来：就算没有位置 / 没在运行，动作栏也要能显示
-	// 「上次启动时间 / 运行总时长」（2026-11-27）。
+	// 游玩统计先读出来：就算没有位置 / 没在运行，动作栏也要能显示上次启动时间与运行总时长。
 	stats, statsErr := s.DB.GetGamePlayStats(ctx, src, status.WorkID)
 	if statsErr == nil {
 		status.QuitGameTimeStamp = formatStatusTime(stats.QuitGameTimeStamp)
@@ -237,15 +216,14 @@ func (s *GameService) Status(ctx context.Context, workID, source string) (GameSt
 		return status, nil
 	}
 	if !gameFileExists(path) {
-		// 文件都没了：缓存里若还留着它，按用户要求移除
+		// 文件都没了：缓存里若还留着它，一并移除
 		s.forgetRunning(path)
 		return status, nil
 	}
 
 	status.Exists = true
-	// 运行状态只认「本应用通过 Launch 启动的会话」（用户 2026-12-21 口径）：
-	// 外部启动完全不接管 —— 不显示运行中、也不计时。没有活动会话时这里不扫描
-	// 任何进程（#75 开销口径）；只有库里留下「未结算会话」特征时才做一次恢复检查。
+	// 运行状态只认「本应用通过 Launch 启动的会话」：外部启动不接管，不显示运行中、也不计时。
+	// 没有活动会话时这里不扫描任何进程；只有库里留下「未结算会话」特征时才做一次恢复检查。
 	key := playSessionKey(src, status.WorkID)
 	if _, ok := s.peekPlaySession(key); !ok && statsErr == nil {
 		// 应用被杀/崩溃留下的未结算会话：quit == lastLaunchAt 是唯一特征。
@@ -283,20 +261,16 @@ func (s *GameService) Status(ctx context.Context, workID, source string) (GameSt
 
 // Launch 启动游戏：按库里记录的启动方式分流。
 //
-//   - steam 方式（Steam 源默认）：跑 steam://rungameid/<appid>，由 Steam 客户端拉起。
-//     这种方式**不需要** game_path —— 游戏装没装、装在哪由 Steam 自己管；
-//   - exe 方式（其它来源默认，或用户手动切回）：用 game_path 起独立进程。
+//   - steam 方式（Steam 源默认）：跑 steam://rungameid/<appid>，由 Steam 客户端拉起，不需要 game_path；
+//   - exe 方式（其它来源默认，或手动切回）：用 game_path 起独立进程。
 //
 // 分支：
 //   - exe 方式下没有记录 / 记录的文件已不存在 → 返回 Started=false、Missing=true、
-//     Message 说明原因（**不报 error**：这是可预期的、需要用户选一次程序的状态，
-//     前端据此弹选择框）；
-//   - 有文件但进程起不来（权限/损坏/被拦截）→ 返回 error，前端按失败提示；
+//     Message 说明原因（不报 error，由前端弹选择框）；
+//   - 有文件但进程起不来（权限/损坏/被拦截）→ 返回 error；
 //   - 成功 → Started=true，exe 方式还会把 PID 载入运行缓存。
 //
-// 启动实现见 launch_windows.go：exe 用独立进程 + 工作目录设为 exe 所在目录
-// （很多游戏按相对路径找资源，不设工作目录会找不到 pak/存档）；
-// Steam URL 交给系统默认协议处理器（ShellExecute "open"）。
+// 启动实现见 launch_windows.go：exe 用独立进程且工作目录设为 exe 所在目录；Steam URL 交给系统协议处理器。
 func (s *GameService) Launch(ctx context.Context, workID, source string) (GameLaunchResult, error) {
 	result := GameLaunchResult{WorkID: strings.ToUpper(strings.TrimSpace(workID))}
 	if result.WorkID == "" {
@@ -330,9 +304,8 @@ func (s *GameService) Launch(ctx context.Context, workID, source string) (GameLa
 		if appID == "" {
 			return result, fmt.Errorf("作品编号 %q 不是有效的 Steam appid", result.WorkID)
 		}
-		// 2026-12-21 #91：Steam 方式没有 PID，需要本机 exe 当「监控对象」才能知道游戏何时
-		// 启动/退出并计时。库里没记（或记的 exe 已不存在）就现场按 appid 找安装目录并递归
-		// 挑最匹配的主程序（用户口径：安装目录没有 exe 时递归找最匹配游戏名的 exe）。
+		// Steam 方式没有 PID，需要本机 exe 当监控对象才能判断游戏何时启动/退出并计时。
+		// 库里没记（或记的 exe 已不存在）就现场按 appid 找安装目录并递归挑最匹配的主程序。
 		if strings.TrimSpace(path) == "" || !gameFileExists(path) {
 			if folder := s.resolveSteamGameFolder(ctx, result.WorkID, ""); folder != "" {
 				if picked, perr := scan.PickGameExecutable(ctx, folder, filepath.Base(folder)); perr == nil && picked != "" {
@@ -354,7 +327,7 @@ func (s *GameService) Launch(ctx context.Context, workID, source string) (GameLa
 			return result, nil
 		}
 		result.Message = fmt.Sprintf("已请求 Steam 启动游戏（%s）", url)
-		// 开始计时（2026-11-27）：Steam 方式没有 PID；watcher 扫描这个监控 exe，
+		// 开始计时：Steam 方式没有 PID；watcher 扫描这个监控 exe，
 		// 看到进程后按进程创建时间校准起点，进程消失时结算。
 		s.beginPlaySession(src, result.WorkID, time.Now(), path, 0)
 		return result, nil
@@ -387,7 +360,7 @@ func (s *GameService) Launch(ctx context.Context, workID, source string) (GameLa
 // OpenGameFolder 在资源管理器里打开这个作品的游戏文件夹（有 exe 时选中 exe）。
 //
 // 位置来源：
-//   - Steam 源：先用 appid 读本机 appmanifest 得到 <库>\steamapps\common\<installdir>；
+//   - Steam 源：先用 appid 读本机 appmanifest 得到 <库>\\steamapps\\common\\<installdir>；
 //     manifest 找不到时用 Steam 商店接口的英文名去匹配 common 下的文件夹名；
 //   - 其它源：用库里记录的 game_path（exe）的所在目录。
 //
@@ -527,8 +500,7 @@ func sourceOrDefault(source string) string {
 	return source
 }
 
-// defaultLaunchMode 按来源取默认启动方式（用户 2026-11-23 要求）：
-// Steam 来源默认跑 steam://rungameid/<appid>（不依赖本地 exe），其它来源只能跑本地程序。
+// defaultLaunchMode 按来源取默认启动方式：Steam 来源默认跑 steam://rungameid/<appid>（不依赖本地 exe），其它来源跑本地程序。
 func defaultLaunchMode(source string) string {
 	if source == database.SourceSteam {
 		return database.LaunchModeSteam
@@ -569,10 +541,8 @@ func steamRunGameURL(appID string) string {
 	return "steam://rungameid/" + appID
 }
 
-// normalizeGamePath 把用户给的路径变成可靠的绝对路径，并校验它确实是一个存在的文件。
-//
-// 为什么一定要 Abs + Clean：启动进程的工作目录是可执行文件所在目录（开发态是仓库根），
-// 相对路径换一个上下文就失效；库里应该只存不依赖 cwd 的绝对路径。
+// normalizeGamePath 把入参路径转成绝对路径，并校验它确实是一个存在的文件。
+// 注意：必须存绝对路径；启动进程时工作目录是 exe 所在目录，相对路径换上下文就失效。
 func normalizeGamePath(raw string) (string, error) {
 	path := strings.TrimSpace(raw)
 	if path == "" {

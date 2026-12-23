@@ -2,6 +2,7 @@
 
 // 把当前可执行文件登记为 silverroom:// 自定义协议的处理程序（HKCU，无需管理员权限）。
 // 浏览器跳到 silverroom://callback?code=... 时会启动 SilverRoom.exe 并把回调 URL 作为参数传入。
+
 package service
 
 import (

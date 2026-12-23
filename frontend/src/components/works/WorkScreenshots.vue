@@ -1,11 +1,6 @@
 <!-- frontend/src/components/works/WorkScreenshots.vue
-     /works 的「截图」tab（2026-12-22 用户 #76 / #56）：
-       · 列出当前作品的本地截图（后端按作品标题归档在 <图片>\SilverRoom\<标题>\）；
-       · 缩略图网格 + 点击打开灯箱（FLIP 从缩略图放大到居中，左右切换 / 页码 / 删除 / Esc）；
-       · 顶部动作：刷新、打开文件夹；空态说明「启动游戏后按 F11」。
-     灯箱交互口径参考 ui_design 知识库「图片灯箱」：
-       FLIP 300ms cubic-bezier(.2,.8,.25,1)，关闭反向 240ms ease-in，
-       切图 180ms 淡入，遮罩纯黑淡入，图标用 SVG，Esc / ← / →，关闭后焦点还给缩略图。 -->
+     /works 的「截图」tab：列出当前作品的本地截图（后端按作品标题归档在 <图片>\SilverRoom\<标题>\）；缩略图网格 + 灯箱（FLIP 300ms，关闭反向 240ms，
+     切图 180ms 淡入；左右 / 页码 / 删除 / Esc，关闭后焦点还给缩略图）；顶部动作：刷新、打开文件夹。 -->
 <template>
   <div class="work-shots">
     <StatsCard icon="i-lucide-images" title="游戏截图">
@@ -385,7 +380,7 @@ function stepLightbox(delta: number) {
   }
 }
 
-/** 删除当前这张（n-popconfirm 确认后调用） */
+/** 删除当前这张（行内确认条确认后调用） */
 async function deleteCurrent() {
   const item = currentItem.value
   if (!item) return

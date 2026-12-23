@@ -1,14 +1,6 @@
 <!-- frontend/src/components/meta/MetaPager.vue
-     分页条（2026-11-24 按 shadcn-vue 的 Pagination 重新设计，并取代此前那套自定义逻辑）：
-       · 结构完全照 shadcn：上一页（chevron-left + 文字）→ 页码组（gap-1）→ 下一页（文字 + chevron-right）；
-       · 当前页 = 描边按钮（shadcn 的 variant="outline"），其余页 = 幽灵按钮（variant="ghost"）；
-       · 省略号用 MoreHorizontal 图标（lucide 里叫 ellipsis），首尾固定、当前页两侧各留 1 页；
-       · **不再有**「共 N 个结果」、跳页输入、前 3/后 3 的旧窗口逻辑（用户 2026-11-24 要求忽略旧逻辑）；
-       · 不再用 `v-if="pageCount > 1"` 隐藏 —— 只有 1 页时也显示（前后按钮禁用），
-         避免「结果有、分页却不见」的观感问题。
-     状态仍在 stores/metaStore.ts（candidatePage / setCandidatePage），这里只 emit 目标页码。
-     实现用 naive 的 n-button（项目控件统一 naive），shadcn 的 outline 外观通过内联
-     覆盖 --n-* 变量实现（naive 的主题变量是内联 cssVars，外部 class 覆盖不掉）。 -->
+     分页条（照 shadcn Pagination）：上一页/页码组/下一页 + 跳页输入；1 页时也显示（前后按钮禁用）。
+     状态在 frontend/src/stores/metaStore.ts（candidatePage / setCandidatePage），这里只 emit 目标页码。 -->
 <template>
   <nav class="flex flex-wrap items-center justify-center gap-x-3 gap-y-2" aria-label="分页">
     <div class="flex items-center gap-1">
@@ -54,7 +46,7 @@
       </n-button>
     </div>
 
-    <!-- 跳页（用户 2026-11-24 要求恢复）：输入页码后回车或点「跳转」 -->
+    <!-- 跳页：输入页码后回车或点「跳转」 -->
     <form class="flex items-center gap-1.5 text-sm text-tertiary" @submit.prevent="jump">
       <label :for="jumpId">跳至</label>
       <n-input

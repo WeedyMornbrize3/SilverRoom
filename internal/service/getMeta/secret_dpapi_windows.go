@@ -1,7 +1,10 @@
 //go:build windows
 
-// DPAPI 加解密：用 Windows 当前用户的密钥保护授权凭据（clientSecret / accessToken /
-// refreshToken / idToken）。同一台电脑的同一 Windows 用户才能解密；换用户或换机器会解密失败。
+// internal/service/getMeta/secret_dpapi_windows.go
+//
+// DPAPI 加解密：用 Windows 当前用户的密钥保护授权凭据（clientSecret / accessToken / refreshToken / idToken）。
+// 注意：同一台电脑的同一 Windows 用户才能解密；换用户或换机器会解密失败。
+
 package getmeta
 
 import (

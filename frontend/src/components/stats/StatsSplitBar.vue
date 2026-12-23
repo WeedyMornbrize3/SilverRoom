@@ -1,19 +1,6 @@
 <!-- frontend/src/components/stats/StatsSplitBar.vue
-     数据分析页卡片之间的分割条（2026-11-28 用户要求
-     「参考work的split 样式 用来排布不同卡片之间的大小」「可以通过split调整排布」）。
-
-     与 /works 那条 WorksSplitBar 同源（保持一致手感）：
-       · 线本身 1px（宽度/高度由 n-split 的 resize-trigger-size 决定，这里不自己设）；
-       · 静息**透明**、与页面底色一致，视觉上不切断卡片氛围；
-       · hover / 拖动中亮成品牌文字色，告诉使用者「这里能拖」；
-       · 1px 太细抓不住，用伪元素向两侧各外扩 4px（共 9px）做热区。
-
-     与 /works 的差别：那里只有竖线，这里支持两个方向 ——
-       · horizontal（默认）：横线，分隔**上下**两块，拖动改高度（row-resize）；
-       · vertical：竖线，分隔**左右**两块，拖动改宽度（col-resize）。
-
-     为什么两端不做留白/圆角：全站卡片是直角的，分割线也应当贯通整宽，
-     加圆角会变成"胶囊"这种装饰物，与 Flat Design 的层级表达冲突。 -->
+     数据分析页卡片之间的分割条：1px 线 + 两侧外扩 4px 热区，hover/拖动亮成品牌文字色。
+     支持 horizontal（横向，改高度）与纵向（竖线，改宽度）两种方向；关联：frontend/src/views/StatsPage.vue。 -->
 <template>
   <span
     class="stats-split-bar"

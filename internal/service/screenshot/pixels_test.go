@@ -1,3 +1,7 @@
+// internal/service/screenshot/pixels_test.go
+//
+// 像素处理测试：BGRA 转 RGBA、越界裁剪、空画面判定。
+
 package screenshot
 
 import (

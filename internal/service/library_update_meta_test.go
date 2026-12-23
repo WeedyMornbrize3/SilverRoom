@@ -5,6 +5,7 @@
 //   - 公共列跟着 raw_json 一起变（游戏库列表、详情页读的是列）；
 //   - 本地信息不被冲掉：封面指针、game_path、launch_mode；
 //   - 编号不可改、名称不可清空、未入库的作品不能编辑。
+
 package service
 
 import (

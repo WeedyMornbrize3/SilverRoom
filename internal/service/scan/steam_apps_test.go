@@ -1,11 +1,8 @@
 // internal/service/scan/steam_apps_test.go
 //
-// Steam 源的两项本地能力：
-//   - 按 appmanifest 列出已安装游戏（appid / 名称 / 安装目录 / 库根）；
-//   - 在 appcache\librarycache\<appid>\ 里递归找 600x900 / capsule 封面。
-//
-// 注册表在单测里没法伪造，所以测的是「找到 Steam 之后」的那一半，用真实临时目录，
-// 不 mock 文件系统（与 steam_test.go 同一套路）。
+// Steam 源本地能力测试：按 appmanifest 列出已安装游戏、在 librarycache 下递归找封面与 hero 图。
+// 注册表在单测里没法伪造，测的是找到 Steam 之后的那一半，用真实临时目录，不 mock 文件系统。
+
 package scan
 
 import (
@@ -34,7 +31,7 @@ func writeAppManifest(t *testing.T, steamappsDir, appID, name, installDir, state
 }
 
 // TestReadSteamAppManifest 锁住 appmanifest 的解析口径：StateFlags 按位判「已安装」
-// （6 也是已安装，实测 R.E.P.O. 就是 6），安装目录为空/未安装完成的要拒掉。
+// （位可能同时带「待更新」值），安装目录为空/未安装完成的要拒掉。
 func TestReadSteamAppManifest(t *testing.T) {
 	steamRoot := t.TempDir()
 	libraryRoot := t.TempDir()
@@ -124,13 +121,13 @@ func TestScanSteamAppsFromRootsCancelled(t *testing.T) {
 	}
 }
 
-// TestSteamCoverImageInRoots 用户要求的封面规则：按 appid 找目录 → 递归找文件名含
-// 600x900 或 capsule 的图片；同档优先中文版；没有目录/没有图都返回空串（不报错）。
+// TestSteamCoverImageInRoots 封面规则：按 appid 找目录 → 递归找文件名含 600x900 或 capsule 的图片；
+// 同档优先中文版；没有目录/没有图都返回空串（不报错）。
 func TestSteamCoverImageInRoots(t *testing.T) {
 	steamRoot := t.TempDir()
 	cacheRoot := filepath.Join(steamRoot, "appcache", "librarycache")
 
-	// ① 有 600x900 的中文版 + 英文版 + 一张 header（header 不该被选）
+	// 有 600x900 的中文版 + 英文版 + 一张 header（header 不该被选）
 	appDir := filepath.Join(cacheRoot, "1229490")
 	writeFile(t, filepath.Join(appDir, "header.jpg"), "header")
 	writeFile(t, filepath.Join(appDir, "library_600x900.jpg"), "en")
@@ -144,7 +141,7 @@ func TestSteamCoverImageInRoots(t *testing.T) {
 		t.Errorf("应优先中文版 600x900，实际 %q", got)
 	}
 
-	// ② 只有嵌套目录里的 capsule → 也要递归找到
+	// 只有嵌套目录里的 capsule → 也要递归找到
 	capsuleDir := filepath.Join(cacheRoot, "3527290")
 	writeFile(t, filepath.Join(capsuleDir, "logo.png"), "logo")
 	writeFile(t, filepath.Join(capsuleDir, "assets", "deep", "library_capsule.jpg"), "capsule")
@@ -157,12 +154,12 @@ func TestSteamCoverImageInRoots(t *testing.T) {
 		t.Errorf("应递归找到 capsule，实际 %q", got)
 	}
 
-	// ③ 没有对应 appid 目录 → 空串（用户要求：没有文件夹就不用图像）
+	// 没有对应 appid 目录 → 空串（没有文件夹就不用图像）
 	if got, err = steamCoverImageInRoots(context.Background(), []string{steamRoot}, "9999999"); err != nil || got != "" {
 		t.Errorf("没有目录时应返回空串，实际 %q err=%v", got, err)
 	}
 
-	// ④ 目录存在但没有 600x900/capsule 图 → 空串
+	// 目录存在但没有 600x900/capsule 图 → 空串
 	emptyDir := filepath.Join(cacheRoot, "777")
 	writeFile(t, filepath.Join(emptyDir, "header.jpg"), "header")
 	if got, err = steamCoverImageInRoots(context.Background(), []string{steamRoot}, "777"); err != nil || got != "" {
@@ -170,13 +167,13 @@ func TestSteamCoverImageInRoots(t *testing.T) {
 	}
 }
 
-// TestSteamHeroImageInRoots 用户要求的背景图规则：按 appid 找目录 → 递归找文件名含 hero
-// 的图片（排除 blur 模糊占位与 logo）；没有目录/没有图都返回空串（前端退回 API 预览图）。
+// TestSteamHeroImageInRoots 背景图规则：按 appid 找目录 → 递归找文件名含 hero 的图片
+// （排除 blur 模糊占位与 logo）；没有目录/没有图都返回空串（前端退回 API 预览图）。
 func TestSteamHeroImageInRoots(t *testing.T) {
 	steamRoot := t.TempDir()
 	cacheRoot := filepath.Join(steamRoot, "appcache", "librarycache")
 
-	// ① 英文 + 中文 + 模糊版 + 600x900 封面：选中文正式版，blur/封面都不能选
+	// 英文 + 中文 + 模糊版 + 600x900 封面：选中文正式版，blur/封面都不能选
 	appDir := filepath.Join(cacheRoot, "1229490")
 	writeFile(t, filepath.Join(appDir, "library_hero.jpg"), "en")
 	writeFile(t, filepath.Join(appDir, "library_hero_schinese.jpg"), "cn")
@@ -191,7 +188,7 @@ func TestSteamHeroImageInRoots(t *testing.T) {
 		t.Errorf("应优先中文版 library_hero，实际 %q", got)
 	}
 
-	// ② 只有嵌套目录里的 hero → 也要递归找到（Steam 会把它放在 hash 子目录里）
+	// 只有嵌套目录里的 hero → 也要递归找到（Steam 会把它放在 hash 子目录里）
 	deepDir := filepath.Join(cacheRoot, "3241660")
 	writeFile(t, filepath.Join(deepDir, "c74ee023", "library_hero.jpg"), "deep")
 	writeFile(t, filepath.Join(deepDir, "0792bd65", "logo.png"), "logo")
@@ -204,12 +201,12 @@ func TestSteamHeroImageInRoots(t *testing.T) {
 		t.Errorf("应递归找到 hero，实际 %q", got)
 	}
 
-	// ③ 没有对应 appid 目录 → 空串
+	// 没有对应 appid 目录 → 空串
 	if got, err = steamHeroImageInRoots(context.Background(), []string{steamRoot}, "9999999"); err != nil || got != "" {
 		t.Errorf("没有目录时应返回空串，实际 %q err=%v", got, err)
 	}
 
-	// ④ 目录里只有 blur 与 600x900 封面 → 空串（不能拿模糊图/竖版封面当背景）
+	// 目录里只有 blur 与 600x900 封面 → 空串（不能拿模糊图/竖版封面当背景）
 	onlyBlurDir := filepath.Join(cacheRoot, "777")
 	writeFile(t, filepath.Join(onlyBlurDir, "library_hero_blur.jpg"), "blur")
 	writeFile(t, filepath.Join(onlyBlurDir, "library_600x900.jpg"), "cover")

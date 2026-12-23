@@ -1,11 +1,8 @@
-// 本文件把 package getmeta 的抓取能力包装成一个 Wails 服务，
-// 供前端「测试」页的接口测试卡片调用。
+// internal/service/getMeta/meta_service.go
 //
-// 它是**薄包装**：解析逻辑全在 getFromDlsite.go，这里只做
-// 「搜索 / 抓取 → 落盘图片 → 原样交给前端」这三件事。
-//
-// 数据刻意**不做二次加工**：FetchWork 返回的就是 DLsiteWork 的 json 编码，
-// 前端直接展示原始字段，方便对着页面核对解析结果。
+// Wails 服务包装：把 getmeta 的抓取能力暴露给前端，只做搜索 / 抓取 / 图片落盘，
+// 解析逻辑见 internal/service/getMeta/getFromDlsite.go；返回数据是 DLsiteWork 的 json 编码，不做二次加工。
+
 package getmeta
 
 import (
@@ -38,8 +35,7 @@ type MetaApiService struct {
 }
 
 // NewMetaApiService 创建服务。
-// 注意：不用 Wails 的默认构造逻辑，因为在 main.go 里直接 &MetaApiService{} 会漏掉
-// meta 字段（Go 不会调用 NewMetaApiService），所以额外用 ensure() 兜底。
+// 注意：main.go 直接构造 &MetaApiService{} 时 meta 字段为空，各入口通过 ensure() 懒初始化。
 func NewMetaApiService() *MetaApiService {
 	return &MetaApiService{meta: NewMetaService()}
 }
@@ -114,12 +110,10 @@ func (s *MetaApiService) FetchWork(ctx context.Context, req WorkRequest) (any, e
 
 // SearchWorks 搜索作品：
 //   - 关键词里含 RJ/RE/VJ 编号 → 按编号精确抓详情（kind = "id"），并附带该关键词的搜索结果列表
-//   - 否则 → 模糊搜索，返回**第 page 页**候选（kind = "keyword"），不自动抓详情
+//   - 否则 → 模糊搜索，返回第 page 页候选（kind = "keyword"），不自动抓详情
 //
-// 分页：DLsite 每页固定 30 条（per_page 改大无效，实测 60/120 也只回 30），
+// 分页：DLsite 每页固定 30 条（per_page 改大无效，传 60/120 也只回 30），
 // 所以这里显式收 page 参数并回 PageCount —— 前端翻到哪页才取哪页，结果总数因此不受 30 限制。
-//
-// 这样测试页能一次看到「搜索返回了什么」和「详情解析出了什么」。
 func (s *MetaApiService) SearchWorks(ctx context.Context, keyword string, page int) (*searchResponse, error) {
 	svc := s.ensure()
 	keyword = strings.TrimSpace(keyword)
@@ -173,7 +167,7 @@ func (s *MetaApiService) SearchWorks(ctx context.Context, keyword string, page i
 		}
 		return resp, nil
 	}
-	// 名称搜索不自动抓详情：候选可能有多个，由用户决定看哪个。
+	// 名称搜索不自动抓详情：候选可能有多个，由调用方决定查看哪个。
 	resp.Message = fmt.Sprintf(
 		"第 %d / %d 页（每页 %d 个，共 %d 个结果）",
 		page, resp.PageCount, searchPerPage, resp.Total,
@@ -182,9 +176,7 @@ func (s *MetaApiService) SearchWorks(ctx context.Context, keyword string, page i
 }
 
 // DownloadCover 下载封面并保存到工作目录的相对路径 covers/ 下，返回落盘信息。
-//
-// 格式策略（2026-11-16 用户要求）：**不引入图像编码库**，下载时优先探测同名 .webp
-// 档位（DLsite 通常有，体积更小）；服务器没有就回落到原图，原样保存。
+// 注意：不引入图像编码库；下载时优先探测同名 .webp 档位，服务器没有就回落到原图，原样保存。
 func (s *MetaApiService) DownloadCover(ctx context.Context, workID, coverURL string) (map[string]any, error) {
 	return s.DownloadCoverForSource(ctx, database.SourceDLsite, workID, coverURL)
 }
@@ -226,9 +218,8 @@ func (s *MetaApiService) DownloadCoverForSource(ctx context.Context, source, wor
 
 	absPath, _ := filepath.Abs(savedPath)
 
-	// 把这次落地位置写进游戏库：以后要显示本地封面/找文件，直接查库，
-	// 不必再猜文件名（重名会加 -2 / -3，猜不出来）。
-	// 记录失败只打日志：图已经存好了，不该因为记账失败让用户重下一遍。
+	// 把落地位置写进游戏库，显示本地封面 / 找文件时直接查库，不必猜带 -2 / -3 后缀的文件名。
+	// 记录失败只打日志：图片已保存，不因记账失败导致重下。
 	if s.DB != nil {
 		record := &model.CoverFile{
 			Source:   normalizedSource,
@@ -265,24 +256,15 @@ func (s *MetaApiService) CoversDir() string {
 	return abs
 }
 
-// CacheCover 把**搜索结果缩略图**缓存到 cache/ 并返回 data URL（给 <img> 直接用）。
-//
-// 为什么要缓存：DLsite 的封面直链在 webview 里不一定加载得出来（Referer/成人确认），
-// 而搜索候选只是一排小图，落一份到本地最稳；目录不存在就建。
-// 已缓存过的作品**不再联网**：文件名固定 <来源>_<编号>_cover.<ext>（缓存语义，允许覆盖，
-// 不像 covers 那样加 -2 后缀 —— 那是"存档"，一份都不能丢）。
-// 下载同样优先探测 .webp 版本（用户要求本机图片尽量用 webp），拿不到就回落到原图。
-//
-// 2026-12-23：此前只认 DLsite 编号（NormalizeDLsiteID），其他来源的候选缩略图根本不会
-// 被缓存，只能在前端直连远端图；而入库前的 /works 详情页也没有本地封面可读。
-// 现在带来源参数，所有来源统一走后端缓存这一条链路。
+// CacheCover 把搜索结果缩略图缓存到 cache/ 并返回 data URL（给 <img> 直接用）。
+// 已缓存过的作品不再联网；文件名固定 <来源>_<编号>_cover.<ext>（缓存语义，允许覆盖，
+// 与 covers/ 重名加 -2 后缀的存档语义不同）；下载优先探测 .webp，拿不到就回落原图。
 func (s *MetaApiService) CacheCover(ctx context.Context, workID, coverURL string) (string, error) {
 	return s.cacheCover(ctx, database.SourceDLsite, workID, coverURL)
 }
 
 // CacheCoverForSource 与 CacheCover 相同，但按来源区分缓存文件名（dlsite / steam /
-// vndb / bangumi / hikarinagi）。所有来源共用 cache/ 目录，文件名带来源前缀，
-// 避免「Steam appid 17」和「VNDB v17」或「Hikarinagi 54」互相串图。
+// vndb / bangumi / hikarinagi）。所有来源共用 cache/ 目录，文件名带来源前缀，避免不同来源的同号作品串图。
 func (s *MetaApiService) CacheCoverForSource(ctx context.Context, source, workID, coverURL string) (string, error) {
 	return s.cacheCover(ctx, source, workID, coverURL)
 }
@@ -371,9 +353,7 @@ func ClearCacheDir() error {
 // ===== 缓存目录统计 / 手动清理（设置页用）=====
 
 // CacheInfo 扫描 cache/，返回文件数、总占用字节与目录绝对路径。
-//
-// 设置页进入时调一次，把占用显示在「清理缓存」旁边（用户要求）。
-// 只做一次目录遍历，不联网、不建目录：cache/ 不存在就是 0（缓存还没产生过）。
+// 只做一次目录遍历，不联网、不建目录：cache/ 不存在就是 0。
 func (s *MetaApiService) CacheInfo() (map[string]any, error) {
 	stat, err := scanCacheDir()
 	if err != nil {
@@ -392,7 +372,7 @@ func (s *MetaApiService) CacheInfo() (map[string]any, error) {
 
 // ClearCache 手动清空 cache/（目录保留），返回这次删掉的文件数与字节数。
 //
-// 与退出时的自动清理（ClearCacheDir）共用同一份删除逻辑；区别只是这里要把
+// 与退出时的自动清理（ClearCacheDir）共用同一套清理逻辑；区别只是这里要把
 // "删了多少"报给前端，好让设置页立刻显示新的占用。删完再扫一次，
 // 用差值作准（有文件删不掉时前端能看到剩余量）。
 func (s *MetaApiService) ClearCache() (map[string]any, error) {
@@ -500,12 +480,9 @@ func toRawMap(v any) (map[string]any, error) {
 	return out, nil
 }
 
-// FetchImagePreferringWebP 下载图片字节，**优先同名 .webp 档位**（2026-11-27 用户要求
-// 「所有图片尽量改为 webp」），拿不到再回落原图。
-//
-// 给 hero 图缓存用（封面下载内部用的是同一个 fetchImagePreferringWebP）：
-// 探测只发一次请求、失败静默回落，不会因为多探一次让整张图失败。
-// 返回的 ext 是图片真实内容的类型（.webp / .jpg / .png ...）。
+// FetchImagePreferringWebP 下载图片字节，优先同名 .webp 档位，拿不到再回落原图。
+// 给 hero 图缓存用（封面下载内部用的是同一个 fetchImagePreferringWebP）；
+// 探测只发一次请求、失败静默回落。返回的 ext 是图片真实内容的类型（.webp / .jpg / .png ...）。
 //
 //wails:ignore
 func (s *MetaApiService) FetchImagePreferringWebP(ctx context.Context, rawURL string) ([]byte, string, error) {
@@ -583,7 +560,7 @@ func ImageExt(data []byte) string {
 }
 
 // imageExt 决定文件后缀：真实内容 > Content-Type > URL 后缀 > 默认 .jpg。
-// 硬编码 jpg 是错的（存在 webp 封面，实测 RJ01721474 就有 webp 档位）。
+// 注意：不能硬编码 .jpg（存在 webp 封面）。
 func imageExt(rawURL, contentType string, data []byte) string {
 	switch {
 	case len(data) >= 12 && bytes.Equal(data[0:4], []byte("RIFF")) && bytes.Equal(data[8:12], []byte("WEBP")):

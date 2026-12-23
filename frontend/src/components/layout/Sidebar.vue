@@ -1,32 +1,29 @@
+<!-- frontend/src/components/layout/Sidebar.vue -->
+<!-- 侧边栏：品牌区、折叠开关与上下两组 n-menu 导航。
+     关联：frontend/src/stores/Sidebar.ts、frontend/src/components/layout/SidebarBrand.vue、frontend/src/styles/naiveTheme.ts 的 Menu 段。 -->
 <template>
   <aside class="sidebar" :style="{ width: sidebarStore.sidebarWidth + 'px' }">
     <!-- 顶部：品牌区（仅展开态）+ 折叠开关
-         用户 2026-11-28：「侧边栏的 ui 图标不再是特殊的正方形按钮，改用正常元素折叠 ui 替代；
-         在侧边栏展开时才显示 logo」「sideBar css 折叠栏与其他 ui 保持统一」
-         「去掉折叠栏 ui 底部 border，hover 样式与 router 排列 ui 一致，大小一致」
-         「加入折叠渐变 Collapse Transition」——
          · 折叠控件 = router 内容区里那些图标/文字按钮的同一套口径：n-button quaternary
            + size="small"（28px 高、12px 字、transparent 底、hover 浮出 --n-color-hover）、
-           **方角**（与全站卡片/按钮 0–4px 圆角一致），不再是特殊的大圆钮；
+            **方角**（与全站卡片/按钮 0–4px 圆角一致）；
          · 与品牌区共用菜单项那一行：左内边距 12px（+ nav 的 8px = 20px 起点，
-           与菜单图标同一条竖线）、行高 40px；
-         · 不再画底部 border（用户要求去掉），靠间距与菜单分节，不额外加线；
+           与菜单图标同一条竖线）、行高 50px；
+         · 不画底部 border，靠间距与菜单分节；
          · logo/名称的显示/隐藏走 naive 的 n-collapse-transition（高度+透明度渐变），
-           折叠不再是硬切。 -->
+           不靠 v-if 硬切。 -->
     <div class="sidebar-top" :class="{ 'sidebar-top--collapsed': sidebarStore.isCollapsed }">
-      <!-- naive 的折叠渐变（用户 2026-11-28：「加入折叠渐变 Collapse Transition」）：
+      <!-- naive 的折叠渐变：
            高度 + 透明度一起过渡，比 v-if 硬切自然；里面的品牌区宽度跟着容器走。 -->
       <n-collapse-transition :show="!sidebarStore.isCollapsed" class="sidebar-brand-slot">
         <SidebarBrand />
       </n-collapse-transition>
 
-      <!-- 折叠按钮（2026-11-28）：
-           · 去掉折叠态 hover 提示栏（原外套 n-tooltip，已移除；aria-label 仍在）；
+      <!-- 折叠按钮：
+           · 不套 n-tooltip（aria-label 仍在）；
            · 变体 = **quaternary**：这是站内**图标按钮**的统一口径（标题栏的最小化/
              最大化/关闭、设置页的主题切换、动作栏右侧那两颗图标钮都是它），
-             悬停浮出 --n-color-hover（= bg-hover token）的圆角底色。
-             （用户 2026-11-28「hover 背景」——之前用 text 变体是无底色，
-              那是卡片 header 里**文字按钮**的口径，图标按钮不该跟它一致。） -->
+             悬停浮出 --n-color-hover（= bg-hover token）的圆角底色。 -->
       <n-button
         quaternary
         size="small"
@@ -37,8 +34,7 @@
       >
         <template #icon>
           <!-- 图标尺寸跟 router 内容区同档：卡片 header 的标题图标是 .icon-md(20px)，
-               菜单图标也是 20px —— 折叠按钮原来用 icon-xs(14px) 明显偏小
-               （2026-11-28 用户「hover css 与 ui 大小检查」实测发现）。 -->
+               菜单图标也是 20px。 -->
           <span
             :class="sidebarStore.isCollapsed ? 'i-lucide-panel-left-open' : 'i-lucide-panel-left-close'"
             class="icon-md"
@@ -48,10 +44,9 @@
       </n-button>
     </div>
 
-    <!-- 上导航
-         2026-11-25 起交给 naive 的 n-menu（用户要求「改用 naive ui 样式和逻辑」）：
+    <!-- 上导航：交给 naive 的 n-menu，
          选中态 = 当前路由、折叠态只留图标并在 hover 时弹 tooltip、项间距/圆角/配色
-         全部由 naive 的 Menu 主题驱动（见 styles/naiveTheme.ts 的 Menu 段）。 -->
+         全部由 naive 的 Menu 主题驱动（见 frontend/src/styles/naiveTheme.ts 的 Menu 段）。 -->
     <nav class="sidebar-nav-top" aria-label="主导航">
       <n-menu v-bind="menuProps" :options="menuItemsUp" />
     </nav>
@@ -90,16 +85,16 @@ const ICON_SIZE = 20
  */
 const MENU_COLLAPSED_WIDTH = 56
 
-/** 展开态项左内边距：8px 容器内边距 + 12px，与换之前自绘 item 的 px-4 对齐 */
+/** 展开态项左内边距：8px 容器内边距 + 12px */
 const MENU_INDENT = 12
 
 // 上导航菜单项（从上到下排列）
-// 注意：**作品库（/works）刻意不出现在侧栏** —— 它只从游戏库点封面进入
-// （见 views/LibraryPage.vue 的 openWork），免得导航里出现两个"库"让人分不清。
+// 注意：**作品库（/works）刻意不放进侧栏** —— 它只从游戏库点封面进入
+// （见 frontend/src/views/LibraryPage.vue 的 openWork），免得导航里出现两个"库"让人分不清。
 const menuItemsUp: MenuOption[] = [
   { path: '/', label: '首页', icon: 'i-lucide-house' },
   { path: '/library', label: '游戏库', icon: 'i-lucide-gamepad-2' },
-  // 数据分析（2026-11-28）：柱状图图标，与「游戏库」图标同档（20px icon-md）
+  // 数据分析：柱状图图标，与「游戏库」图标同档（20px icon-md）
   { path: '/stats', label: '数据分析', icon: 'i-lucide-chart-column' },
   { path: '/todo', label: 'TODO', icon: 'i-lucide-list-todo' },
 ].map(toMenuOption)
@@ -112,15 +107,13 @@ const menuItemsDown: MenuOption[] = [
 /**
  * MenuItem → n-menu 的 option。
  *
- * ⚠️ **刻意不设 `label`**（2026-11-28 用户要求「折叠状态下的 hover 提示栏去掉」）：
- *    naive 的菜单折叠 tooltip 是这么来的（node_modules/naive-ui/es/menu/src/）：
- *      utils.mjs:  title = rawNode.title || rawNode[labelField]   ← label 会自动变成 title
- *      MenuOption: <n-tooltip :disabled="!dropdownEnabled || title === undefined">
+ * 注意：**刻意不设 `label`**：
+ *    naive 的菜单折叠 tooltip 由 label 派生（label 会自动变成 title），
  *    也就是说：只要给了 `label`，折叠态就必然弹一个显示标题的 tooltip。
  *    不设 label → title 为 undefined → tooltip 自然 disabled，浮层就没了。
  *
  *    文字改由 **menuProps 上的 `renderLabel`** 渲染（注意：这是 n-menu 的 props，
- *    不是 option 的字段；写在 option 里不会生效，实测菜单会变成纯图标）。
+ *    不是 option 的字段；写在 option 里不会生效，菜单会变成纯图标）。
  *
  * icon 用渲染函数而不是内置图标组件：项目图标是 UnoCSS 的 `i-lucide-*` 类（构建期内联成
  * data URI），图标盒子（宽高 / 字号 / 右外边距）由 naive 的 `.n-menu-item-content__icon` 负责。
@@ -139,9 +132,9 @@ const navigateTo = (path: string) => {
 
 /**
  * naive 的菜单项只给了 role="menuitem"，本身不可聚焦；这里用官方扩展点 `nodeProps`
- * 补 tabindex 与回车/空格，键盘也能切页（焦点环由 global.css 的 :focus-visible 兜底）。
+ * 补 tabindex 与回车/空格，键盘也能切页（焦点环由 frontend/src/styles/global.css 的 :focus-visible 兜底）。
  *
- * ⚠️ naive 把 nodeProps 的返回类型定成 `HTMLAttributes & Record<string, string | number | undefined>`
+ * 注意：naive 把 nodeProps 的返回类型定成 `HTMLAttributes & Record<string, string | number | undefined>`
  *    ——函数类型的 onKeydown 与那个 Record 天然互斥（库自身的类型缺口），所以这里做一次显式转换。
  */
 const menuNodeProps = ((option: MenuOption) => ({
@@ -186,18 +179,10 @@ const menuProps = computed(() => ({
 
 <style scoped>
 /* ===== 顶部条：展开态「logo + 名称 + 开关」，折叠态只有开关（居中）=====
-   用户 2026-11-28：「sideBar css 折叠栏与其他 ui 保持统一」「与其他 router ui 一起排布」
-   「去掉折叠栏 ui 底部 border」「hover 样式与 router 排列 ui 一致 大小一致」
-   「整体调大 与 router 大小一致」「直接复用 router ui css 样式」
-   「侧边栏折叠时有折叠 ui 明显卡顿 修改」。
-   统一口径 = 直接照搬 router 内容区 n-card header 的数值（实测 50 行高 / 20 图标 /
+   直接照搬 router 内容区 n-card header 的数值（50 行高 / 20 图标 /
    15 标题 / 10 间距 / 12 内边距），这样侧栏顶行与右侧「游戏库」卡片 header 同高同节奏。
 
-   ⚠️ 卡顿的真正原因（2026-11-28 实测，不是掉帧：帧间隔全程 7ms、无 longtask）：
-     折叠态原来用 `justify-content: center` 把按钮居中，而展开态是左对齐 padding 布局。
-     侧栏宽度是 300ms 过渡的，`justify-content` 却**在折叠瞬间立刻切换** →
-     按钮位置从 x≈218 直接瞬移到 x≈21（实测单帧跳 37px），看起来就是"卡一下"。
-     修法：**所有会变的量都改成可过渡的布局量**，不用 justify 切换：
+   注意：折叠时按钮位置必须连续变化，不能用 `justify-content` 在折叠瞬间切换：
        · 按钮用 `margin-left: auto` 锚在右侧 → x 恒等于「侧栏宽 − 右内边距 − 28」；
        · 右内边距 12px ↔ 22px 参与过渡（72−22−28 = 22 = 折叠态的中线位置）；
        · 品牌区宽度 0 ↔ auto 参与过渡（折叠时不再占位，按钮才会真正落到中线）。
@@ -223,16 +208,15 @@ const menuProps = computed(() => ({
   padding-right: 22px;
 }
 
-/* 折叠按钮：**图标按钮的统一口径**（用户 2026-11-28「直接复用 router ui css 样式」
-   「大小一致」「hover 背景」）。
+/* 折叠按钮：**图标按钮的统一口径**。
    站内有两类按钮，别混：
      · **图标按钮**（标题栏最小化/最大化/关闭、设置页主题切换、动作栏右侧两颗、
        游戏库批量面板）：`quaternary` + 28px 方/圆盒，hover 浮出 --n-color-hover 底色；
      · **文字按钮**（卡片 header 的「刷新 / 添加游戏 / 批量操作」）：`text`，
        hover 无底色、只提亮文字。
    折叠钮属于前者 → 用 quaternary 才会「hover 有背景」，与其它图标按钮一致。
-   ⚠️ 不能在 class 里覆盖 --n-color-hover：naive 把 --n-* 以内联样式写在按钮元素上，
-      外部 class 赢不过内联值（2026-11-28 实测无效）。要换反馈只能换变体。 */
+   注意：不能在 class 里覆盖 --n-color-hover：naive 把 --n-* 以内联样式写在按钮元素上，
+      外部 class 赢不过内联值。要换反馈只能换变体。 */
 .sidebar-toggle {
   flex-shrink: 0;
   /* 28×28：与站内其它图标按钮同尺寸；圆角交给 Button.borderRadiusSmall(4px)，
@@ -246,7 +230,7 @@ const menuProps = computed(() => ({
 
 /* n-collapse-transition 会在品牌区外面包一层 div：展开态占满剩余宽度；
    折叠态宽度收到 0（参与过渡），按钮才会真正落到中线上。
-   n-collapse-transition 自己负责高度与透明度渐变（用户要求的 Collapse Transition）。 */
+   n-collapse-transition 自己负责高度与透明度渐变。 */
 .sidebar-brand-slot {
   flex: 1;
   min-width: 0;

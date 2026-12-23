@@ -1,20 +1,8 @@
 // internal/service/getMeta/bangumi.go
 //
-// Bangumi 数据源（api.bgm.tv v0，文档 https://bangumi.github.io/api/）。
-//
-//   - 搜索：POST /v0/search/subjects（type=4 游戏，limit=20，offset 分页）；
-//   - 详情：GET /v0/subjects/{id}，登录后带 Authorization: Bearer <token>（NSFW 需要登录）；
-//     未登录时仍可匿名读取公开条目；
-//   - 归一化成作品 map（与 VNDB / Steam 同一套键）；
-//   - 原始 JSON 保留在 work["bangumi"]。
-//
-// 字段口径（用户 2026-12-22 确认）：
-//   - name = name_cn（空则 name）；原名与中文名不同时放 outline 的「原名」行；
-//   - webRating = rating.score / 2（0–10 → 0–5 与 VNDB 同口径），webRatingCount = rating.total；
-//   - tags 按 count 降序、最多 30 个；
-//   - maker / publisher 从 infobox 的「开发/开发商/制作公司/Developer」「发行/发行商」取值，
-//     infobox 的 value 可能是字符串，也可能是 []{v} 对象数组；
-//   - nsfw=true 时 ageRating = "R18"。
+// Bangumi 数据源（api.bgm.tv v0，文档 https://bangumi.github.io/api/）：搜索游戏条目、抓详情、
+// 归一化成作品 map（原始 JSON 保留在 work["bangumi"]）；登录后带 Bearer 令牌可读 NSFW 条目。
+
 package getmeta
 
 import (
@@ -404,7 +392,7 @@ func (s *MetaService) searchBangumi(ctx context.Context, keyword string, page in
 	return out, nil
 }
 
-// SearchBangumi 是 searchBangumi 的 Wails 包装（方便调试/单测）。
+// SearchBangumi 是 searchBangumi 的 Wails 包装。
 func (s *MetaApiService) SearchBangumi(ctx context.Context, keyword string, page int) (*SourceSearchResult, error) {
 	return s.ensure().searchBangumi(ctx, keyword, page)
 }
@@ -412,6 +400,9 @@ func (s *MetaApiService) SearchBangumi(ctx context.Context, keyword string, page
 // ===== 详情 =====
 
 // buildBangumiWork 把 Bangumi Subject 归一化成作品 map（raw 是原始解码 JSON）。
+// 字段映射：name=name_cn（空则 name），原名与中文名不同时放 outline「原名」行；
+// webRating=rating.score/2（0–10 → 0–5），webRatingCount=rating.total；tags 按 count 降序最多 30 个；
+// maker / publisher 从 infobox 取值；nsfw=true 时 ageRating="R18"。
 func buildBangumiWork(subject bangumiSubject, raw map[string]any) map[string]any {
 	id := strconv.Itoa(subject.ID)
 	name := bangumiDisplayName(subject.NameCN, subject.Name)
@@ -455,8 +446,7 @@ func buildBangumiWork(subject bangumiSubject, raw map[string]any) map[string]any
 	return work
 }
 
-// fetchBangumiWork 按编号抓取 Bangumi 条目详情。
-// 有登录令牌就带上；令牌缺失/读取失败时退回匿名（公开条目仍可读，NSFW 条目会受限）。
+// fetchBangumiWork 按编号匿名抓取 Bangumi 条目详情（公开条目可读，NSFW 条目会受限）。
 func (s *MetaService) fetchBangumiWork(ctx context.Context, rawID string) (map[string]any, error) {
 	id := NormalizeBangumiID(rawID)
 	if id == "" {

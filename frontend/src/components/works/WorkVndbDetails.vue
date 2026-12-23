@@ -1,9 +1,5 @@
 <!-- frontend/src/components/works/WorkVndbDetails.vue
-     VNDB 源在「作品信息」tab 下方的附加区块：
-       - 发行信息（POST /release：版本 / 平台 / 媒体 / 发行商 / 分级 / 引擎 / 备注）
-       - 角色（POST /character：头像 / 原名 / 定位 / 特征标签）
-       - 制作人员（/vn 返回的 staff，按职责分组）
-       - 关联作品（relations，点击可跳到对应 VNDB 作品）
+     VNDB 源在「作品信息」tab 下方的附加区块：发行信息 / 角色 / 制作人员（按职责分组）/ 关联作品（点击跳到对应 VNDB 作品）。
      原始数据都在 raw_json 的 vndb / vndbReleases / vndbCharacters 里。 -->
 <template>
   <div class="vndb-extra">
@@ -99,8 +95,7 @@ const props = withDefaults(
     vn: VndbVn
     releases?: VndbRelease[]
     characters?: VndbCharacter[]
-    /** 只渲染指定区块（2026-12-19 work 改版：角色放主栏、发行/制作/关联放左窄栏）；
-       不传 = 全部渲染（兼容旧调用） */
+    /** 只渲染指定区块（角色放主栏、发行 / 制作 / 关联放左窄栏）；不传 = 全部渲染 */
     sections?: Array<'releases' | 'characters' | 'staff' | 'relations'>
   }>(),
   { releases: () => [], characters: () => [], sections: undefined },
@@ -312,7 +307,7 @@ function relationLabel(relation: string): string {
 }
 
 .vndb-block {
-  /* 2026-12-19 work 改版：区块本身不再套第二层卡片（外层已有卡片），只做标题 + 内容 */
+  /* 区块本身不套第二层卡片（外层已有卡片），只做标题 + 内容 */
   min-width: 0;
 }
 

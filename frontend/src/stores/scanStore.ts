@@ -1,17 +1,6 @@
 // frontend/src/stores/scanStore.ts
-// 「扫描添加」的状态与动作：扫描来源（Steam / 本地文件夹）、文件夹路径、
-// 扫描方式（按 exe / 按文件夹名）、扫描结果，以及**扫描完自动逐个搜索**的匹配结果。
-//
-// 为什么单独一个 store：
-//   metaStore 描述"用户手动发起的一次搜索/抓取"，libraryStore 描述"库里有什么"，
-//   而这里描述"这批扫出来的名字各自匹配到哪个作品、要不要入库" —— 三者生命周期不同，
-//   批量搜索不能去覆盖 metaStore 的单次搜索结果（手动搜索还留着呢）。
-//
-// 流程（用户要求「全部直接搜索」「分为一键全部入库 / 选择部分入库」）：
-//   扫描 → 对每个条目并发（3 路）**同时查 Steam 与 DLsite**（2026-11-23「多数据来源」），
-//   结果按扫描顺序排列（一条目最多两行：Steam 行 + DLsite 行）→
-//   用户勾选部分「入库所选」，或直接「全部入库」。入库仍走 LibraryService.Store
-//   （唯一写库入口：抓文本 + 下封面 + 写库）。
+// 「扫描添加」的状态与动作：扫描来源、文件夹路径、扫描方式、扫描结果与批量搜索的匹配结果。
+// 与 metaStore 分开：批量搜索不去覆盖 metaStore 的单次搜索结果。
 
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
@@ -28,9 +17,9 @@ import { toastError } from '../utils/toast'
 export type ScanSource = 'steam' | 'folder'
 export type FolderScanMode = 'exe' | 'folder'
 /**
- * 本地文件夹扫描的层级模式（2026-12-18 用户要求「子文件夹级数可控」）：
- *   · one       = 只看一级子文件夹（原有行为，默认）；
- *   · level     = 严格取第 depth 层（层数由用户输入，不记住上次值）；
+ * 本地文件夹扫描的层级模式：
+ *   · one       = 只看一级子文件夹（默认）；
+ *   · level     = 严格取第 depth 层；
  *   · recursive = 无限递归找 exe / 文件夹。
  */
 export type FolderScanDepthMode = 'one' | 'level' | 'recursive'
@@ -40,11 +29,10 @@ export type MatchState = 'pending' | 'searching' | 'matched' | 'empty' | 'error'
 /**
  * 一个扫描名 + 它在**某一个来源**上的匹配结果（结果列表的一行）。
  *
- * 2026-11-23 起一个扫描条目最多产生两行（「多数据来源」用户要求）：
+ * 一个扫描条目最多产生两行：
  *   - Steam 行：按文件夹名猜出 appid，或 Steam 库里本来就有 appid；
  *   - DLsite 行：拿同一个名字去 DLsite 模糊搜（取第一个候选）。
- * 两行各自可勾选、各自入库 —— 同一款游戏在两个来源里是两条库记录（UNIQUE(source, work_id)），
- * 用户自己决定要哪一份元数据。
+ * 两行各自可勾选、各自入库 —— 同一款游戏在两个来源里是两条库记录（UNIQUE(source, work_id)）。
  */
 export interface ScanMatch {
   entry: ScannedGame
@@ -72,7 +60,7 @@ export interface ScanMatch {
 export interface ScanStoreResult {
   stored: number
   failed: number
-  /** 入库成功但没找到监控 exe 的款数（#88：提醒用户到作品页手动选择程序） */
+  /** 入库成功但没找到监控 exe 的款数（提醒用户到作品页手动选择程序） */
   exeMissing: number
   /** 入库成功但没自动找到存档位置的款数（B 组：提醒用户打开存档管理重搜/手选） */
   saveMissing: number
@@ -85,15 +73,15 @@ export const useScanStore = defineStore('scan', () => {
   // ===== State =====
   const source = ref<ScanSource>('steam')
   const mode = ref<FolderScanMode>('exe')
-  /** 层级模式：默认一级；刻意不写 localStorage（用户要求「不记住上次值」） */
+  /** 层级模式：默认一级；不写 localStorage，不记住上次值 */
   const depthMode = ref<FolderScanDepthMode>('one')
   /** 按层扫描时的层数：默认 1；没有范围限制，层数超过目录深度由后端报错 */
   const depth = ref(1)
   const folderPath = ref('')
   /**
-   * 主数据源（2026-12-17 用户第 3 / 6 条）：
+   * 主数据源：
    * 扫描前弹窗里让用户选「主要用哪个数据源给 work 界面提供信息」，其余来源只用来补缺。
-   * 列表来自 services/sources.ts 的统一注册表 —— 以后加数据源自动出现在弹窗里。
+   * 列表来自 services/sources.ts 的统一注册表 —— 后续加数据源自动出现在弹窗里。
    */
   const mainSource = ref<LibrarySource>('dlsite')
   /** 本次扫描查询的数据源（默认全部；多选胶囊，非互斥选项） */
@@ -105,8 +93,8 @@ export const useScanStore = defineStore('scan', () => {
   const entries = ref<ScannedGame[]>([])
   const done = ref(false)
   /**
-   * 本次条目来自「拖入 exe 文件」（2026-12-17 用户第 4 条）：
-   * 条目已由 loadDroppedExes 建好，scan() 不再读磁盘 / Steam，直接进入多源搜索。
+   * 本次条目来自「拖入 exe 文件」：条目已由 loadDroppedExes 建好，
+   * scan() 不再读磁盘 / Steam，直接进入多源搜索。
    */
   const dropped = ref(false)
 
@@ -220,12 +208,12 @@ export const useScanStore = defineStore('scan', () => {
   }
 
   /**
-   * 为一个扫描条目在**某一个来源**上造一行匹配结果（2026-12-17 起完全通用）：
+   * 为一个扫描条目在**某一个来源**上造一行匹配结果：
    *   ① 确定编号：
    *      - Steam 库条目：appid 已知，直接用；
    *      - 其余：调后端统一的 matchSource(source, 名字) —— 各来源 adapter 各自实现
    *        「名字 → 最像的一个候选」（Steam 用评分算法、DLsite/VNDB 取搜索第一条）；
-   *        新增数据源只要后端注册 adapter，这里不用改；
+   *        后续增加数据源只要后端注册 adapter，这里不用改；
    *   ② 详情：libraryApi.fetch（缓存优先）拿名称/封面/信息，同时做 Steam 非游戏条目判定。
    * 匹配不到返回 state='empty' 的行；出错返回 state='error'（可点重试）。
    */
@@ -294,11 +282,10 @@ export const useScanStore = defineStore('scan', () => {
   }
 
   /**
-   * 搜一个扫描条目（用户 2026-11-23 要求「自动搜索时应该显示多数据来源」）：
+   * 搜一个扫描条目：
    *   ① Steam：Steam 库条目直接用 appid；本地条目先拿名字猜 appid（猜不到就没有这一行）；
    *   ② DLsite：拿同一个名字按作品名搜，取第一个候选。
-   * 两边都跑，各出一行（最多两行）—— 用户自己挑要哪份元数据。
-   * 一个来源都没有结果时，留一行 state='empty' 说明情况，方便点「重试」。
+   * 两边都跑，各出一行（最多两行）；没有结果时留一行 state='empty' 说明情况，方便点「重试」。
    */
   async function searchEntry(index: number, token: number) {
     const entry = entries.value[index]
@@ -311,7 +298,7 @@ export const useScanStore = defineStore('scan', () => {
     }
 
     // 按注册顺序查（services/sources.ts 的 LIBRARY_SOURCE_VALUES），行顺序稳定；
-    // 默认查全部来源（用户第 3 条「默认多数据源」），弹窗里可多选裁剪。
+    // 默认查全部来源，弹窗里可多选裁剪。
     const wanted = querySources.value.length ? querySources.value : [...LIBRARY_SOURCE_VALUES]
     const ordered = LIBRARY_SOURCE_VALUES.filter((src) => wanted.includes(src))
 
@@ -475,14 +462,14 @@ export const useScanStore = defineStore('scan', () => {
         match.storing = true
         match.storeError = ''
         try {
-          // 入库时把启动位置一起带上（用户要求「入库时便存储相关 exe」）：
+          // 入库时把启动位置一起带上：
           //   - 按 exe 名扫到 → 直接给 exe 路径；
           //   - 按文件夹名扫到（Steam / 本地文件夹）→ 给文件夹，后端进文件夹挑主程序
           //     （排除 UnityCrashHandler64、优先 Game.exe、再选与文件夹名匹配最多的 exe）。
           // Steam 条目同样是"有安装目录"的形式，只是元数据来源换成 source='steam'。
           const folder = match.entry.folderPath ?? ''
           // 同一文件夹匹配到的**其他来源**：入库时交给后端补齐主记录缺失字段
-          // （主源优先、只补空值；2026-12-17 用户第 3 条）
+          // （主源优先、只补空值）
           const supplements = (entryResults.value[match.entryIndex] ?? [])
             .filter(
               (row) =>
@@ -592,7 +579,7 @@ export const useScanStore = defineStore('scan', () => {
   }
 
   /**
-   * #65（2026-12-20 用户口径）：exe 基名**恰好**是 game（忽略大小写，如 Game.exe）
+   * exe 基名**恰好**是 game（忽略大小写，如 Game.exe）
    * 时，搜索词/展示名改用 exe 直接所在目录的文件夹名，不再拿 "game" 去搜；
    * Game64.exe、Game_x64.exe 这类变体不命中，保持原 exe 名。
    * 入库仍记录这个 exe 的真实路径（由 entry.path 负责，不受搜索名影响）。
@@ -618,9 +605,9 @@ export const useScanStore = defineStore('scan', () => {
   }
 
   /**
-   * 载入拖入的 exe 文件（2026-12-17 用户第 4 条）：
+   * 载入拖入的 exe 文件：
    * 每个 exe 一个条目（origin='exe'，入库时记录该 exe 路径）；搜索词 = 文件名去扩展名，
-   * 并把 `_` 和 `.` 替换成空格（用户选定「多文件 + 清洗文件名」）。
+   * 并把 `_` 和 `.` 替换成空格。
    */
   function loadDroppedExes(paths: string[]) {
     resetResults()
@@ -634,7 +621,7 @@ export const useScanStore = defineStore('scan', () => {
       const base = file.replace(/\.[^.]+$/, '')
       const parentName = parts[parts.length - 1] ?? ''
       const isGameExe = base.trim().toLowerCase() === 'game'
-      // #65：game.exe 用所在文件夹名搜索/展示；其他 exe 保持原来的清洗规则
+      // exe 基名恰好是 game 时用所在文件夹名搜索/展示；其他 exe 保持清洗规则
       const name = isGameExe
         ? parentName.trim() || base
         : base.replace(/[_.]+/g, ' ').trim() || base
@@ -726,7 +713,7 @@ export const useScanStore = defineStore('scan', () => {
               // 按 exe 名扫到：path 就是这个 exe 的绝对路径，入库直接记录，
               // 之后点「游戏启动」就跑这个程序（不再让用户选一次）
               list.push({
-                // #65：exe 基名恰好是 game 时改用所在文件夹名（展示与搜索词都是它）
+                // exe 基名恰好是 game 时改用所在文件夹名（展示与搜索词都是它）
                 name: exeSearchName(exe.name, exe.path, folder.folderName),
                 detail: `${folder.folderName} · ${exe.fileName}`,
                 origin: 'exe',
@@ -738,7 +725,7 @@ export const useScanStore = defineStore('scan', () => {
           entries.value = list
           const skipped = result.skipped?.length ?? 0
           if (skipped > 0) {
-            // 只写状态、不弹 toast（2026-11-25 用户收紧口径：只保留删除/保存/错误/刷新四类提示）
+            // 只写状态、不弹 toast（只有删除/保存/错误/刷新四类提示）
             status.value = `已跳过 ${skipped} 个读不动的子文件夹`
           }
         } else {
@@ -756,7 +743,7 @@ export const useScanStore = defineStore('scan', () => {
         }
       }
       done.value = true
-      // 用户要求「全部直接搜索」：扫完立刻逐个搜，不再让用户一一点名字
+      // 扫完立刻逐个搜，不要求用户逐一点名
       void searchAll()
     } catch (err) {
       error.value = `扫描失败：${toMessage(err)}`

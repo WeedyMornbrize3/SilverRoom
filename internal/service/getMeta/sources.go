@@ -1,19 +1,7 @@
 // internal/service/getMeta/sources.go
 //
-// 元数据来源注册表（2026-12-17 用户第 3 条：「相关接口更新 未来添加数据源时更新相关逻辑」）。
-//
-// 以前 LibraryService 的 Fetch / Store 与前端扫描流程里到处是
-// `if source == "steam" ... else if source == "vndb" ...` 的分支；每加一个来源都要
-// 改四五个地方、漏一处就出「某来源不能搜/不能入库」的 bug。现在把「一个来源会做什么」
-// 收成一张表：
-//
-//   · 后端：SourceAdapter（编号归一化 / 搜索 / 抓详情）注册在 sourceRegistry 里；
-//     LibraryService 的缓存、入库流程与扫描流程都只认 adapter，不认具体来源。
-//     以后新增数据源：写一个 adapter 并在 init() 里 registerSource(...) 即可。
-//   · 前端：services/sources.ts 是同一份元数据的界面版（名称 / 本地图标 / 顺序）。
-//
-// 来源专属的「入库小动作」（Steam 好评率补抓、Steam 本机封面导入）仍留在
-// LibraryService 里，按来源名走 hooks —— 它们是各来源特有的行为，不属于通用接口。
+// 元数据来源注册表：每个来源实现 SourceAdapter 并在 init() 里 registerSource(...)；
+// LibraryService 的缓存、入库与扫描流程只认 adapter，不认具体来源。前端元数据见 frontend/src/services/sources.ts。
 
 package getmeta
 
@@ -51,7 +39,7 @@ type SourceSearchResult struct {
 }
 
 // SourceAdapter 描述一个元数据来源的通用能力。
-// 新增数据源时只需要实现这个结构并 registerSource()，LibraryService 与扫描流程自动支持。
+// 添加数据源时只需要实现这个结构并 registerSource()，LibraryService 与扫描流程自动支持。
 type SourceAdapter struct {
 	// ID 是库内来源标识（与 database.Source* 一致）
 	ID string
@@ -82,6 +70,7 @@ func (a *SourceAdapter) MatchByName(ctx context.Context, api *MetaApiService, ke
 	return &item, nil
 }
 
+// 注意：来源专属的入库小动作（Steam 好评率补抓、本机封面导入）留在 LibraryService 里按来源名走 hooks，不放进 adapter。
 var sourceRegistry = map[string]*SourceAdapter{}
 var sourceOrder []string
 
@@ -309,7 +298,7 @@ func GetSource(source string) (*SourceAdapter, bool) {
 	return adapter, ok
 }
 
-// MustSource 与 GetSource 相同，但未知来源直接回退到 DLsite（老接口的容错口径）。
+// MustSource 与 GetSource 相同，但未知来源回退到 DLsite。
 func MustSource(source string) *SourceAdapter {
 	if adapter, ok := GetSource(source); ok {
 		return adapter
@@ -317,7 +306,7 @@ func MustSource(source string) *SourceAdapter {
 	return sourceRegistry[database.SourceDLsite]
 }
 
-// ListSources 按注册顺序返回全部来源（未来「添加数据源」时前端/日志可据此发现）。
+// ListSources 按注册顺序返回全部来源。
 func ListSources() []SourceInfo {
 	out := make([]SourceInfo, 0, len(sourceOrder))
 	for _, id := range sourceOrder {
@@ -344,8 +333,7 @@ type SourceInputInfo struct {
 }
 
 // ResolveSourceInput 判断手动搜索输入是不是某个来源的编号（Wails 方法）。
-// 前端据此决定走「按编号精确抓取」还是「按名字搜索」—— 新增数据源只要 adapter 实现
-// LooksLikeID / NormalizeID，前端不用写来源分支。
+// 前端据此决定走「按编号精确抓取」还是「按名字搜索」；添加数据源只要实现 LooksLikeID / NormalizeID，前端不用写来源分支。
 func (s *MetaApiService) ResolveSourceInput(ctx context.Context, source, input string) (*SourceInputInfo, error) {
 	adapter, ok := GetSource(source)
 	if !ok {

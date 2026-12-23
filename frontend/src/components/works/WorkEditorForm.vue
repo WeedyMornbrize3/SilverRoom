@@ -1,16 +1,6 @@
 <!-- frontend/src/components/works/WorkEditorForm.vue
-     作品详情页「编辑」页里的元数据表单（2026-11-24 用户要求：
-     「编辑界面中所有数据库数据都可以改变」「日期选择等信息可以用组件中的日历等组件修改」）。
-     覆盖 library_works 里所有**人可读**的元数据字段：名称 / 社团 / 系列 / 形式 / 年龄 /
-     文件格式 / 容量 / 发售日 / 价格与有效期 / 评分 / 简介 / 链接 / 封面 URL / Outline。
-     预览图、Steam 平台原始数据、抓取时间属于抓取产物，不在这里改（改了也没有意义）。
-
-     交互约定：
-       - 表单先攒在本地 draft 里，点「保存」才写库（与标签编辑同一套口径），另有「还原」；
-       - 日期用 n-date-picker（带日历），保存统一成 yyyy-MM-dd；原来不是标准日期的
-         旧值不会被吞掉 —— 不动它就不提交这个字段，避免一次无关编辑把日期改坏；
-       - 只提交**改过的字段**（打补丁），空值 = 清空这一项（后端会连 raw_json 一起清）。
-     请求在 stores/metaStore.ts 的 saveMeta()，本组件只管长相与草稿。 -->
+     作品详情页「编辑」页的元数据表单：覆盖 library_works 人可读字段（抓取产物不在此改）；表单攒在本地 draft，
+     点「保存」只提交改过的字段（空值 = 清空，后端连 raw_json 一起清）；日期保存为 yyyy-MM-dd，非标准原值不动就不提交；请求在 saveMeta()。 -->
 <template>
   <div class="flex flex-col gap-4">
     <n-card size="small" class="work-editor-bar-card">
@@ -181,9 +171,8 @@
           />
         </label>
 
-        <!-- 短评（2026-12-02 用户要求「下短评」）：自己写的一句话评价，
-             与抓取来的 rating / ratingCount 无关；存在 raw_json 的 review 键里，
-             重新抓取不会覆盖。作品信息页的右下角就是显示这一格。 -->
+        <!-- 短评：自己写的一句话评价，与抓取来的 rating / ratingCount 无关；
+             存在 raw_json 的 review 键里，重新抓取不会覆盖；作品信息页右下角显示。 -->
         <label class="work-field md:col-span-2">
           <span class="work-field-label">短评（自己的评价，作品信息页右下角显示）</span>
           <n-input
@@ -212,18 +201,10 @@
         <template #header>
           <span class="work-editor-card-title">图像</span>
         </template>
-        <!-- ── 图像（2026-12-13 用户需求①：「hero图像 cover图像可以自定义 使用naive ui的
-             文件选择或者直接使用绝对路径获得图像 选择完成后询问使用者是否将选中图片保存在
-             当前目录covers文件夹中」）────────────────────────────────────────────────
-
-             为什么单独一小块、而且不走 draft/保存流程：这两张图是**库记录上的指针**
-             （cover_* / hero_*），不是 raw_json 里的元数据 —— 与上面那些打字进表单的字段
-             完全是两回事。选完就立刻写库（后端一次做完"校验 → 落盘/记账 → 清旧图"），
-             没有"改了但没保存"的中间态，也就没有草稿。
-
-             落法有两种（用户拍板），选完文件后必须问一次：
-               · 保存到 covers/ —— 复制一份进去，原图之后怎么挪都不影响显示；
-               · 只记录路径   —— 不复制，库里存绝对路径当指针；原图移走就失效，要重选。 -->
+        <!-- ── 图像：封面 / hero 大图是库记录上的指针（cover_* / hero_*），不是 raw_json 元数据，
+             所以选完立刻写库、不走 draft / 保存流程（后端一次做完「校验 → 落盘 / 记账 → 清旧图」）。
+             落法有两种，选完文件后必须问一次：保存到 covers/（复制一份，原图怎么挪都不影响显示），
+             或只记录路径（不复制，原图移走就失效）。 -->
         <div class="work-field md:col-span-2">
           <span class="work-field-label">图像（封面 / hero 大图）</span>
           <p class="work-field-hint m-0">
@@ -262,10 +243,8 @@
                 >
                   裁剪
                 </n-button>
-                <!-- 手填/粘贴路径之后要有个明确的提交口：系统文件框是可选路径，不是唯一路径
-                     （用户要求「或者直接使用绝对路径获得图像」）。
-                     这一路默认按「只记路径」走，不复制 —— 用户既然手输了外部路径，
-                     多半就是想拿它当指针；想复制进 covers 的话走左边那个选择按钮即可。 -->
+                <!-- 手填 / 粘贴路径后的提交口：系统文件框是可选路径，不是唯一途径。
+                     这一路默认按「只记路径」走、不复制；要复制进 covers 走「选择图片…」按钮。 -->
                 <n-button
                   size="tiny"
                   quaternary
@@ -321,11 +300,9 @@
       </n-card>
     </template>
 
-    <!-- 选完图之后的「要不要保存到 covers/」确认（用户原话：「选择完成后询问使用者是否
-         将选中图片保存在当前目录covers文件夹中」）。
-         用 n-modal 而不是 n-popconfirm：这是三选一的决策（保存 / 只记路径 / 取消），
-         气泡确认只有"确定/取消"两个出口，表达不了第二种落法。
-         不写进表单 draft 的 dirty 判断里：换图是立刻写库的动作，与「保存」按钮无关。 -->
+    <!-- 选完图之后的「是否保存到 covers/」确认框。
+         用 n-modal 而不是 n-popconfirm：这是三选一决策（保存 / 只记路径 / 取消）。
+         不写进表单 draft 的 dirty 判断：换图是立刻写库的动作，与「保存」按钮无关。 -->
     <n-modal
       v-model:show="confirmOpen"
       preset="card"
@@ -372,7 +349,7 @@
       </div>
     </n-modal>
 
-    <!-- 裁剪当前封面 / hero（2026-12-19 需求③）：与 hero 右键、游戏库封面右键共用弹窗 -->
+    <!-- 裁剪当前封面 / hero：与 hero 右键、游戏库封面右键共用弹窗 -->
     <WorkImageCropModal
       v-model:show="cropOpen"
       :kind="cropKind"
@@ -418,7 +395,7 @@ interface Draft {
   rating: string
   ratingCount: string
   summary: string
-  /** 短评：用户自己写的评价（raw_json 的 review 键） */
+  /** 短评：自己写的评价（raw_json 的 review 键） */
   review: string
   sourceUrl: string
   coverUrl: string
@@ -451,9 +428,9 @@ function emptyDraft(): Draft {
     ageRating: '',
     fileFormats: [],
     fileSize: '',
-    // ⚠️ 日期字段的空值必须是 null，不能是 ''：naive 的 n-date-picker 会把空串
-    // 当格式化值去解析，setup 里抛 RangeError: Invalid time value，整个组件树渲染中断
-    // （表现为「点编辑 tab 后下面空白、连路由都点不动」）。2026-11-24 实测踩过。
+    // 注意：日期字段的空值必须是 null，不能是 ''：naive 的 n-date-picker 会把空串当格式化值解析，
+    // setup 里抛 RangeError: Invalid time value，整个组件树渲染中断
+    // （表现为「点编辑 tab 后下面空白、连路由都点不动」）。
     releaseDate: null,
     price: '',
     currency: '',
@@ -474,12 +451,12 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value : String(value)
 }
 
-/** 「2020 年 9 月 3 日」/「2020/09/03」/「2020-09-03」→ yyyy-MM-dd；认不出返回空串 */
+/** 「YYYY 年 M 月 D 日」/「YYYY/MM/DD」/「YYYY-MM-DD」→ yyyy-MM-dd；认不出返回空串 */
 function toDateValue(raw: string): string {
   const match = raw.match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/)
   if (!match) return ''
   const [, year, month, day] = match
-  // 必须校验成真实日期：n-date-picker 拿到 "2020-99-99" 这种格式化值会在 setup 里
+  // 必须校验成真实日期：n-date-picker 拿到 "YYYY-99-99" 这种格式化值会在 setup 里
   // 抛 RangeError（Invalid time value），整个编辑面板直接渲染不出来。
   const date = new Date(Number(year), Number(month) - 1, Number(day))
   if (
@@ -605,18 +582,18 @@ function buildPatch(): Record<string, unknown> {
 async function save() {
   if (!canEdit.value || meta.metaSaving) return
   const patch = buildPatch()
-  // 没有改动时「保存」本来就是禁用态；这里只兜底，不弹提示（2026-11-25 减少 toast）
+  // 没有改动时「保存」本来就是禁用态；这里只兜底，不弹提示
   if (!Object.keys(patch).length) return
   const ok = await meta.saveMeta(patch)
   if (!ok) return
-  // 保存成功/失败的 toast 由 metaStore.saveMeta 统一弹（2026-11-25 起页面内不再有提示条）
-  // 保存后后端返回的就是新作品：草稿以它为新基准（不再有未保存改动）
+  // 保存成功 / 失败的 toast 由 metaStore.saveMeta 统一弹
+  // 保存后后端返回的就是新作品：草稿以它为新基准（没有未保存改动）
   resetDraft()
 }
 
-/* ===== 图像（封面 / hero 大图）2026-12-13 用户需求① =====
-   这一块刻意**不进 Draft / 不进 buildPatch**：换图是"选完立刻写库"的独立动作，
-   后端一次做完校验与落盘，没有"改了但没保存"的中间态。 */
+/* ===== 图像（封面 / hero 大图）=====
+   这一块刻意不进 Draft / 不进 buildPatch：换图是「选完立刻写库」的独立动作，
+   后端一次做完校验与落盘，没有「改了但没保存」的中间态。 */
 const coverPath = ref('')
 const heroPath = ref('')
 /** 选完文件后的确认框：三选一（保存到 covers / 只记路径 / 取消） */
@@ -645,11 +622,8 @@ const coverPreview = computed(() => {
 
 /**
  * 当前封面 / hero 是不是「只记路径」那种外部指针。
- *
- * 判据用库里的 hero_url 前缀与封面路径是否落在 covers/ 之外：
- *   - hero：后端会写 external:<path> 标记（是 covers/ 里的缓存则写 local:/http URL）
- *   - 封面：外部指针的目录名是原图所在文件夹，不是 covers
- * 命中时在输入框下面提示"原图移走就没了"，这是指针语义唯一需要提醒用户的地方。
+ * 判据：hero 看 hero_url 是否以 external: 开头（covers/ 缓存写 local:/http URL）；
+ * 封面看 coverDir 是否不是 covers。命中时输入框下提示「原图移走就没了」。
  */
 const coverIsExternal = computed(() => {
   const current = meta.work as Record<string, unknown> | null
@@ -678,11 +652,8 @@ const selectedName = computed(() => {
 })
 
 /**
- * 点「选择图片…」：开系统文件选择框，选完**先不写库**，而是把确认框打开。
- *
- * 为什么不直接设、之后再问：用户原话是"选择完成后询问使用者是否将选中图片保存在
- * 当前目录covers文件夹中" —— 询问发生在保存**之前**，所以中间态必须先停下来。
- * 用户取消选择（返回空串）就什么都不做，不弹确认框。
+ * 点「选择图片…」：开系统文件选择框，选完先不写库，而是打开确认框 ——
+ * 询问发生在保存之前，所以中间态必须先停下来；取消选择（返回空串）则什么都不做。
  */
 async function pick(kind: WorkImageKind) {
   if (!canEdit.value || meta.imageSaving) return
@@ -697,7 +668,7 @@ async function pick(kind: WorkImageKind) {
     return
   }
   if (!picked) return
-  // 选中的路径同时填进输入框：用户拍板"只记路径"时看见的就是这个路径
+  // 选中的路径同时填进输入框：选择"只记路径"时输入框里显示的就是这个路径
   if (kind === 'hero') heroPath.value = picked
   else coverPath.value = picked
   pendingKind.value = kind
@@ -707,9 +678,8 @@ async function pick(kind: WorkImageKind) {
 
 /**
  * 确认框里的两个动作：true = 保存到 covers/，false = 只记路径。
- *
- * 手填绝对路径（没走「选择图片…」）时也要能提交：那个场景下 confirmOpen 是关着的，
- * 由输入框旁边的「使用此路径」按钮直接调这里（见 submitManual）。
+ * 手填绝对路径（没走「选择图片…」）时由「使用此路径」按钮直接调这里（见 submitManual），
+ * 那个场景下 confirmOpen 是关着的。
  */
 async function applyPick(copyInto: boolean) {
   const kind = pendingKind.value
@@ -740,8 +710,8 @@ async function submitManual(kind: WorkImageKind) {
 }
 
 /**
- * 点「裁剪」：优先向后端要原图备份（.orig，裁剪前的版本）作为裁剪源
- * （2026-12-19 用户「裁剪添加使用原图裁剪」），没有备份时用当前显示的图兜底。
+ * 点「裁剪」：优先向后端要原图备份（.orig，裁剪前的版本）作为裁剪源，
+ * 没有备份时用当前显示的图兜底。
  */
 async function startCrop(kind: WorkImageKind) {
   if (!canEdit.value || meta.imageSaving) return
@@ -831,9 +801,9 @@ watch(
   color: var(--color-text-muted);
 }
 
-/* ===== 图像那两行（2026-12-13 需求①）=====
+/* ===== 图像那两行 =====
    一行 = 缩略图 + 路径输入 + 动作按钮。缩略图固定 56×76（竖版封面的比例），
-   hero 那张也放同一个框里：这里只是"确认换成哪张图"的凭据，不需要按真实宽高比铺开。 */
+   hero 那张也放同一个框里：这里只是确认换成哪张图的凭据，不需要按真实宽高比铺开。 */
 .work-image-rows {
   display: flex;
   flex-direction: column;
@@ -894,7 +864,7 @@ watch(
   gap: 6px;
 }
 
-/* #57 顶部全局保存/还原条 + 4 张分类卡片 */
+/* 顶部全局保存 / 还原条 + 4 张分类卡片 */
 .work-editor-bar {
   display: flex;
   align-items: center;

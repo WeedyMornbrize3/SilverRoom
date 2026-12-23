@@ -1,9 +1,6 @@
 <!-- frontend/src/components/ui/AppDatePicker.vue
-     通用日期选择（n-date-picker 的统一入口，2026-12-19 整理）：
-       · 默认 to="body"；
-       · capsule 属性：工具条里的大号日期区间与下拉同款胶囊（999px 圆角），
-         表单里的日期输入保持输入框圆角（8px）不传即可；
-       · 其余 props / events / class 全部透传给 n-date-picker，用法与 n-date-picker 完全一致。 -->
+     通用日期选择（n-date-picker 统一入口）：默认 to="body"；capsule 传 999px 圆角，表单日期输入不传。
+     其余 props / events / class 全部透传；关联：frontend/src/styles/global.css 的 .app-date-picker--capsule。 -->
 <template>
   <n-date-picker
     v-bind="$attrs"

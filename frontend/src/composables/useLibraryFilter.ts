@@ -1,29 +1,6 @@
 // frontend/src/composables/useLibraryFilter.ts
-//
-// 游戏库（/library）的「库内搜索 + 筛选 + 排序」状态与算法。
-//
-// 为什么单独抽一个 composable 而不是塞进 libraryStore：
-//   libraryStore 描述「库里有什么」（后端数据 + 封面缓存），生命周期是"这次运行里
-//   库变了才变"；筛选条件描述「这次我想看哪一部分」，它要写 localStorage、要在
-//   页面卸载后重进时还在，两者更新频率、失败影响、持久化口径都不一样。
-//   放一起会让 store 里出现一堆"只给这一个页面用"的状态。
-//
-// 2026-12-14 用户口径（逐条都是问清后定的）：
-//   · 库内搜索：**回车才搜**（显式提交），输入框右侧带清除按钮；
-//   · 搜索范围：作品名 + 制作方(maker) + 标签，忽略大小写，**名称命中的排在前面**；
-//   · 数据源 / 游戏状态：多选 chip 组，不选任何一项 = 该维度不限制；
-//   · 标签：AND / OR 都做，抽屉里给一个切换开关；
-//   · 添加时间：快捷档（近 7/30/90 天、今年、全部）+ 可选自定义起止日期；
-//   · 排序：「排序依据（添加时间 / 作品名 / 网上评分 / 我的评分 / 累计游玩时长 /
-//     最近启动）+ 升序/降序切换按钮」；
-//   · 生效方式：抽屉底部「应用」按钮，点下去才生效（不是即时生效）；
-//   · 持久化：条件写 localStorage，侧栏切页 / 重开软件都保留；
-//   · 徽标：筛选按钮带"已启用条件数"，搜索框有词也参与这个视觉。
-//
-// 设计要点：**草稿（draft）与已应用（applied）是两份状态**。
-// 抽屉里的改动只动 draft，点「应用」才把 draft 拷进 applied。这样：
-//   · 用户中途反悔可以直接关抽屉（draft 丢掉，网格一个像素都不变）；
-//   · 网格渲染只依赖 applied，不必担心"边勾边跳"导致卡片连续重排。
+// 游戏库（/library）的「库内搜索 + 筛选 + 排序」状态与算法；草稿 draft 与已应用 applied 分开，点「应用」才生效。
+// 条件写 localStorage；搜索范围是作品名 + 制作方 + 标签，标签支持 AND/OR。
 
 import { computed, reactive, ref, watch } from 'vue'
 import { readStorageJson, writeStorageJson } from '../utils/storage'
@@ -37,13 +14,12 @@ import { LIBRARY_SOURCES } from '../services/sources'
 export type TagMatchMode = 'and' | 'or'
 
 /**
- * 添加时间的快捷档（2026-12-17 用户「筛选改为近一周 近一月 近一年 默认全部」）：
- * 全部（默认）/ 近一周 / 近一月 / 近一年 —— 后三档都是**滚动周期**（含今天往前推），
- * 不再是自然周/月/年；自定义日期已去掉。
+ * 添加时间的快捷档：全部（默认）/ 近一周 / 近一月 / 近一年。
+ * 后三档都是**滚动周期**（含今天往前推）。
  */
 export type AddedTimePreset = 'all' | 'week7' | 'day30' | 'year'
 
-/** 排序依据（用户选定的六项） */
+/** 排序依据（六项） */
 export type SortKey =
   | 'createdAt'
   | 'name'
@@ -58,9 +34,7 @@ export type SortOrder = 'asc' | 'desc'
 /**
  * 一个可选的标签 + 库里有多少部作品带它。
  *
- * 定义在这里（而不是 TagFilterInput.vue 里）：抽屉组件与 TagFilterInput 都要用这个
- * 类型，而「从 .vue 文件里 import 类型」在 vue-tsc 下虽然能过、却容易在打包/循环
- * 引用上出幺蛾子。放在中性位置（composable）是更稳的做法。
+ * 定义在 composable 里而不是 .vue 组件里，方便抽屉组件与 TagFilterInput 共用同一类型。
  */
 export interface TagOption {
   tag: string
@@ -70,8 +44,7 @@ export interface TagOption {
 /**
  * 一整套筛选条件（draft 与 applied 都是这个形状）。
  *
- * 注意 query 存的是「已提交的搜索词」而不是输入框的实时内容：
- * 用户要求回车才搜，所以输入框里打字不会改变它 —— 输入框自己的值放在组件里。
+ * query 存的是「已提交的搜索词」，输入框的实时内容不在这里。
  */
 export interface LibraryFilterState {
   /** 已提交的搜索词（回车后才落到这里）；空串 = 不搜 */
@@ -97,9 +70,8 @@ export interface LibraryFilterState {
 // ===== 常量（界面直接复用，避免文案与值两处维护）=====
 
 /**
- * 数据源选项（2026-12-17 用户第 8 条）：不再手写，统一从 services/sources.ts 的
- * LIBRARY_SOURCES 生成 —— 顺序（dlsite / steam / vndb）、官方 label 与图标一次维护，
- * 以后新增数据源只改那张表。额外带上 source 让 FilterChipMultiGroup 在文字前渲染图标。
+ * 数据源选项：从 services/sources.ts 的 LIBRARY_SOURCES 生成，顺序、label 与图标统一维护；
+ * 额外带上 source 让 FilterChipMultiGroup 在文字前渲染图标。
  */
 export const SOURCE_OPTIONS: ReadonlyArray<{ value: LibrarySource; label: string; source: string }> =
   LIBRARY_SOURCES.map((item) => ({ value: item.value, label: item.label, source: item.value }))
@@ -113,7 +85,7 @@ export const STATUS_OPTIONS: ReadonlyArray<{ value: LibraryPlayStatus; label: st
   { value: 'dropped', label: '弃坑' },
 ]
 
-/** 添加时间快捷档（「全部」放在最前且为默认；2026-12-17 改为 近一周 / 近一月 / 近一年） */
+/** 添加时间快捷档（「全部」放在最前且为默认） */
 export const ADDED_TIME_OPTIONS: ReadonlyArray<{ value: AddedTimePreset; label: string }> = [
   { value: 'all', label: '全部' },
   { value: 'week7', label: '近一周' },
@@ -131,7 +103,7 @@ export const SORT_OPTIONS: ReadonlyArray<{ value: SortKey; label: string }> = [
   { value: 'lastLaunch', label: '最近启动' },
 ]
 
-/** localStorage 的键。带版本号是因为条件结构以后还会变，旧数据要能安全丢掉 */
+/** localStorage 的键。带版本号：条件结构变化时旧数据要能安全丢掉 */
 const STORAGE_KEY = 'library-filter-v1'
 
 /** 默认条件：全部不限制 + 与原列表一致的排序（添加时间降序 = 最近入库在前） */
@@ -165,13 +137,8 @@ export function cloneFilterState(state: LibraryFilterState): LibraryFilterState 
 /**
  * 「已启用条件数」——筛选按钮上的数字徽标。
  *
- * 计数单位是**维度**而不是选项个数：勾了 DLsite + Steam 两个来源仍然算 1 项，
- * 因为用户心里"我在按来源筛"是一件事。这与 /todo 的 isFilterActive 同一套思路，
- * 只是这里要显示数字。
- *
- * 标签只要选了（哪怕 1 个）算 1 项；搜索词有内容也算 1 项 ——
- * 用户明确要求「搜索框有词时也参与这个视觉」，否则抽屉明明关着、
- * 条件却生效时，用户会以为库里的东西丢了。
+ * 计数单位是维度而不是选项个数：勾了 DLsite + Steam 两个来源仍然算 1 项。
+ * 标签只要选了（哪怕 1 个）算 1 项；搜索词有内容也算 1 项。
  */
 export function activeFilterCount(state: LibraryFilterState): number {
   let count = 0
@@ -253,9 +220,7 @@ export function toDayKey(value: unknown): string {
 /**
  * 搜索命中判定：作品名 / 制作方 / 标签，忽略大小写。
  *
- * 用 includes 而不是分词：作品名多是日文/中文的连续串，分词器对它们帮助不大，
- * 而「输入其中一段就出来」正是用户想要的。同时把 query 按空白切开要求**全部命中**
- * （"elf 中文"要同时出现在某个字段里），比整串匹配更宽容，也避免"多打一个空格就 0 条"。
+ * 用 includes 而不是分词：作品名多是日文/中文的连续串；query 按空白切开要求全部命中。
  */
 function matchesQuery(work: LibraryWork, query: string): boolean {
   const terms = query
@@ -292,9 +257,8 @@ function timeMs(raw: unknown): number {
 }
 
 /**
- * 数字比较器的空值口径（用户没特别提，这里按"空的排在看得到的数据之后"处理）：
- * 评分/时长是 0 就代表没有（0 = 没有评价、0 秒 = 没玩过），而降序时它们本来就该在最后；
- * 升序时空值会冲在最前面（"0 个的最先"），这符合"从小到大"的字面含义，不做特殊处理。
+ * 数字比较器的空值口径：空值排在可见数据之后（0 = 没有评价 / 0 秒 = 没玩过）。
+ * 降序时它们本来就该在最后；升序时空值会冲在最前面，符合"从小到大"的字面含义，不做特殊处理。
  */
 function compareBy(key: SortKey, order: SortOrder) {
   const dir = order === 'asc' ? 1 : -1
@@ -326,12 +290,8 @@ function compareBy(key: SortKey, order: SortOrder) {
 /**
  * 汇总库里所有标签 + 每标签带多少部作品（抽屉里 chip 输入的下拉建议用）。
  *
- * 口径：**只算当前库里的作品**，按标签文本不区分大小写合并（"巨乳" 与 "巨乳 "
- * 在前面的 tagList 里已经 trim 过了，这里再兜一层小写合并，避免同一标签因大小写
- * 差异在建议里出现两行）。计数是作品数，与 /stats 的标签分布同一套口径。
- *
- * 排序：作品数降序，并列按标签文本升序（保证两次打开建议顺序一致，
- * 也让"只有 1 部作品带"的冷门标签沉到底部）。
+ * 只算当前库里的作品，按标签文本不区分大小写合并；计数是作品数，与 /stats 的标签分布同一口径。
+ * 排序：作品数降序，并列按标签文本升序。
  */
 export function buildTagOptions(works: LibraryWork[]): TagOption[] {
   const buckets = new Map<string, { tag: string; count: number }>()
@@ -361,16 +321,11 @@ export function buildTagOptions(works: LibraryWork[]): TagOption[] {
 /**
  * 对一份列表做「搜索 → 筛选 → 排序」，返回新数组（不改入参）。
  *
- * 抽成**独立函数**（不挂在 composable 返回对象上）的理由：抽屉要用它做"这个条件
- * 会筛出几条"的实时预览，那个预览只依赖「条件 + 列表」，不该为了它去实例化一整套
- * composable 状态。页面自己的网格也用同一份实现 —— 预览数字与实际结果必须同源，
- * 否则会出现"预览说 12 条、点了应用变 9 条"。
+ * 抽成独立函数：抽屉的实时预览与页面网格共用同一份实现，预览数字与实际结果同源。
  *
- * 筛选维度之间一律是 AND（数据源 ∩ 状态 ∩ 标签 ∩ 时间）；
- * 每个维度内部：
- *   · 数据源 / 状态：多选项之间是 OR（选了 DLsite 与 Steam = 两者都要）；
+ * 筛选维度之间是 AND；每个维度内部：
+ *   · 数据源 / 状态：多选项之间是 OR；
  *   · 标签：按 tagMode，AND（同时带全部）或 OR（带任意一个）。
- * 这是"多选 chip 组"最自然的语义：同一组的多个勾选表示"这几类我都要看"。
  */
 export function applyLibraryFilter(
   works: LibraryWork[],
@@ -422,7 +377,7 @@ export function applyLibraryFilter(
   })
 
   const compare = compareBy(state.sortKey, state.sortOrder)
-  // 有搜索词时，名称命中的排在前面（用户明确要求），其余按选定排序。
+  // 有搜索词时，名称命中的排在前面，其余按选定排序。
   // 用 sort 而不是先分成两组：分组再拼接会丢掉选定排序，也会让"同名但不同字段命中"
   // 的作品位置突然互换，看起来像在乱跳。
   return filtered.sort((a, b) => {
@@ -476,9 +431,8 @@ export function useLibraryFilter() {
   }
 
   /**
-   * 工具条搜索框提交：用户要求回车才搜，所以这里单独走一条路 ——
-   * 提交的搜索词要**立刻生效**（不必再点抽屉里的应用），否则"搜了没反应"。
-   * 同时把它同步进 draft，保证之后打开抽屉看到的条件与生效的一致。
+   * 工具条搜索框提交：提交的搜索词立刻生效（不必再点抽屉里的应用），
+   * 同时同步进 draft，保证之后打开抽屉看到的条件与生效的一致。
    */
   function setQuery(query: string) {
     const value = query.trim()
@@ -524,10 +478,8 @@ export function useLibraryFilter() {
 /**
  * 从 localStorage 读回条件。
  *
- * 逐字段校验而不是整份 JSON.parse 直接用：库会被旧版本写过，字段可能缺、
- * 可能类型不对（比如 sources 里出现过已删除的来源名）。整份信任会让
- * `state.sources.includes(...)` 在遇到非数组时直接抛错、整个页面白屏。
- * 任何一项不认识就退回默认值 —— 筛选条件不值得为它冒白屏的风险。
+ * 逐字段校验：存储可能缺字段或类型不对（比如 sources 里出现已删除的来源名），
+ * 整份信任会让页面抛错白屏；任何一项不认识就退回默认值。
  */
 function loadState(): LibraryFilterState {
   const fallback = defaultFilterState()

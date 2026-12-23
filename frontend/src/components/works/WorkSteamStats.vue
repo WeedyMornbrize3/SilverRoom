@@ -1,8 +1,6 @@
 <!-- frontend/src/components/works/WorkSteamStats.vue
-     /works 的「Steam 动态」：评价汇总 + 当前在线人数 + 最近公告。
-     数据来自 MetaApiService.FetchSteamStats（GetItems 的 reviews + 在线人数 + ISteamNews），
-     由 stores/metaStore.ts 的 loadSteamStats() 读取；只有 Steam 源的作品才由父组件渲染。
-     三项各自独立：某项拿不到就少显示一块，不整块报错。 -->
+     /works 的「Steam 动态」：评价汇总 + 当前在线人数 + 最近公告，数据来自 MetaApiService.FetchSteamStats，
+     由 stores/metaStore.ts 的 loadSteamStats() 读取；只有 Steam 源的作品才由父组件渲染，三项各自独立、拿不到就少显示一块。 -->
 <template>
   <MetaSection icon="i-lucide-activity" title="Steam 动态">
     <template #actions>

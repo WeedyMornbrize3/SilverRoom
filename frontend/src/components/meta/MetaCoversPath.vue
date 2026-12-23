@@ -1,7 +1,5 @@
 <!-- frontend/src/components/meta/MetaCoversPath.vue
-     封面落地目录：相对目录名固定 covers/，绝对路径要靠后端问（工作目录可能变）。
-     读取失败时绝对路径留空，只显示相对目录 —— 不报错，因为这只影响"路径长什么样"，
-     不影响搜索与下载本身。 -->
+     封面落地目录：相对目录名固定 covers/，绝对路径问后端；读取失败时绝对路径留空，只显示相对目录。 -->
 <template>
   <div class="flex items-start gap-2 text-xs text-tertiary">
     <span class="i-lucide-folder-open icon-xs shrink-0 mt-[1px]" aria-hidden="true" />

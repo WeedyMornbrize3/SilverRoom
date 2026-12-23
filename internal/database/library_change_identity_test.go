@@ -1,3 +1,7 @@
+// internal/database/library_change_identity_test.go
+//
+// ChangeLibraryWorkIdentity 的改键测试：元数据列换成新源结果、子表迁到新键、用户数据列保持原值、目标键冲突时拒绝。
+
 package database
 
 import (
@@ -7,7 +11,7 @@ import (
 	"SilverRoom/internal/model"
 )
 
-// TestChangeLibraryWorkIdentity 锁住 #58 的改键行为：
+// TestChangeLibraryWorkIdentity 锁住改键行为：
 // 元数据列换成新源结果 + 子表一起迁到新键 + 用户数据列保持原值。
 func TestChangeLibraryWorkIdentity(t *testing.T) {
 	s := newTestService(t)

@@ -1,15 +1,6 @@
 // frontend/src/services/sources.ts
-//
-// 数据源元数据统一表（2026-12-17 用户第 3 / 8 条要求）：
-//   - 「未来添加数据源时更新相关逻辑」：界面上的来源名称 / 图标 / 顺序全部从这张表取，
-//     以后新增数据源只在这里加一条（并补上后端注册表里的 adapter）即可；
-//   - 图标一律用本地资源（src/assets/sources/），由 Vite 打包进应用，
-//     运行时不请求网络，也不依赖 iconify 的远程集合；
-//   - ★ 2026-12-22：Bangumi / Hikarinagi 改用官网给出的原色图标（见 officialIcons.ts），
-//     SourceIcon 对这两个来源渲染 <img>（不改色）；Steam / DLsite / VNDB 保持单色蒙版。
-//
-// ⚠️ 不要在各组件里再写 `source === 'steam' ? 'Steam' : ...` 的三元判断，
-//    统一用这里的 sourceMeta() / sourceLabelOf() / sourceIconOf()。
+// 数据源元数据统一表：来源名称、图标、顺序与说明都在这里取，图标用 src/assets/sources/ 本地资源。
+// 统一用 sourceMeta() / sourceLabelOf() / sourceIconOf()，不要在组件里手写来源三元判断。
 
 import dlsiteIcon from '../assets/sources/dlsite.svg'
 import steamIcon from '../assets/sources/steam.svg'

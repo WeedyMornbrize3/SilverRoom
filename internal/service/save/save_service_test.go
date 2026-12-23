@@ -1,3 +1,7 @@
+// internal/service/save/save_service_test.go
+//
+// 存档服务测试：探测落库与默认项、手动增删、按游戏安装文件夹重新搜索。
+
 package save
 
 import (
@@ -154,7 +158,7 @@ func TestOpenSaveFolder_Missing(t *testing.T) {
 	}
 }
 
-// 2026-12-21：库里没有 game_path / game_folder 时，重新搜索要提示选游戏安装目录；
+// 库里没有 game_path / game_folder 时，重新搜索要提示选游戏安装目录；
 // 选定后自动扫出游戏目录里的 SaveData、记住游戏目录，并顺手补上 game_path。
 func TestRescanSavePathsFromFolder(t *testing.T) {
 	svc, _ := newTestSaveService(t)

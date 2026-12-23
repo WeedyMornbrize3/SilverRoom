@@ -1,12 +1,6 @@
 <!-- frontend/src/components/meta/MetaSection.vue
-     统一卡片外壳：header（图标 + 标题 + 右侧动作）+ 内容区。
-     2026-11-24 起改用 naive 的 n-card 承载「卡片长相」（底色/描边/内边距
-     全部来自 styles/naiveTheme.ts 的 Card 段），这里只负责头部结构与插槽。
-     没有内容区时（只有标题 + 动作的顶栏）n-card 不会渲染空 body。
-
-     2026-11-25：全站卡片改为方形（Card.borderRadius = 0）；卡片之间要紧凑时，
-     把外层容器加上 global.css 的 `.card-stack`，相邻卡片只共享一条 1px 边框。
-     这里不再有 square / hover 才显示描边的分支。 -->
+     统一卡片外壳：header（图标 + 标题 + 右侧动作）+ 内容区；外观来自 frontend/src/styles/naiveTheme.ts 的 Card 段。
+     卡片间要紧凑时外层用 frontend/src/styles/global.css 的 .card-stack；关联：frontend/src/components/meta/MetaSubsection.vue、frontend/src/components/meta/MetaKeyValueList.vue。 -->
 <template>
   <n-card
     size="small"
@@ -16,9 +10,8 @@
     <template #header>
       <div class="flex items-center gap-2.5">
         <span v-if="icon" :class="icon" class="icon-md text-brand flex-center" aria-hidden="true" />
-        <!-- 2026-12-03：「周一到周日」那张图的标题文字去掉（用户：「周一到周日标题去除
-             work 界面和 stats 都是」）——横条的 y 轴标签本身就写着周一…周日，
-             再挂一个同名标题是重复信息，图标留着说明"这是按星期几切的维度"。 -->
+        <!-- 标题可选：横条的 y 轴标签本身就写着周一…周日，再挂一个同名标题是重复信息；
+             图标留着说明"这是按星期几切的维度"。 -->
         <h2 v-if="hasTitle" class="m-0 text-[15px] font-semibold text-primary">
           <slot name="title">{{ title }}</slot>
         </h2>
@@ -53,7 +46,7 @@ const props = withDefaults(
     icon?: string
     /** 纯文本标题（需要自定义标题时用 #title 插槽） */
     title?: string
-    /** 内容区追加的类名（n-card 已提供内边距，默认不再加 p-5） */
+    /** 内容区追加的类名（n-card 已提供内边距，默认不加 p-5） */
     bodyClass?: string
   }>(),
   { icon: '', title: '', bodyClass: '' }

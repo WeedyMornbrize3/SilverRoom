@@ -1,26 +1,9 @@
 // internal/service/getMeta/source_auth.go
 //
-// 两个数据源（Bangumi / Hikarinagi）的授权凭据与令牌存取。
-//
-// 设计口径（用户 2026-12-22 拍板）：
-//   - 凭据与令牌存 app_settings：sources.auth.bangumi / sources.auth.hikarinagi，
-//     整份 JSON 写入，不新增数据库表；
-//   - clientSecret / accessToken / refreshToken / idToken 落库前用 Windows DPAPI（当前用户）
-//     加密，值为 "dpapi:<base64>"；没有该前缀的旧明文数据仍可读取；
-//   - 两个来源都走 OAuth 2.0 授权码（用户级令牌）：Bangumi 用本机回环 http://127.0.0.1:47820/callback，
-//     Hikarinagi 用自定义协议 silverroom://callback（代码两种回调形态都支持）；
-//   - Hikarinagi：OIDC 授权码 + PKCE（S256 必填），公共客户端（无 client_secret），
-//     默认 scope = openid profile offline_access catalog:full（带 offline_access 时必须 prompt=consent）；
-//     access_token 1 小时，refresh_token 每次刷新轮换；
-//   - Bangumi：OAuth 2.0 授权码 + refresh_token；未登录时公开接口仍可匿名读取（NSFW 受限）；
-//   - 本文件导出给 SettingsService（授权状态 / 保存 / 登出 / 换令牌）与适配器共用。
-//
-// 【更换 Hikarinagi 应用时改这里】
-//   - HikarinagiPublicClientID：公共客户端 client_id（当前是测试应用 hkn_GgvUt6hQBr82ubbi）
-//   - HikarinagiRedirectURI / BangumiRedirectURI：各自控制台登记的回调地址（必须逐字符一致）
-//   - HikarinagiDefaultScope：申请的权限范围（控制台必须先勾选同样的 scope）
-//
-// 详见 PROJECT_CONTEXT.md「OAuth 与数据源授权」。
+// Bangumi / Hikarinagi 的授权凭据与令牌存取：OAuth 2.0 授权码（Hikarinagi 走 OIDC + PKCE），
+// 凭据与令牌整份 JSON 存 app_settings（sources.auth.<source>），敏感字段落库前用 Windows DPAPI 加密（dpapi:<base64>）。
+// 回调：Bangumi 用本机回环，Hikarinagi 用自定义协议 silverroom://callback；导出给 SettingsService 与适配器共用。
+
 package getmeta
 
 import (
@@ -47,13 +30,12 @@ const (
 	// BangumiRedirectURI 是 bgm.tv 应用设置里登记的回调地址（本机回环 HTTP）。
 	// 两个来源各自控制台登记的地址不同，所以分开两个常量；代码同时支持两种回调形态。
 	BangumiRedirectURI = "http://127.0.0.1:47820/callback"
-	// OAuthRedirectURI 仅作兼容别名（旧代码/测试引用）；实际按来源用 RedirectURIForSource。
+	// OAuthRedirectURI 仅作兼容别名；实际按来源用 RedirectURIForSource。
 	OAuthRedirectURI = HikarinagiRedirectURI
 	// HikarinagiPublicClientID 是 Hikarinagi 公共客户端 client_id。
-	// client_id 是公开标识、不是密钥；当前为测试应用 hkn_GgvUt6hQBr82ubbi，
-	// 将来在控制台更换应用时只改这里（并同步检查 HikarinagiRedirectURI / HikarinagiDefaultScope）。
+	// client_id 是公开标识、不是密钥；更换应用时只改这里（并同步检查 HikarinagiRedirectURI / HikarinagiDefaultScope）。
 	HikarinagiPublicClientID = "hkn_GgvUt6hQBr82ubbi"
-	// HikarinagiDefaultScope 是用户 2026-12-22 选定的用户级权限范围。
+	// HikarinagiDefaultScope 是 Hikarinagi 用户级权限范围。
 	// openid + profile：签发 ID token 并带昵称/头像；offline_access：签发 refresh_token（必须配 prompt=consent）；
 	// catalog:full：读取目录（含 NSFW / 乙女向，受用户账号内容偏好上限）。
 	HikarinagiDefaultScope = "openid profile offline_access catalog:full"
@@ -140,7 +122,7 @@ func protectAuthConfig(cfg SourceAuthConfig) (SourceAuthConfig, error) {
 	return cfg, nil
 }
 
-// unprotectAuthConfig 把敏感字段解密回明文（旧明文值没有 dpapi: 前缀，原样返回）。
+// unprotectAuthConfig 把敏感字段解密回明文（没有 dpapi: 前缀的明文原样返回）。
 func unprotectAuthConfig(cfg SourceAuthConfig) (SourceAuthConfig, error) {
 	var err error
 	if cfg.ClientSecret, err = unprotectSecret(cfg.ClientSecret); err != nil {
@@ -170,7 +152,7 @@ func protectSecret(plain string) (string, error) {
 	return secretDPAPIPrefix + base64.StdEncoding.EncodeToString(enc), nil
 }
 
-// unprotectSecret 解密单个敏感字段；没有 dpapi: 前缀的旧明文原样返回。
+// unprotectSecret 解密单个敏感字段；没有 dpapi: 前缀的明文原样返回。
 func unprotectSecret(stored string) (string, error) {
 	if stored == "" || !strings.HasPrefix(stored, secretDPAPIPrefix) {
 		return stored, nil
@@ -590,7 +572,7 @@ func RefreshHikarinagiToken(ctx context.Context, db *database.SQLiteService, cli
 }
 
 // HikarinagiHasUserAuth 判断配置里是否已有用户级登录态：
-// 必须有 refresh_token，或同时有 access_token + id_token（旧的应用级令牌两者都没有，不算已登录）。
+// 必须有 refresh_token，或同时有 access_token + id_token（应用级令牌两者都没有，不算已登录）。
 func HikarinagiHasUserAuth(cfg SourceAuthConfig) bool {
 	hasAccess := strings.TrimSpace(cfg.AccessToken) != ""
 	hasRefresh := strings.TrimSpace(cfg.RefreshToken) != ""
@@ -664,7 +646,7 @@ func InvalidateHikarinagiToken(ctx context.Context, db *database.SQLiteService) 
 	return SaveSourceAuthConfig(ctx, db, database.SourceHikarinagi, cfg)
 }
 
-// RevokeHikarinagiToken 尽力撤销 Hikarinagi 的 refresh/access token（用户主动退出登录时调用）。
+// RevokeHikarinagiToken 尽力撤销 Hikarinagi 的 refresh/access token（主动退出登录时调用）。
 func RevokeHikarinagiToken(ctx context.Context, client *http.Client, cfg SourceAuthConfig) error {
 	token := strings.TrimSpace(cfg.RefreshToken)
 	hint := "refresh_token"

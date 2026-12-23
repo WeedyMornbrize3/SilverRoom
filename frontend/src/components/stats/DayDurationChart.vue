@@ -1,12 +1,6 @@
 <!-- frontend/src/components/stats/DayDurationChart.vue
-     「单日运行时长」的柱状图（2026-11-28 用户要求「单日运行时长」）。
-
-     为什么用柱状而不是折线：单日时长是**离散的每日总量**，柱状能一眼看出"哪天玩得久"；
-     折线暗示"天与天之间是连续的",而实际上没玩的那天就是个 0 柱子，柱子更诚实。
-
-     数据来自 statsStore.days（后端已按区间补成连续日历，没玩的那天是 0），
-     所以这里不再补洞、不再排序 —— 直接喂给 ECharts。
--->
+     单日运行时长柱状图：离散的每日总量用柱状（不用折线）；数据来自 statsStore.days（后端已补成连续日历）。
+     关联：frontend/src/components/stats/StatsChart.vue、frontend/src/components/stats/StatsDayDurationCard.vue、frontend/src/utils/statsChart.ts、frontend/src/utils/chartOptions.ts。 -->
 <template>
   <StatsChart :option="option" :loading="loading" :height="240" />
 </template>
@@ -61,8 +55,8 @@ const option = computed<StatsChartOption>(() => {
       axisLabel: { ...axisLabel(palette), interval: 'auto', hideOverlap: true },
       axisLine: { lineStyle: { color: palette.axis } },
       axisTick: { show: false },
-      // 纵向网格线（2026-12-10 用户「折线统计图背景使用坐标系网格状」「网格加浓一点」）。
-      // ⚠️ 这里**不写 interval**：天数由区间决定（7~365 天都可能），写死间隔会变成
+      // 纵向网格线（坐标系网格状）。
+      // 注意：这里**不写 interval**：天数由区间决定（7~365 天都可能），写死间隔会变成
       //    某几天有竖线、某几天没有。交给 ECharts 按可用宽度自动抽稀即可。
       splitLine: {
         show: true,

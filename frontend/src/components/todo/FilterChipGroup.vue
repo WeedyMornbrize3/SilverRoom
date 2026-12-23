@@ -1,8 +1,6 @@
-<!-- frontend/src/components/todo/FilterChipGroup.vue -->
-<!-- 可复用筛选组：一行标签 + 可点选的 n-tag，v-model 绑定当前值。
-     无障碍：每组用 role="group" + aria-labelledby 关联可见标签；
-     选中态由 n-tag 的 checkable 外观表达（底色 + 品牌色文字 + 字重），
-     不依赖颜色单独表意，键盘可达。 -->
+<!-- frontend/src/components/todo/FilterChipGroup.vue
+     可复用筛选组：一行标签 + 可点选的 n-tag，v-model 绑定当前值；选中态由 checkable 外观表达，键盘可达。
+     关联：frontend/src/components/todo/FilterBar.vue、frontend/src/stores/todoStore.ts。 -->
 <template>
   <div class="filter-group" role="group" :aria-labelledby="labelId">
     <span :id="labelId" class="filter-label">{{ label }}</span>

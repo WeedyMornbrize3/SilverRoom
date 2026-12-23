@@ -2,6 +2,7 @@
 //
 // 入库前的完整性校验：扫描添加会一次入库几十部，这里锁住"空壳必须被挡住"与
 // "rowFromWork 把作品信息完整带进库列"两条，防止以后改解析时悄悄退化。
+
 package service
 
 import (
@@ -63,7 +64,7 @@ func TestNormalizeTagSet(t *testing.T) {
 		t.Errorf("清洗结果 = %v，期望「想玩,已 通关」", got)
 	}
 
-	// 空列表合法（用户把标签全删光）
+	// 空列表合法（标签全部删除）
 	if out, err := normalizeTagSet(nil); err != nil || len(out) != 0 {
 		t.Errorf("空列表应清洗成空切片，实际 %v / %v", out, err)
 	}

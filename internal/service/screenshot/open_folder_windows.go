@@ -4,6 +4,7 @@
 //
 // 在资源管理器里打开作品截图文件夹（走 ShellExecuteW，不经过 cmd、不闪黑框；
 // 写法与 internal/service/game/open_folder_windows.go / save/open_folder_windows.go 一致）。
+
 package screenshot
 
 import (

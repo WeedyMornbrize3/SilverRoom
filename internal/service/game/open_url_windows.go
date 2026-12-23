@@ -2,6 +2,7 @@
 
 // internal/service/game/open_url_windows.go
 // 走 ShellExecuteW 的 "open" 动作，交给系统默认浏览器（不经过 cmd，不会闪黑框）。
+
 package game
 
 import "golang.org/x/sys/windows"

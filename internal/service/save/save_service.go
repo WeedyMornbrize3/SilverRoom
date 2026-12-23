@@ -1,16 +1,8 @@
 // internal/service/save/save_service.go
 //
-// 存档路径服务（暴露给前端的 Wails 服务 SaveService）：
-//   - ListSavePaths     列出某作品的候选存档路径（带 Exists 实时判断）
-//   - RescanSavePaths   重新跑探测链并落库（入库自动探测与「重新搜索」共用）
-//   - RescanSavePathsFromFolder 用户指定游戏安装文件夹后重新搜索（会记住该目录）
-//   - AddSavePath       手动添加一个存档文件夹
-//   - RemoveSavePath    删除一条候选（默认项被删时自动补位）
-//   - SetDefaultSavePath 设置默认项
-//   - OpenSaveFolder    打开默认存档文件夹；没有可用存档时返回 Missing=true
-//                       由前端弹「存档管理」让用户重新搜索或手动选择
-//
-// 探测规则在 detect.go；表结构/增删改在 internal/database/save_repo.go。
+// 存档路径服务（Wails 服务 SaveService）：列出候选、重新探测落库、手动增删、设默认项、打开文件夹。
+// 探测规则在 internal/service/save/detect.go；表结构与增删改在 internal/database/save_repo.go。
+
 package save
 
 import (
@@ -72,10 +64,10 @@ func (s *SaveService) ListSavePaths(ctx context.Context, workID, source string) 
 }
 
 // RescanSavePaths 重新跑一遍探测链并更新库里的候选：
-//   - 保留用户手动添加的路径（KindManual）；
+//   - 保留手动添加的路径（KindManual）；
 //   - 其余自动探测项整批替换为这次的结果；
-//   - 原默认项如果还在新列表里就继续保持默认，否则取优先级最高的第一条；
-//   - 一条都没找到时返回 Found=false（前端负责提醒用户手动选择）。
+//   - 原默认项还在新列表里就保持默认，否则取优先级最高的一条；
+//   - 一条都没找到时返回 Found=false，由前端提醒手动选择。
 func (s *SaveService) RescanSavePaths(ctx context.Context, workID, source string) (SaveScanResult, error) {
 	result := SaveScanResult{WorkID: workID}
 	if s == nil || s.DB == nil {
@@ -137,7 +129,7 @@ func (s *SaveService) RescanSavePaths(ctx context.Context, workID, source string
 	for _, cand := range candidates {
 		key := strings.ToLower(filepath.Clean(cand.Path))
 		if _, isManual := manualPaths[key]; isManual {
-			// 手动项同名同路径：保留用户的 manual 标记与标签，不重复插入。
+			// 手动项同名同路径：保留 manual 标记与标签，不重复插入。
 			detectedPaths = append(detectedPaths, cand.Path)
 			continue
 		}
@@ -174,8 +166,8 @@ func (s *SaveService) RescanSavePaths(ctx context.Context, workID, source string
 	result.Found = len(result.Paths) > 0
 	if !result.Found {
 		if !hasKnownGameFolder(row, source, workID) {
-			// 库里既没有 game_path 也没有 game_folder：探测链根本没法去游戏目录里找 SaveData，
-			// 让前端引导用户选一次游戏安装文件夹（2026-12-21 修复 Tsuki ni Yorisou 搜索不到存档）。
+			// 库里既没有 game_path 也没有 game_folder：探测链无法进入游戏目录找 SaveData，
+			// 让前端引导用户选一次游戏安装文件夹。
 			result.NeedGameFolder = true
 			result.Message = "还没有记录游戏安装目录，无法检查游戏目录内的 SaveData 等本地存档；请选择游戏安装文件夹"
 		} else {
@@ -185,13 +177,13 @@ func (s *SaveService) RescanSavePaths(ctx context.Context, workID, source string
 	return result, nil
 }
 
-// RescanSavePathsFromFolder 用户指定/确认游戏安装文件夹后重新搜索（2026-12-21）：
+// RescanSavePathsFromFolder 用户指定/确认游戏安装文件夹后重新搜索：
 //  1. 把文件夹写入 library_works.game_folder，之后再点「重新搜索」也能直接定位游戏目录；
-//  2. game_path 为空或已失效时，顺手用递归找主程序规则挑一个 exe 写进 game_path；
+//  2. game_path 为空或已失效时，按递归找主程序规则挑一个 exe 写进 game_path；
 //  3. 用这个游戏目录重新跑完整探测链（本地 SaveData + AppData/Documents 等）。
 //
-// 前端在 RescanSavePaths 返回 needGameFolder=true 时弹「选择游戏安装文件夹」，或用户主动点
-// 「选择游戏文件夹」时调用。
+// 前端在 RescanSavePaths 返回 NeedGameFolder=true 时弹「选择游戏安装文件夹」，
+// 或用户主动点「选择游戏文件夹」时调用。
 func (s *SaveService) RescanSavePathsFromFolder(ctx context.Context, workID, source, rawFolder string) (SaveScanResult, error) {
 	result := SaveScanResult{WorkID: workID}
 	if s == nil || s.DB == nil {

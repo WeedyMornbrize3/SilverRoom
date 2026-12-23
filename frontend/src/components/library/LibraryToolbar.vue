@@ -1,11 +1,6 @@
 <!-- frontend/src/components/library/LibraryToolbar.vue
-     游戏库顶部工具条（2026-12-19 从 views/LibraryPage.vue 拆出）：
-       左侧：胶囊搜索框（回车/清空立即生效，停止输入 1.5s 自动生效）+ 数量小字
-             （平时「可见 / 总数」，批量模式下「已选 N 款」）；
-       右侧：刷新 / 批量操作（批量模式下换成退出批量）/ 筛选（带条件数徽标）/
-             「添加游戏」下拉按钮（手动搜索 / 从本地文件夹导入 / 从 Steam 导入）。
-       无卡片外壳（2026-12-14 用户要求删掉原「游戏库」标题卡片）。
-       class 透传到根 .lib-toolbar（方便页面容器查询 / 布局微调）。 -->
+     游戏库顶部工具条：左侧胶囊搜索框 + 数量小字；右侧刷新 / 批量 / 筛选（带条件数徽标）/「添加游戏」下拉。
+     搜索框回车 / 清空立即生效、停止输入 1.5s 自动生效；无卡片外壳，class 透传到根 .lib-toolbar。 -->
 <template>
   <div class="lib-toolbar">
     <!-- 搜索框：胶囊形 + 淡色背景（仿参考 UI）。回车才搜，clearable 自带右侧清除按钮。 -->
@@ -28,8 +23,7 @@
     </n-input>
 
     <!-- 数量：批量模式下显示选择进度，平时显示「可见 / 总数」。
-         ⚠️ 为什么平时也要显示"筛出 N / 共 M"而不只是总数：用户开着筛选时
-         最容易以为"库里的东西丢了"，把分母明确写出来就没有这个疑问。 -->
+         平时也显示分母，避免开着筛选时误以为库里的东西丢了。 -->
     <span v-if="batchMode" class="lib-count">
       点击封面选择 · 已选
       <span class="text-primary font-medium tabular-nums">{{ selectedCount }}</span>
@@ -131,7 +125,7 @@
             <span class="i-lucide-plus icon-sm" aria-hidden="true" />
           </template>
           <span class="lib-add-game-label">添加游戏</span>
-          <!-- 箭头随菜单开合上下旋转（2026-12-17 用户第 1 条） -->
+          <!-- 箭头随菜单开合上下旋转 -->
           <span
             class="i-lucide-chevron-down icon-xs ml-1 lib-add-game-arrow"
             :class="{ 'lib-add-game-arrow--open': addMenuOpen }"
@@ -206,10 +200,10 @@ const addGameButtonStyle: Record<string, string> = {
   // 反馈只由「按下缩放 + 波纹」给出 —— 统一由 global.css 的 [data-dropdown-trigger] 变量锁回静息值。
 }
 
-/** 下拉菜单开合状态：控制「添加游戏」箭头上下旋转（2026-12-17 用户第 1 条） */
+/** 下拉菜单开合状态：控制「添加游戏」箭头上下旋转 */
 const addMenuOpen = ref(false)
 
-/** 「添加游戏」下拉菜单（2026-12-17 用户第 2 条：从本地文件夹导入 与 从 Steam 导入 互换位置） */
+/** 「添加游戏」下拉菜单 */
 const addGameMenuOptions = [
   richOption({
     key: 'manual',
@@ -239,7 +233,7 @@ function handleAddGameMenuSelect(key: string | number) {
 </script>
 
 <style scoped>
-/* ===== 顶部工具条（2026-12-15 改版：仿参考 UI）=====
+/* ===== 顶部工具条 =====
    胶囊搜索框 + 浅色底图标按钮 + 带图标与文字的「添加游戏」下拉按钮。
    搜索框与按钮都是 36px 高，整行垂直居中对齐。 */
 .lib-toolbar {
@@ -283,7 +277,7 @@ function handleAddGameMenuSelect(key: string | number) {
   margin-left: auto;
 }
 
-/* 筛选按钮有生效条件时：品牌色描边（用户要求「有筛选时按钮变成主题色描边」） */
+/* 筛选按钮有生效条件时：品牌色描边 */
 .lib-filter-btn {
   position: relative;
 }
@@ -306,7 +300,7 @@ function handleAddGameMenuSelect(key: string | number) {
   line-height: 1;
 }
 
-/* 添加游戏箭头：随菜单开合上下旋转（2026-12-17 用户第 1 条） */
+/* 添加游戏箭头：随菜单开合上下旋转 */
 .lib-add-game-arrow {
   transition: transform var(--motion-base) var(--ease-enter);
 }

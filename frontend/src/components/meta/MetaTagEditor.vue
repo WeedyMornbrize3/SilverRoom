@@ -1,9 +1,6 @@
 <!-- frontend/src/components/meta/MetaTagEditor.vue
-     作品详情里的「标签」：抓取来的 tags 与用户自己加的标签**合并成一份列表**，
-     改动先攒在 store 的编辑稿里，点「保存」才整份写进数据库。
-     2026-11-24 起标签的增删改用 naive 的 n-dynamic-tags：
-     点末尾「+」原地输入、点标签上的 × 删除，都交给组件本身处理；
-     这里只负责把差值同步进 store（tagList / addTag / removeTag / saveTags）。 -->
+     作品详情标签：抓取 tags 与用户自定义标签合并，改动攒在 store 编辑稿里，点「保存」才整份写库。
+     标签增删用 naive 的 n-dynamic-tags，只把差值同步进 store；关联：frontend/src/stores/metaStore.ts、frontend/src/components/meta/MetaTags.vue。 -->
 <template>
   <div class="flex flex-col gap-2">
     <div class="flex items-center gap-2">

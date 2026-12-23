@@ -1,12 +1,6 @@
 <!-- frontend/src/components/stats/StatsStatCell.vue
-     总览数字格子（2026-12-19 整理，原 StatsPage 的 .stat-cell 与 WorkPlayStats 的 .wp-stat-cell
-     两份模板 + 样式合在这里）：
-       · 顶部：小图标 + 标签；
-       · 数值：加载中骨架 / 空态文案 / 「—」 / 时长拆 h+min 两段独立数字动画 /
-         不足一分钟文案 / 普通整数动画 + 后缀；
-       · 底部：可选 hint 小字。
-     零值口径（用户 2026-12-05）：全为零说人话「暂时没有游玩记录」、hour 为 0 只画 min、
-     秒数 > 0 但四舍五入到 0 分钟显示「不到 1 分」——三段逻辑都在 utils/statsFormat.ts。 -->
+     总览数字格子（StatsPage 与 WorkPlayStats 共用）：图标 + 标签 + 数字动画/空态文案 + 可选 hint。
+     零值/时长口径见 frontend/src/utils/statsFormat.ts；关联：frontend/src/components/stats/RollingNumber.vue、frontend/src/components/stats/StatsCard.vue。 -->
 <template>
   <div class="stat-cell">
     <div class="flex items-center gap-1.5">
@@ -35,7 +29,7 @@
     </span>
     <!-- 第三种零：有记录但不足一分钟（秒数 > 0 却四舍五入到 0 min） -->
     <span v-else-if="stat.subMinuteText" class="stat-value text-primary">{{ stat.subMinuteText }}</span>
-    <!-- 其余格子：数字逐位滚动 + 静态后缀（#92，组件见 RollingNumber.vue） -->
+    <!-- 其余格子：数字逐位滚动 + 静态后缀（组件见 frontend/src/components/stats/RollingNumber.vue） -->
     <RollingNumber
       v-else
       class="stat-value text-primary"

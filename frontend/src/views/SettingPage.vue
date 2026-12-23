@@ -1,7 +1,8 @@
-<!-- src/views/Settings.vue -->
+<!-- frontend/src/views/SettingPage.vue
+     设置页：外观、通用、数据源、存储四组设置，具体控件在 frontend/src/components/settings/ 下。 -->
 <template>
   <SettingsPage>
-    <!-- 外观设置（#70：大卡片内容可折叠，点卡片标题展开/收起，默认展开并记住状态） -->
+    <!-- 外观设置：卡片内容可折叠，点卡片标题展开/收起，默认展开并记住状态 -->
     <SettingsSection section-id="appearance" icon="i-lucide-palette" title="外观">
       <!-- 深色模式切换 -->
       <SettingsItem :label="modeDes" description="点击切换 深色/浅色 模式">
@@ -13,9 +14,8 @@
         <ThemeModeSelector v-model="themeMode" />
       </SettingsItem>
 
-      <!-- 四色主题（2026-11-28 改版）：四个圆盘直接显示当前明暗下的四色，
-           点任一圆盘用 naive 的 ColorPicker 现调；右侧下拉仍可切内置预设。
-           四色定义在 styles/themePresets.ts，自定义值存在 stores/Theme.ts。 -->
+      <!-- 四色主题：四个圆盘显示当前明暗下的四色，点任一圆盘用 naive 的 ColorPicker 现调；
+           右侧下拉可切内置预设。四色定义在 frontend/src/styles/themePresets.ts，自定义值存在 frontend/src/stores/Theme.ts。 -->
       <SettingsItem label="主题配色" :description="themeStore.activePreset.description">
         <ThemePalettePicker />
       </SettingsItem>
@@ -46,14 +46,14 @@
       </SettingsItem>
     </SettingsSection>
 
-    <!-- 数据源设置（#67）：启停 / 自动补源开关 / 补源尝试顺序 -->
+    <!-- 数据源设置：启停 / 自动补源开关 / 补源尝试顺序 -->
     <SettingsSection section-id="sources" icon="i-lucide-database" title="数据源">
       <SourceSettingsPanel />
     </SettingsSection>
 
     <!-- 存储设置 -->
     <SettingsSection section-id="storage" icon="i-lucide-hard-drive" title="存储">
-      <!-- 清理缓存：进入本页即扫描 cache/ 占用并显示在按钮左边（CacheCleanup 组件里 onMounted 做） -->
+      <!-- 清理缓存：进入本页即扫描 cache/ 占用并显示在按钮左边（CacheCleanup 组件在 onMounted 中执行） -->
       <SettingsItem
         label="清理缓存"
         description="搜索结果的缩略图缓存在 cache/，随时可删；退出应用时也会自动清空（covers/ 里的入库封面不受影响）"
@@ -87,7 +87,7 @@ const themeMode = computed({
   set: (value: 'light' | 'dark' | 'system') => themeStore.setMode(value)
 })
 
-// 四色主题的选择/取色已整体搬进 ThemePalettePicker（它直接读写 themeStore）
+// 四色主题的选择/取色由 ThemePalettePicker 直接读写 themeStore。
 
 const modeDes = computed(() =>
   themeStore.isDark ? '深色模式' : '浅色模式'
@@ -105,19 +105,3 @@ const closeActionDescription = computed(
 
 const language = ref('zh-CN')
 </script>
-
-<style scoped>
-/* 响应式样式保留：窄窗口下设置项改成上下排布（控件占满宽度） */
-@media (max-width: 600px) {
-  .settings-item {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 10px;
-  }
-
-  .item-control {
-    width: 100%;
-    margin-left: 0;
-  }
-}
-</style>

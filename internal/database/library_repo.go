@@ -1,19 +1,17 @@
 // internal/database/library_repo.go
 //
-// 游戏库（元数据抓取成果）的持久化层。
+// 游戏库的持久化层：表结构（惰性创建与补列）以及作品、封面、游玩统计、评分、标签的读写。
 //
-// 两条设计约束，都来自"以后不只抓 DLsite"：
-//
-//  1. 表是**来源无关**的：作品信息（id/名字/社团/…）放公共列，具体来源只体现在
-//     `source` 列的值上（当前只有 'dlsite'）。所以加新来源不需要加表，也不需要
-//     在库里存 "dlsite 特有字段" 的专属列 —— 原始数据整份进 raw_json。
-//  2. 表是**惰性创建**的：这里每次操作前都 ensureLibraryTables()，而启动时的
-//     initAllTables 不建这两张表。没人往库里存东西时，数据库里就不存在这两张表
-//     （省掉空表占的 page）。代价是每次读写多一条 CREATE TABLE IF NOT EXISTS，
-//     幂等且极快，也顺手兼容"库文件是旧版本建的、还没有这些表"的情况。
+// 设计约束：
+//  1. 表是**来源无关**的：作品信息（id/名字/社团/…）放公共列，具体来源只体现在 `source` 列的值上，
+//     加新来源不需要加表；原始数据整份进 raw_json。
+//  2. 表是**惰性创建**的：每次操作前都 ensureLibraryTables()，启动时的 initAllTables 不建这两张表，
+//     没人往库里存东西时库里就不存在这两张表（省掉空表占的 page）；代价是每次读写多一条 CREATE TABLE IF NOT EXISTS，
+//     幂等且极快，也兼容库文件缺少这些表的情况。
 //
 // 这里只做「表 ↔ 结构体」的搬运，不含解析或格式化逻辑：
 // 抓取在 internal/service/getMeta，编排在 internal/service/library_service.go。
+
 package database
 
 import (
@@ -25,7 +23,7 @@ import (
 	"time"
 )
 
-// SourceDLsite / SourceSteam 是当前支持的元数据来源标识。
+// SourceDLsite / SourceSteam / SourceVNDB / SourceBangumi / SourceHikarinagi 是当前支持的元数据来源标识。
 // 加新来源时在这里补常量，入库时把 source 传进来即可（表结构来源无关）。
 const (
 	SourceDLsite     = "dlsite"
@@ -41,23 +39,22 @@ const (
 //     （只有 steam 来源才有意义，steam 来源**默认**用它）；
 //   - LaunchModeExe：直接跑本机记录的游戏程序（game_path），其它来源默认用它。
 //
-// 空串 = 还没选过，按来源取默认值（见 game 服务的 resolveLaunchMode）。
+// 空串 = 还没选过，按来源取默认值（见 internal/service/game/game_service.go 的 resolveLaunchMode）。
 const (
 	LaunchModeSteam = "steam"
 	LaunchModeExe   = "exe"
 )
 
-// PlayStatus* 是「玩家游玩状态」的取值（library_works.play_status），
-// 2026-12-03 用户要求，界面在作品详情 hero 右上角。
+// PlayStatus* 是玩家游玩状态的取值（library_works.play_status），界面在作品详情 hero 右上角。
 //
-//   - PlayStatusWishlist 想玩（**入库默认值**：用户要求「默认想玩，必须选一个」）
+//   - PlayStatusWishlist 想玩（**入库默认值**，必须选一个）
 //   - PlayStatusPlaying  在玩
 //   - PlayStatusFinished 玩过
 //   - PlayStatusOnHold   搁置
 //   - PlayStatusDropped  弃坑
 //
 // 取值用英文短词而不是中文：状态同时要当筛选键与可能的 URL/排序键用，
-// 中文在库文件、日志、前端比较里都更容易出岔子；显示文案由前端映射。
+// 中文在库文件、日志、前端比较里更容易出岔子；显示文案由前端映射。
 const (
 	PlayStatusWishlist = "wishlist"
 	PlayStatusPlaying  = "playing"
@@ -77,8 +74,7 @@ var PlayStatusValues = []string{
 
 // NormalizePlayStatus 归一化游玩状态：承认大小写与别名，非法值退回「想玩」。
 //
-// 为什么不返回错误：用户要求「必须选一个」，所以任何不认识的输入都当作
-// "还没选过" 落到默认值 —— 这比让前端在切换状态时报错更符合这个字段的语义。
+// 不返回错误：字段语义是必须选一个，任何不认识的输入都当作还没选过，落到默认值。
 func NormalizePlayStatus(status string) string {
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case PlayStatusWishlist, "want", "wish":
@@ -211,15 +207,13 @@ func (s *SQLiteService) ensureLibraryTables(ctx context.Context) error {
 			PRIMARY KEY (source, work_id, day)
 		)`,
 
-		// 单次游玩会话：一行 = 一次「启动到退出」的区间。（2026-11-28 用户要求
-		// 「加 work_play_sessions（启动区间一行），支持时段分布 + 游玩次数」）
-		//
-		// 为什么在日桶之外还要这张表：日桶只记"某天一共多久"，回答不了
+		// 单次游玩会话：一行 = 一次「启动到退出」的区间。
+		// 日桶只记"某天一共多久"，回答不了
 		// 「玩了几次」「晚上几点最常玩」「一次最长玩了多久」—— 那些都需要**区间**。
 		// 日桶仍是时长的权威来源（老数据全在日桶里），会话表只补充区间维度。
 		//
 		// 起点/终点都存 RFC3339 本地时区（与 quit_game_time_stamp 同一口径），
-		// 不存 Unix 秒：直接和在日桶的 day 文本上对齐、也方便 sqlite3 CLI 里肉眼看。
+		// 不存 Unix 秒：直接在日桶的 day 文本上对齐，也方便 sqlite3 CLI 查看。
 		`CREATE TABLE IF NOT EXISTS work_play_sessions (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			source TEXT NOT NULL DEFAULT 'dlsite',
@@ -236,7 +230,7 @@ func (s *SQLiteService) ensureLibraryTables(ctx context.Context) error {
 		`CREATE INDEX IF NOT EXISTS idx_work_play_sessions_started
 			ON work_play_sessions (started_at)`,
 
-		// 存档路径候选（2026-12-21 存档探测）：一条 = 一个作品的一个候选存档文件夹。
+		// 存档路径候选：一条 = 一个作品的一个候选存档文件夹，供本地存档探测使用。
 		// 独立成表是因为一个游戏可能有多处存档，且用户可手动增删/设默认；
 		// 生命周期随作品：删作品一起删，改 source/work_id 一起迁移。
 		`CREATE TABLE IF NOT EXISTS work_save_paths (
@@ -262,9 +256,7 @@ func (s *SQLiteService) ensureLibraryTables(ctx context.Context) error {
 		}
 	}
 
-	// 旧库文件里 library_works 可能还没有后来新增的列
-	// （2026-11 的 game_path「游戏启动」、2026-11-23 的 launch_mode「启动方式」、
-	// 2026-11-27 的 hero_*「hero 图本地缓存」与游玩统计三列）。
+	// 旧库文件里 library_works 可能缺后补的列（game_path、launch_mode、hero_*、游玩统计三列、评分、play_status 等）。
 	// CREATE TABLE IF NOT EXISTS 不会补列，所以这里显式迁移一次：
 	// 一条 PRAGMA 查清现有列，只 ALTER 缺的那几列（每次读写都要走，别做成一列一次）。
 	return s.ensureLibraryWorkColumns(ctx, libraryWorkColumns)
@@ -276,7 +268,7 @@ type libraryColumn struct {
 	ddl  string
 }
 
-// libraryWorkColumns 是 library_works 上"后来新增"的全部列（幂等补列清单）。
+// libraryWorkColumns 是 library_works 需要补列的列清单（幂等）。
 // 加新列时：这里的 ddl、上面的 CREATE TABLE、workColumns、rowToLibraryWork 四处一起改。
 var libraryWorkColumns = []libraryColumn{
 	{"game_path", `ALTER TABLE library_works ADD COLUMN game_path TEXT DEFAULT ''`},
@@ -291,17 +283,15 @@ var libraryWorkColumns = []libraryColumn{
 	{"quit_game_time_stamp", `ALTER TABLE library_works ADD COLUMN quit_game_time_stamp DATETIME DEFAULT ''`},
 	{"last_launch_at", `ALTER TABLE library_works ADD COLUMN last_launch_at DATETIME DEFAULT ''`},
 	{"play_time_total_seconds", `ALTER TABLE library_works ADD COLUMN play_time_total_seconds INTEGER DEFAULT 0`},
-	// 2026-12-03 游玩状态：补列时给老记录直接填默认值「想玩」——
-	// 用户要求「默认想玩，必须选一个」，所以历史记录也不该是空的。
+	// play_status 补列时给老记录直接填默认值「想玩」：状态必须选一个，历史记录也不该是空的。
 	{"play_status", `ALTER TABLE library_works ADD COLUMN play_status TEXT DEFAULT 'wishlist'`},
-	// 2026-12-03 评分三列（用户要求「数据库的评价字段分为两份 一份网上缓存评价
-	// 一份用户评价(初始为 0 代表没有评价)」）：
+	// 评分三列：
 	//   - web_rating / web_rating_count 是网上抓来的缓存，会被重新抓取刷新；
 	//   - user_rating 初始 0 = 没评价，只由用户点星写入，重抓不覆盖。
 	{"web_rating", `ALTER TABLE library_works ADD COLUMN web_rating REAL DEFAULT 0`},
 	{"web_rating_count", `ALTER TABLE library_works ADD COLUMN web_rating_count INTEGER DEFAULT 0`},
 	{"user_rating", `ALTER TABLE library_works ADD COLUMN user_rating REAL DEFAULT 0`},
-	// 2026-12-10 Steam 好评率节流：记「上次成功查到好评率的本地自然日」(YYYY-MM-DD)。
+	// web_rating_checked_day 记上次成功查到好评率的本地自然日（YYYY-MM-DD），用于 Steam 好评率按自然日节流。
 	// 补列时默认空串 = 老记录从没查过，第一次照样会去查一次（不会因为补列被永久跳过）。
 	{"web_rating_checked_day", `ALTER TABLE library_works ADD COLUMN web_rating_checked_day TEXT DEFAULT ''`},
 }
@@ -395,8 +385,8 @@ func (s *SQLiteService) ListLibraryWorks(ctx context.Context, source string) ([]
 		works = append(works, rowToLibraryWork(row))
 	}
 
-	// 标签顺带一次补齐（2026-12-14）：游戏库页要做标签筛选，逐个作品发一次
-	// GetTags 会变成 N+1 次 IPC（几十条作品就是几十次往返）。这里整表读一次
+	// 标签顺带一次补齐：游戏库页要做标签筛选，逐个作品发一次 GetTags 会变成 N+1 次 IPC。
+	// 这里整表读一次
 	// work_tags / work_tag_edits 再在内存里分发，与 ListPlayTagCounts 同一套做法。
 	//
 	// 失败**不影响列表本身**：标签拿不到就不填（前端按"没有标签"处理），
@@ -412,7 +402,7 @@ func (s *SQLiteService) ListLibraryWorks(ctx context.Context, source string) ([]
 // 口径与 ListPlayTagCounts 的注释**完全一致**（按作品二选一）：
 //   - 整理过（work_tag_edits 有行）：只认 work_tags 那份，整理成空列表就是"没有标签"，
 //     绝不回落到抓取标签 —— 否则用户在详情页删掉的抓取标签又会在筛选项里冒出来；
-//   - 没整理过：raw_json.tags ∪ work_tags（后者是旧版本「逐条加标签」留下的用户标签）。
+//   - 没整理过：raw_json.tags ∪ work_tags（后者是逐条加标签留下的用户标签）。
 //
 // 一次读两张表而不是按作品逐条查：作品量级是几十到几千，拼 IN 列表要处理参数上限，
 // 整表读反而更简单也更快（两张表只装"用户动过标签的作品"）。
@@ -474,16 +464,15 @@ func (s *SQLiteService) UpsertLibraryWork(ctx context.Context, w *model.LibraryW
 		return err
 	}
 
-	// quit_game_time_stamp 只在**首次入库**时写：初始值 = 添加时间
-	// （用户 2026-11-27：「model 添加 quitGameTimeStamp 初始值为添加时间」）。
+	// quit_game_time_stamp 只在**首次入库**时写：初始值 = 添加时间。
 	// ON CONFLICT 的 SET 里刻意不含它 —— 之后这一格只由 game 服务的启动/退出改写。
 	quitAt := strings.TrimSpace(w.QuitGameTimeStamp)
 	if quitAt == "" {
 		quitAt = formatTimeStamp(time.Now())
 	}
 
-	// play_status 同理只在**首次入库**时写（默认「想玩」）：用户要求「必须选一个」，
-	// 而用户手动改过的状态不该因为重新抓取/重新入库被冲回默认值 —— 所以它也不在
+	// play_status 同理只在**首次入库**时写（默认「想玩」）：状态必须选一个，
+	// 手动改过的状态不该因为重新抓取/重新入库被冲回默认值 —— 所以它也不在
 	// ON CONFLICT 的 SET 里，改状态只走 SetPlayStatus。
 	playStatus := NormalizePlayStatus(w.PlayStatus)
 
@@ -505,15 +494,10 @@ func (s *SQLiteService) UpsertLibraryWork(ctx context.Context, w *model.LibraryW
 			source_url = excluded.source_url,
 			raw_json = excluded.raw_json,
 			fetched_at = excluded.fetched_at,
-			-- 网上缓存评分（2026-12-03 用户：「如果拉取到的数据不一致再改变」）：
-			-- 只有这次**真的抓到了**（> 0）才覆盖；抓不到（0 / 解析退化）保持库里旧值，
-			-- 不会因为一次网络失败把已经存下来的评分冲成 0。
+			-- 网上缓存评分：只有本次抓到有效值（> 0）才覆盖；抓不到时保留库里旧值。
 			web_rating = CASE WHEN excluded.web_rating > 0 THEN excluded.web_rating ELSE library_works.web_rating END,
 			web_rating_count = CASE WHEN excluded.web_rating_count > 0 THEN excluded.web_rating_count ELSE library_works.web_rating_count END,
-			-- 评分查询日期（2026-12-10 按自然日节流）沿用同一条思路：**只有这次真查到了**
-			-- （带上来一个非空日期）才覆盖。空值 = 这次没查/被闸门挡下/抓失败，
-			-- 那就保住库里记的旧日期 —— 否则一次以旧 raw_json 的重新入库就能把
-			-- "今天已经查过" 抹掉，节流等于没做。
+			-- 评分查询日期：只有本次带上非空日期才覆盖，空值保留库里旧日期。
 			web_rating_checked_day = CASE WHEN excluded.web_rating_checked_day <> '' THEN excluded.web_rating_checked_day ELSE library_works.web_rating_checked_day END,
 			updated_at = CURRENT_TIMESTAMP`
 
@@ -713,7 +697,7 @@ func (s *SQLiteService) ListCoverFiles(ctx context.Context, source, workID strin
 // 游戏程序，生命周期和这条记录绑在一起 —— 删库记录时自动消失，重新抓元数据时
 // 不会被 Upsert 覆盖（ON CONFLICT 的 SET 里刻意不含 game_path）。
 //
-// 旧库文件（2026-11 之前建的）没有这一列，由 ensureGamePathColumn 惰性补上。
+// 旧库文件没有这一列，由 ensureLibraryWorkColumns 补齐。
 
 // GetGamePath 读一个作品的游戏启动位置；没有记录/还没设置时返回空串 + nil。
 //
@@ -780,7 +764,7 @@ func (s *SQLiteService) SetGamePath(ctx context.Context, source, workID, path st
 	return nil
 }
 
-// GetGameFolder 读一个作品记录的游戏安装目录（game_folder，2026-12-21 新增）。
+// GetGameFolder 读一个作品记录的游戏安装目录（game_folder）。
 // 没设置时返回空串 + nil；本地存档扫描在 game_path 缺失或 exe 位于深层子目录时靠它找游戏根目录。
 func (s *SQLiteService) GetGameFolder(ctx context.Context, source, workID string) (string, error) {
 	if s == nil || s.DB == nil {
@@ -905,8 +889,8 @@ func (s *SQLiteService) SetLaunchMode(ctx context.Context, source, workID, mode 
 	return nil
 }
 
-// GetPlayStatus 读一个作品的游玩状态（2026-12-03）。
-// 库里没有这条记录 / 这一格是空的（老库刚补列）都返回默认值「想玩」。
+// GetPlayStatus 读一个作品的游玩状态。
+// 库里没有这条记录或这一格是空的（老库刚补列）都返回默认值「想玩」。
 func (s *SQLiteService) GetPlayStatus(ctx context.Context, source, workID string) (string, error) {
 	if s == nil || s.DB == nil {
 		return PlayStatusWishlist, nil
@@ -965,14 +949,14 @@ func (s *SQLiteService) SetPlayStatus(ctx context.Context, source, workID, statu
 	return normalized, nil
 }
 
-// ===== 评分（2026-12-03）=====
+// ===== 评分 =====
 //
-// 用户要求「数据库的评价字段分为两份 一份网上缓存评价 一份用户评价(初始为 0 代表没有评价)」：
+// 评分分两份：
 //   - 网上缓存评价（web_rating / web_rating_count）由入库/重新抓取写，见 UpsertLibraryWork；
 //   - 用户评价（user_rating）只走 SetUserRating，重新抓取永远不碰它。
 
 // UserRatingValues 是用户评价允许的取值：0（没有评价）+ 0.5 ~ 5 每一档。
-// 用户定的是半星粒度（与网上评分的显示口径一致）。
+// 取值为半星粒度（与网上评分的显示口径一致）。
 const (
 	// UserRatingMax 用户评价上限（5 星）
 	UserRatingMax = 5.0
@@ -980,13 +964,9 @@ const (
 	UserRatingStep = 0.5
 )
 
-// SetWebRating 只更新「网上缓存评分」两列（不动 raw_json、不动用户评价）。
-//
-// 用途（2026-12-03）：老库记录是本次改版之前入库的，web_rating 还是 0 ——
-// 打开详情页时如果 raw_json 里其实有商店评分，就用这里**补写一次**；
-// 以及抓到的值与库里不一致时才改（用户：「如果拉取到的数据不一致再改变」）。
-//
-// 作品不在库里时**不报错**：Fetch 是只读路径，没入库的作品本来就该什么都不写。
+// SetWebRating 只更新网上缓存评分两列（不动 raw_json、不动用户评价）。
+// 打开详情页时如果 raw_json 里已有商店评分而库里还是 0，用这里补写一次；抓到的值与库里不一致时也走这里。
+// 作品不在库里时不报错：Fetch 是只读路径，没入库的作品本来就该什么都不写。
 func (s *SQLiteService) SetWebRating(ctx context.Context, source, workID string, rating float64, count int64) error {
 	if s == nil || s.DB == nil {
 		return nil
@@ -1007,20 +987,10 @@ func (s *SQLiteService) SetWebRating(ctx context.Context, source, workID string,
 	return nil
 }
 
-// SaveWebRating 把「网上缓存评分」与「这次成功查询的本地自然日」**一次性**写进同一行。
-//
-// 为什么必须是"一次"（2026-12-13 修的真实 bug）：原来这两件事分两个方法写
-// （SetWebRating + SetWebRatingCheckedDay），而调用方是先记日期、分数则由另一条
-// 路径（入库 Upsert / syncWebRating）稍后落库。只要后一步失败或被跳过，库里就出现
-// 「今天已经查过了」+「分数还是 0」的组合 —— 闸门看到日期就不再请求，于是这一整天
-// 网络评分都不显示。用户原话：「评分拉取成功一次后没有重复拉取 但没有保存拉取数据
-// 导致网络评分不显示」。
-//
-// 所以这里把分数与日期绑在同一个 UpdatE 里：要么两列一起更新，要么都没更新，
-// 不会再有"查到了但没存"的中间态。
-//
-// 作品不在库里时**不报错**（UPDATE 影响 0 行）：Fetch 是只读路径，没入库的作品
-// 本来就该什么都不写；等它入库时 storeSteamWork 会把 Day 一起写进新行。
+// SaveWebRating 把网上缓存评分与这次成功查询的本地自然日**一次性**写进同一行。
+// 分数与日期绑在同一个 UPDATE 里：要么两列一起更新，要么都没更新，
+// 不会出现「今天已经查过、但分数还是 0」的中间态（那样按自然日节流的闸门会一整天不再请求）。
+// 作品不在库里时不报错（UPDATE 影响 0 行）：Fetch 是只读路径；入库时 storeSteamWork 会把 Day 一起写进新行。
 func (s *SQLiteService) SaveWebRating(ctx context.Context, source, workID string, rating float64, count int64, day string) error {
 	if s == nil || s.DB == nil {
 		return nil
@@ -1033,7 +1003,7 @@ func (s *SQLiteService) SaveWebRating(ctx context.Context, source, workID string
 		return err
 	}
 	// day 为空表示"这次不算一次成功的按日查询"（只有分数、没有节流语义）：
-	// 那种情况下不去冲掉库里已有的日期，保持原来那一格的语义。
+	// 那种情况下不去冲掉库里已有的日期，保持该格原有的语义。
 	query := `UPDATE library_works
 		SET web_rating = ?, web_rating_count = ?, updated_at = CURRENT_TIMESTAMP
 		WHERE source = ? AND work_id = ?`
@@ -1050,10 +1020,8 @@ func (s *SQLiteService) SaveWebRating(ctx context.Context, source, workID string
 	return nil
 }
 
-// GetWebRatingState 一次读出「网上评分 + 上次成功查询日期」，给节流闸门用。
-//
-// 为什么要合成一个方法：闸门的判据现在需要**同时**看两列（分数有没有、日期是不是今天），
-// 分两次查既多一趟 IPC，也让"两次读之间被另一处写改掉"这种竞态有了发生空间。
+// GetWebRatingState 一次读出网上评分与上次成功查询日期，给节流闸门用。
+// 闸门判据需要**同时**看两列（分数有没有、日期是不是今天）；一次读出避免两次读之间被另一处写改掉。
 // 作品不在库里返回全零 + nil（= 没查过、也没有分），不当作错误。
 func (s *SQLiteService) GetWebRatingState(ctx context.Context, source, workID string) (rating float64, count int64, day string, err error) {
 	if s == nil || s.DB == nil {
@@ -1080,16 +1048,11 @@ func (s *SQLiteService) GetWebRatingState(ctx context.Context, source, workID st
 		strings.TrimSpace(textOf(rows[0]["web_rating_checked_day"])), nil
 }
 
-// SetWebRatingCheckedDay 记下「这个作品的网上好评率是哪一天成功查到的」
-// （library_works.web_rating_checked_day，2026-12-10 Steam 好评率按自然日节流用）。
-//
-// 只写这一列、**不碰 web_rating**：调用方可能在查到值之后先用 SetWebRating 落分，
-// 也可能这次的值与库里一模一样（不需要改分）但只要查询成功就该记日期 —— 两件事
-// 拆开才不会互相牵连。同理不动 updated_at：那一列是界面上显示的「入库时间」，
-// 一次自动查询不该让它跳动。
-//
-// 作品不在库里时**不报错**（UPDATE 影响 0 行）：Fetch 是只读路径，没入库的作品
-// 本来就该什么都不写。
+// SetWebRatingCheckedDay 记下这个作品的网上好评率是哪一天成功查到的（library_works.web_rating_checked_day，Steam 好评率按自然日节流用）。
+// 只写这一列、**不碰 web_rating**：调用方可能先用 SetWebRating 落分，
+// 也可能这次的值与库里相同（不需要改分）但只要查询成功就该记日期 —— 两件事拆开才不会互相牵连。
+// 同理不动 updated_at：那一列是界面上显示的入库时间，一次自动查询不该让它跳动。
+// 作品不在库里时不报错（UPDATE 影响 0 行）：Fetch 是只读路径。
 func (s *SQLiteService) SetWebRatingCheckedDay(ctx context.Context, source, workID, day string) error {
 	if s == nil || s.DB == nil {
 		return nil
@@ -1110,11 +1073,9 @@ func (s *SQLiteService) SetWebRatingCheckedDay(ctx context.Context, source, work
 	return nil
 }
 
-// GetWebRatingCheckedDay 读「上次成功查到网上好评率的本地自然日」（空串 = 从没成功查过）。
-//
-// 为什么单独给一个读方法、而不是让调用方从 FindLibraryWork 的返回里取：
-// 闸门（service 的 shouldQuerySteamRating）在**每次**入库 / 刷新时都要问一次，
-// 而 FindLibraryWork 会把整份 raw_json 一起搬出来 —— 只为看一眼日期不值当。
+// GetWebRatingCheckedDay 读上次成功查到网上好评率的本地自然日（空串 = 从没成功查过）。
+// 闸门（internal/service/library_service.go 的 shouldQuerySteamRating）在每次入库/刷新时都要问一次，
+// 而 FindLibraryWork 会把整份 raw_json 一起搬出来，所以单独提供只读日期的方法。
 // 作品不在库里返回 ("", nil)：没入库 = 没查过，这是正常分支而非错误。
 func (s *SQLiteService) GetWebRatingCheckedDay(ctx context.Context, source, workID string) (string, error) {
 	if s == nil || s.DB == nil {
@@ -1140,7 +1101,7 @@ func (s *SQLiteService) GetWebRatingCheckedDay(ctx context.Context, source, work
 }
 
 // NormalizeUserRating 把任意分数收拢到「0 或 0.5 的整数倍、且不超过 5」。
-// 0 表示"没有评价"（用户要求初始为 0），所以负数与非法值一律回到 0。
+// 0 表示没有评价，所以负数与非法值一律回到 0。
 func NormalizeUserRating(value float64) float64 {
 	if value <= 0 {
 		return 0
@@ -1192,7 +1153,7 @@ func (s *SQLiteService) SetUserRating(ctx context.Context, source, workID string
 // 三列都在 library_works 上（与 game_path / launch_mode 同一个思路：生命周期跟着
 // 库记录走，Upsert 刷新元数据不会碰它们）。日桶另起 work_play_time。
 //
-// 语义（2026-11-27 用户要求）：
+// 语义：
 //   - quit_game_time_stamp：入库时 = 添加时间；启动时临时写成启动时间（计时起点）；
 //     退出时写成真正的退出时间 —— 退出那格与启动那格相减就是本次游玩时长；
 //   - last_launch_at：上一次启动时间，启动时写、退出后保留（动作栏显示它）；
@@ -1207,7 +1168,7 @@ type GamePlayStats struct {
 
 // GetGamePlayStats 读一个作品的游玩统计；没入过库/没有记录时返回零值 + nil。
 //
-// quit 这一格在**老库记录**里是空的（列是后补的）：按用户要求「初始值为添加时间」，
+// quit 这一格在**老库记录**里是空的（列是后补的）：按「初始值为添加时间」的语义，
 // 这里回落到 created_at，而不是返回零值。
 func (s *SQLiteService) GetGamePlayStats(ctx context.Context, source, workID string) (GamePlayStats, error) {
 	var stats GamePlayStats
@@ -1242,12 +1203,10 @@ func (s *SQLiteService) GetGamePlayStats(ctx context.Context, source, workID str
 	return stats, nil
 }
 
-// MarkGameLaunched 记录「这个作品刚刚启动」：quit 与 lastLaunchAt 都写成启动时间。
-//
-// 为什么启动就要盖掉 quit：用户要求「在启动时临时记录 quitGameTimeStamp，退出时和
-// 新的 quitGameTimeStamp 做差值」—— 启动这一格就是本次的计时起点；应用中途被杀掉时，
-// 下次也能从这一格恢复计时（game 服务里 quit == lastLaunchAt 即"还在跑"）。
-// **不动 updated_at**：那一列被界面当作「入库时间」显示，启动游戏不该改它。
+// MarkGameLaunched 记录这个作品刚刚启动：quit 与 lastLaunchAt 都写成启动时间。
+// 启动这一格就是本次的计时起点；应用中途被杀掉时，下次也能从这一格恢复计时
+// （internal/service/game/game_service.go 里 quit == lastLaunchAt 即「还在跑」）。
+// 注意：不动 updated_at，那一列被界面当作入库时间显示，启动游戏不该改它。
 func (s *SQLiteService) MarkGameLaunched(ctx context.Context, source, workID string, at time.Time) error {
 	if s == nil || s.DB == nil {
 		return fmt.Errorf("数据库未就绪")
@@ -1270,10 +1229,8 @@ func (s *SQLiteService) MarkGameLaunched(ctx context.Context, source, workID str
 
 // RecordGameSession 结算一次游戏会话：更新退出时间、累计总时长、并按天累加日桶。
 // seconds 与 days 由 game 服务算好（它负责"跨午夜切到第二天"的规则）。
-//
-// 2026-11-28 起额外写一行 work_play_sessions（一次启动到退出 = 一行区间），
-// 供数据分析页做「游玩次数 / 时段分布 / 最长一次」。区间写入是**尽力而为**：
-// 它失败不该让整次结算回滚 —— 总时长与日桶才是账本，区间只是分析素材。
+// 额外写一行 work_play_sessions（一次启动到退出 = 一行区间），供数据分析页做「游玩次数 / 时段分布 / 最长一次」。
+// 注意：区间写入在账本事务之外单独执行，失败只让本次调用返回错误，不回滚总时长与日桶。
 func (s *SQLiteService) RecordGameSession(
 	ctx context.Context,
 	source, workID string,
@@ -1338,7 +1295,7 @@ func (s *SQLiteService) RecordGameSessionSpan(
 		return err
 	}
 
-	// 会话区间：单独一步、失败只记日志（见函数注释）。
+	// 会话区间：单独一步、在账本事务之外执行，失败只让本次调用返回错误（见函数注释）。
 	if seconds > 0 && !startedAt.IsZero() && quitAt.After(startedAt) {
 		if err := s.Execute(ctx,
 			`INSERT INTO work_play_sessions (source, work_id, started_at, ended_at, seconds)
@@ -1351,7 +1308,7 @@ func (s *SQLiteService) RecordGameSessionSpan(
 }
 
 // ListPlayTimeDays 列出某个作品按天的游玩时长（日期升序）。
-// 目前动作栏只显示总时长，日桶先存着，留给「游戏统计」页以后做趋势。
+// 动作栏只显示总时长，日桶留给「游戏统计」页做趋势。
 func (s *SQLiteService) ListPlayTimeDays(ctx context.Context, source, workID string) ([]model.PlayTimeDay, error) {
 	days := []model.PlayTimeDay{}
 	if s == nil || s.DB == nil {
@@ -1472,7 +1429,7 @@ func rowToLibraryWork(row map[string]interface{}) model.LibraryWork {
 		WebRatingCount: intOf(row["web_rating_count"]),
 		UserRating:     floatOf(row["user_rating"]),
 
-		// 上次成功查到网上好评率的本地自然日（2026-12-10 节流用）。
+		// 上次成功查到网上好评率的本地自然日（节流用）。
 		// 注意：行是「列名 → 值」的 map，取哪个列靠这里的键名而不是位置，
 		// 所以新列只要出现在 workColumns 里就不会串位；漏写这里则静默变成空串。
 		WebRatingCheckedDay: strings.TrimSpace(textOf(row["web_rating_checked_day"])),
@@ -1531,7 +1488,7 @@ func floatOf(v interface{}) float64 {
 // timeOf 把行里的时间列转成 time.Time。
 // 驱动对 DATETIME 列可能给 time.Time，也可能给字符串，所以两种都认；
 // 新写入的时间戳统一是 RFC3339（带本地时区），老数据是 CURRENT_TIMESTAMP
-// 的 "2006-01-02 15:04:05"（UTC）。
+// 的 CURRENT_TIMESTAMP 文本（UTC）。
 func timeOf(v interface{}) time.Time {
 	switch value := v.(type) {
 	case time.Time:
@@ -1583,7 +1540,7 @@ func formatTimeStamp(t time.Time) string {
 //   - work_tags      —— 标签行，id 递增 = 保存时的顺序；
 //   - work_tag_edits —— 「这个作品的标签被用户整份改写过」的标记（每作品一行）。
 //
-// 为什么需要标记：整份改写后 work_tags 里存的就是权威列表；但"用户把标签全删光"
+// 需要标记：整份改写后 work_tags 里存的就是权威列表；但"用户把标签全删光"
 // 同样会让 work_tags 变空，光看行数分不清「从没整理过」与「整理成空列表」——
 // 前者要拿抓取来的 tags 当前置内容，后者必须显示为空。
 

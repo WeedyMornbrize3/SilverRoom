@@ -1,9 +1,6 @@
 <!-- frontend/src/components/meta/MetaSearchBar.vue
-     搜索行（2026-12-17 重排，贴近 library 工具条）：
-       · 大号胶囊输入框（naive large + round + 前置搜索图标 + 可清除）+ 大号胶囊「搜索」按钮；
-       · 受控组件（v-model），请求本身不在这里发起 —— 只 emit('submit')。
-     （原来「label 在上、输入框在下」的两行结构在手动搜索弹窗里显得占地方，
-      数据源选择已经放在左侧下拉里，这里不再重复显示 label。） -->
+     搜索行（贴近 library 工具条）：大号胶囊输入框 + 搜索按钮；受控 v-model，只 emit submit。
+     关联：frontend/src/stores/metaStore.ts。 -->
 <template>
   <form class="flex items-center gap-2" @submit.prevent="emit('submit')">
     <n-input

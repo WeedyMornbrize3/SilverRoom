@@ -1,29 +1,9 @@
 // internal/service/getMeta/hikarinagi.go
 //
-// Hikarinagi 数据源（api.hikarinagi.org v3，文档 https://www.hikarinagi.org/developers/）。
-//
-// 授权口径（用户 2026-12-22 拍板）：
-//   - 用户级 OAuth 授权码 + PKCE（公共客户端，scope=openid profile offline_access catalog:full）；
-//   - 所有目录端点都要 Authorization: Bearer <access_token>；
-//   - 令牌 1 小时有效，过期用 refresh_token 自动刷新（Hikarinagi 每次刷新轮换 refresh_token，见 source_auth.go）；
-//   - 401 时使缓存令牌失效、刷新一次再重试。
-//
-// 响应统一信封：{success, data, error:{code,message}, ...}；失败时 success=false。
-//
-// 字段映射（用户 2026-12-22 确认）：
-//   - name = trans_title（空则 origin_title，再空 en_title）；origin_title 与 name 不同时放 outline 的「原名」行；
-//   - summary = trans_intro（空则 origin_intro，再空 en_intro）；
-//   - tags 按 likes 降序、最多 30 个；maker = developer；
-//   - webRating = rating.score / 2，webRatingCount = rating.total；
-//   - coverUrl = covers[0].url（按投票降序，第一张即封面）；previewImages = images[].url；
-//   - nsfw=true 时 ageRating = "R18"；原始 data 保留在 work["hikarinagi"]。
-//
-// 附加端点（2026-12-22 扩展，与 VNDB 附加区块对齐，失败不影响详情）：
-//   - /galgames/{id}/characters   → work["hikarinagiCharacters"]（角色 + 声优）
-//   - /galgames/{id}/staff        → work["hikarinagiStaff"]（制作人员）
-//   - /galgames/{id}/relations    → work["hikarinagiRelations"]（关联作品）
-//   - /galgames/{id}/developers   → work["hikarinagiDevelopers"]（开发商，用于 maker / makerId）
-//   - /galgames/{id}/producers    → work["hikarinagiProducers"]（开发 / 发行 / 本地化）
+// Hikarinagi 数据源（api.hikarinagi.org v3，文档 https://www.hikarinagi.org/developers/）：搜索、
+// 详情与附加区块（角色 / 制作人员 / 关联作品 / 开发商 / 发行商）抓取；授权逻辑见 internal/service/getMeta/source_auth.go。
+// 注意：所有目录端点都要 Bearer 令牌（OAuth 授权码 + PKCE），401 时刷新令牌重试一次；响应统一信封 success/data/error。
+
 package getmeta
 
 import (
@@ -248,10 +228,7 @@ func LooksLikeHikarinagiID(raw string) bool {
 // ===== 图片 / 文本辅助 =====
 
 // normalizeHikarinagiURL 补全协议相对地址（//imagesp.yurari.moe/... → https://...）。
-//
-// 说明：API 文档里的示例是 "path/to/asset.jpg"（占位符），公开文档没有写明资源域名；
-// 实测页面图片走 //imagesp.yurari.moe/...。如果 API 真返回不带协议/不带域名的相对路径，
-// 这里先保留原值（不瞎拼域名），等用户提供凭据实测后再按真实格式修正。
+// 注意：API 文档未写明资源域名，不带协议或域名的相对路径保留原值，不拼域名。
 func normalizeHikarinagiURL(raw string) string {
 	text := strings.TrimSpace(raw)
 	if text == "" {
@@ -421,7 +398,7 @@ func hikarinagiStatusError(status int, retryAfter string, body []byte) error {
 }
 
 // hikarinagiGetData 请求一个 Hikarinagi 目录端点并校验统一信封，返回 data 原始 JSON。
-// 需要用户级令牌（OAuth 授权码）；401 时使缓存 access_token 失效、用 refresh_token 刷新后重试一次。
+// 注意：需要用户级令牌（OAuth 授权码）；401 时使缓存 access_token 失效、用 refresh_token 刷新后重试一次。
 func (s *MetaApiService) hikarinagiGetData(ctx context.Context, path string) (json.RawMessage, error) {
 	httpClient := s.ensure().ensureClient()
 	token, err := EnsureHikarinagiAccessToken(ctx, s.DB, httpClient)
@@ -625,6 +602,9 @@ func normalizeHikarinagiExtras(extras hikarinagiExtras) hikarinagiExtras {
 }
 
 // buildHikarinagiWork 把 Hikarinagi Galgame 详情归一化成作品 map（raw 是原始 data JSON）。
+// 字段映射：name=trans_title（空则 origin_title，再空 en_title）；summary=trans_intro（空则 origin_intro，再空 en_intro）；
+// tags 按 likes 降序、最多 30 个；maker=developer；webRating=rating.score/2；coverUrl=covers[0].url；
+// previewImages=images[].url；nsfw=true 时 ageRating="R18"；原始 data 保留在 work["hikarinagi"]。
 func buildHikarinagiWork(game hikarinagiGalgame, raw map[string]any, extras hikarinagiExtras) map[string]any {
 	id := strconv.Itoa(game.ID)
 	name := hikarinagiFirstText(game.TransTitle, game.OriginTitle, game.EnTitle)

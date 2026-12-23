@@ -1,5 +1,10 @@
 //go:build windows
 
+// internal/service/screenshot/capture_live_windows_test.go
+//
+// 可选的真实窗口捕获验证（默认跳过）：临时起一个 PowerShell WinForms 窗口，
+// 验证按 PID 找窗口、PrintWindow 抓图并裁到客户区、像素颜色正确。
+
 package screenshot
 
 import (

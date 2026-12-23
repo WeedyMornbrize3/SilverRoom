@@ -1,4 +1,5 @@
 // frontend/src/stores/todoStore.ts
+// TODO 列表状态与筛选：按创建时间过滤，支持创建 / 更新 / 删除 / 批量删除与自定义排序。
 
 import { defineStore } from 'pinia'
 import { ref, reactive, computed } from 'vue'
@@ -6,8 +7,6 @@ import { todoApi } from '../services/todoService'
 import type { Todo } from '../../bindings/SilverRoom/internal/model'
 
 // ===== 筛选类型 =====
-// 「完成状态」筛选已随完成功能一起移除（用户 2026-11-23 要求删掉完成相关功能）。
-// 2026-12-19 用户「todo 去除优先级 改为序号标记」：优先级筛选也一起移除（连后端字段一起删）。
 // 按创建时间过滤：'all' 不限 / 'today' 今天 / 'week' 近7天 / 'month' 近30天
 export type TimeFilter = 'all' | 'today' | 'week' | 'month'
 
@@ -30,7 +29,7 @@ export const useTodoStore = defineStore('todo', () => {
     const loading = ref(false)
     const error = ref<string | null>(null)
 
-    // 筛选条件：默认不筛（完成状态这一维已移除，列表里就是全部条目）
+    // 筛选条件：默认不筛，列表里就是全部条目
     const filters = reactive<{
         time: TimeFilter
     }>({
@@ -50,7 +49,7 @@ export const useTodoStore = defineStore('todo', () => {
         return elapsedDays <= days
     }
 
-    // 应用筛选后的列表（模板渲染用这个，不再直接用 todos）
+    // 应用筛选后的列表（模板渲染用这个）
     const filteredTodos = computed(() =>
         todos.value.filter(t => {
             if (!matchTime(t.createdAt, filters.time)) return false

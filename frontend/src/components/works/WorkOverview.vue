@@ -1,11 +1,6 @@
 <!-- frontend/src/components/works/WorkOverview.vue
-     作品概览块：封面 + 名称 + 关键字段 + 标签 + 入库/启动按钮 + 入库回执。
-     「详情卡的上半部分」—— 与 WorkDetails（summary / outline）拼起来就是完整详情，
-     拆开是为了调试页（/testing）能把概览放宽、把明细折叠。
-     动作区（入库 / 游戏启动 + 启动方式）已抽成 WorkActions：/works 的新排版
-     把它放在右侧主区顶部，调试页仍放在这里，两处共用同一份。
-     按钮的语义由 WorkDownloadButton 自己判断：未入库是「入库」，已入库替换成「游戏启动」
-     （位置就是 library_works 的 game_path 列，由 stores/metaStore.ts 读取/启动）。 -->
+     作品概览块：封面 + 名称 + 关键字段 + 标签 + 入库 / 启动按钮 + 入库回执；与 WorkDetails 拼起来是完整详情（拆开为调试页可折叠明细）。
+     动作区用 WorkActions（/works 主区顶部与调试页共用），按钮语义由 WorkDownloadButton 判断（store 读 game_path / 启动）。 -->
 <template>
   <div class="flex gap-5 items-start flex-wrap">
     <WorkCoverFigure :src="work.coverUrl" :alt="`${work.name} 封面`" />

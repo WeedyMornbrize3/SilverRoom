@@ -1,9 +1,8 @@
 // internal/service/getMeta/new_template_test.go
 //
-// 2026-11 起 DLsite 作品页换成了新模板（Vue + JSON-LD）：老的 #work_outline 表格、
-// #work_maker、<meta itemprop="price/ratingValue"> 全都不在了。只认旧选择器时
-// parseWork 会返回"只有名字+封面"的空壳 —— 扫描入库那批作品就是这么丢信息的。
-// 这里用从真实页面摘出来的 fixture 锁住新模板的每个字段。
+// DLsite 新模板（Vue + JSON-LD）解析测试：#work_outline 表格、#work_maker、<meta itemprop>
+// 在新模板中已不存在，这里用真实页面 fixture 锁住价格/评分、标签、outline、中文标签与预览图字段。
+
 package getmeta
 
 import (
@@ -61,7 +60,7 @@ func TestParseWorkNewTemplate(t *testing.T) {
 	if work.ReleaseDate != "2024-08-13" {
 		t.Errorf("ReleaseDate = %q，期望归一化为 2024-08-13", work.ReleaseDate)
 	}
-	// 价格与评分来自 JSON-LD（旧页面是 meta itemprop，新页面已没有）
+	// 价格与评分来自 JSON-LD（旧模板是 meta itemprop，新模板是 JSON-LD）
 	if work.Price != "5500" || work.Currency != "JPY" {
 		t.Errorf("Price/Currency = %q/%q", work.Price, work.Currency)
 	}
@@ -106,7 +105,7 @@ func TestParseWorkNewTemplate(t *testing.T) {
 	}
 }
 
-// TestParseWorkChineseTemplate 应用实际发的是 Cookie locale=zh-cn，页面标签是中文
+// TestParseWorkChineseTemplate 应用实际发的是中文 locale Cookie，页面标签是中文
 // （社团名/发售日/系列名/年龄指定/文件容量/分类）。只认日文标签会在真实页面上全部取空，
 // 这个 fixture 就是中文版页面，用来锁住「中日文标签都能认」。
 func TestParseWorkChineseTemplate(t *testing.T) {
@@ -162,7 +161,7 @@ func TestParseWorkChineseTemplate(t *testing.T) {
 	}
 }
 
-// TestSplitTagText 用户要求的切分口径：空白字符 + "/"。
+// TestSplitTagText 标签切分规则：空白字符 + "/"。
 func TestSplitTagText(t *testing.T) {
 	cases := []struct {
 		input string
@@ -231,8 +230,7 @@ func TestParseWorkTagsIncludeDetailFields(t *testing.T) {
 }
 
 // TestParseWorkPreviewImages 画廊大图列表：第一张是 _img_main（游戏库卡片用的封面），
-// 第二张是 _img_smp1（作品详情页 hero 背景）。
-// 2026-12-19 用户「hero不抓取多余轮播图 取第一张 去除轮播」：只保留这两张，其余轮播图不再保留。
+// 第二张是 _img_smp1（作品详情页 hero 背景）；只保留这两张，其余轮播图不保留。
 // 同一张图的 webp 变体与 _100x100 / _240x240 缩略图不能混进来。
 func TestParseWorkPreviewImages(t *testing.T) {
 	service := &MetaService{}

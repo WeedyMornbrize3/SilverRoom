@@ -1,5 +1,8 @@
+<!-- frontend/src/components/settings/ThemeModeSelector.vue -->
+<!-- 主题模式：naive 的分段单选。
+     关联：frontend/src/stores/Theme.ts、设置页。 -->
 <template>
-  <!-- 主题模式：naive 的分段单选（原来是手写的 chip 组） -->
+  <!-- 主题模式：naive 的分段单选 -->
   <n-radio-group
     :value="modelValue"
     size="small"

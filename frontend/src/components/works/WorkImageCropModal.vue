@@ -1,17 +1,6 @@
 <!-- frontend/src/components/works/WorkImageCropModal.vue
-     作品图像裁剪弹窗（2026-12-19 用户需求③「hero裁剪功能 添加 对现有hero或cover进行裁剪」）。
-
-     三个入口共用这一个弹窗：
-       · /works hero 右键菜单「裁剪 hero 图像」；
-       · /works 编辑 tab 封面 / hero 两行的「裁剪」按钮；
-       · 游戏库封面右键菜单「裁剪封面」。
-     裁剪交互用 vue-advanced-cropper 2.8.9（Vue 3 无头组件，MIT，无 UI 库依赖）：
-       · 封面固定 2:3（与游戏库卡片 / hero 右侧封面的显示比例一致）；
-       · hero 默认自由裁剪，可选 16:9 / 2:1 / 3:1 快捷比例；
-       · 确认时把 getResult().canvas 导出成 data URL（优先 WebP 质量 0.9，内核不支持时
-         浏览器会自动回落 PNG），交给父组件调 meta.setWorkImageData 落盘；
-         后端负责把当前原图备份成 covers/*.orig 并把新图写入规范文件名。
-     弹窗外壳、按钮、下拉全部用 naive-ui，外观跟现有主题走。 -->
+     作品图像裁剪弹窗：/works hero 右键、编辑 tab 封面 / hero、游戏库封面右键三个入口共用；封面固定 2:3，hero 可选自由 / 16:9 / 2:1 / 3:1。
+     用 vue-advanced-cropper；确认时导出 data URL（优先 WebP 质量 0.9，不支持回落 PNG），后端把原图备份成 covers/*.orig。 -->
 <template>
   <n-modal
     :show="show"
@@ -25,8 +14,7 @@
     <div class="crop-body">
       <div class="crop-toolbar">
         <div class="crop-controls">
-          <!-- 裁剪源（2026-12-19 用户「使用原图裁剪功能 没有在前端看到接口」）：
-               显式提供「原图 / 当前图」二选一。有 .orig 备份时默认选原图（多次裁剪也始终
+          <!-- 裁剪源：显式提供「原图 / 当前图」二选一。有 .orig 备份时默认选原图（多次裁剪也始终
                从裁剪前原图开始）；还没有备份时「原图」置灰，首次裁剪保存后自动备份。 -->
           <div class="crop-control">
             <span class="crop-control-label">裁剪源</span>
@@ -164,7 +152,7 @@ const RATIO_VALUES: Record<Exclude<RatioKey, 'free'>, number> = {
 
 const title = computed(() => (props.kind === 'cover' ? '裁剪封面' : '裁剪 hero 图像'))
 
-/* ===== 裁剪源：原图（.orig 备份）/ 当前图（显式接口，2026-12-19 用户要求）===== */
+/* ===== 裁剪源：原图（.orig 备份）/ 当前图 ===== */
 type SourceMode = 'original' | 'current'
 const sourceMode = ref<SourceMode>('current')
 const hasOriginal = computed(() => Boolean(props.originalSrc))
@@ -269,7 +257,7 @@ function confirmCrop() {
   }
   let dataUrl = ''
   try {
-    // 优先 WebP（体积小，项目口径「所有图片尽量改为 webp」）；内核不支持时浏览器回落 PNG
+    // 优先 WebP（体积小，项目统一尽量用 webp）；内核不支持时浏览器回落 PNG
     dataUrl = canvas.toDataURL('image/webp', 0.9)
     if (!dataUrl.startsWith('data:image/')) dataUrl = canvas.toDataURL('image/png')
   } catch (err) {

@@ -1,17 +1,9 @@
 // internal/service/library_service.go
 //
-// 「游戏库」的编排层：把**本地 SQLite 缓存**和**DLsite 联网抓取**接在一起。
-//
-// 分工：
-//   - 抓取/解析      internal/service/getMeta（不知道数据库的存在）
-//   - 持久化         internal/database/library_repo.go（只搬数据）
-//   - 缓存与入库策略 ← 本文件：Fetch 只读（库里有的直接给，没有才联网，**不写库**）；
-//     Store 才是"入库"（抓文本 + 下封面 + 写库），只有用户点「入库」时调用。
-//
-// 为什么单独一个服务而不是塞进 MetaApiService：
-// 调试页要的恰恰是「每次真去 DLsite 抓一遍」，拿它来核对解析结果；
-// 作品库要的则是「能缓存就缓存」。两种语义相反，混在一个方法里只能靠布尔开关，
-// 反而谁都读不懂。所以 metaApi 保持"永远联网"，libraryApi 才是"缓存优先"。
+// 游戏库编排层：缓存优先的读（Fetch）与唯一写库入口（Store）。
+// 抓取/解析见 internal/service/getMeta，持久化见 internal/database/library_repo.go。
+// Fetch 只读不写库；Store 负责抓文本、下封面并写库。
+
 package service
 
 import (
@@ -38,15 +30,12 @@ import (
 type LibraryService struct {
 	DB   *database.SQLiteService
 	Meta *getmeta.MetaApiService
-	// MatchSourceByName 可选：测试注入的「按名字匹配补源」替身；nil = 走各来源 adapter 联网搜索。
-	// 生产路径永远为 nil，只有单元测试会设置它来覆盖入库自动补源逻辑。
+	// MatchSourceByName 可选：按名称匹配补源的测试替身；nil 走各来源 adapter 联网搜索（生产路径恒为 nil）。
 	MatchSourceByName func(ctx context.Context, source, keyword string) (string, bool)
 }
 
 // FetchWorkRequest 是前端取一个作品的入参。
-//
-// WorkID 与 Keyword 二选一（两个都给时 WorkID 优先）；Refresh=true 表示
-// 「我要最新的，别给我缓存」。可选参数在 Wails 绑定里不好表达，所以一律用结构体。
+// WorkID 与 Keyword 二选一（都传时 WorkID 优先）；Refresh=true 跳过缓存。
 type FetchWorkRequest struct {
 	Keyword string `json:"keyword"`
 	WorkID  string `json:"workId"`
@@ -54,7 +43,7 @@ type FetchWorkRequest struct {
 	Refresh bool   `json:"refresh"`
 }
 
-// ensureMeta 兜底：main.go 里如果不小心漏了字段，至少还能抓取（只是不缓存）。
+// ensureMeta 兜底返回 MetaApiService（未注入时仍可抓取，只是不缓存）。
 func (s *LibraryService) ensureMeta() *getmeta.MetaApiService {
 	if s.Meta == nil {
 		s.Meta = getmeta.NewMetaApiService()
@@ -64,17 +53,9 @@ func (s *LibraryService) ensureMeta() *getmeta.MetaApiService {
 
 // ===== 对外方法 =====
 
-// Fetch 取一个作品：**缓存优先**（只读）。
-//
-//  1. 能确定编号时先查 library_works（按 source + work_id），命中就把 raw_json
-//     还原成 map 返回（不打网络）；
-//  2. 没命中（或 Refresh=true）才联网抓取；
-//  3. **不写库**：搜索/浏览不该悄悄把作品塞进游戏库，入库是用户点「入库」的显式动作
-//     （见 Store）；
-//  4. 返回值里额外注入 cached / cover* 几个键，前端据此显示「缓存」标记与本地封面。
-//
-// 返回的 map 与 metaApi.FetchWork 的字段完全一致（就是同一份 DLsiteWork 的 json），
-// 只是多了上面那几个键 —— 这样两个服务的返回类型对前端是兼容的。
+// Fetch 取一个作品：缓存优先，只读不写库。
+// 能确定编号时先查 library_works（source + work_id），命中且 raw_json 完整直接返回；
+// 未命中或 Refresh=true 才联网抓取。返回值额外带 cached / cover* 键，其余字段与 MetaApiService.FetchWork 一致。
 func (s *LibraryService) Fetch(ctx context.Context, req FetchWorkRequest) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -87,7 +68,7 @@ func (s *LibraryService) Fetch(ctx context.Context, req FetchWorkRequest) (map[s
 		return nil, fmt.Errorf("未知数据源: %s", source)
 	}
 
-	// 编号归一化（dlsite: RJ… / steam: 纯数字 / vndb: V17）；DLsite 还支持从关键词里认编号
+	// 编号归一化（dlsite: RJ… / steam: 纯数字 / vndb: V17）；DLsite 支持从关键词识别编号
 	if workID != "" {
 		workID = adapter.NormalizeID(workID)
 	}
@@ -104,31 +85,29 @@ func (s *LibraryService) Fetch(ctx context.Context, req FetchWorkRequest) (map[s
 	// ① 缓存（所有来源共用同一套逻辑）
 	if workID != "" && !req.Refresh {
 		row, err := s.DB.FindLibraryWork(ctx, source, workID)
-		// 查缓存失败不该让整个页面不可用：退化成"没缓存"，继续联网抓。
+		// 查缓存失败退化为无缓存，继续联网抓取。
 		if err == nil && row != nil {
-			// 只复用**完整**的 raw_json：旧版本写下的空壳（只有名字+封面）这里当作没缓存，
-			// 联网重抓一份（只读、不写库）—— 否则详情页永远显示不出社团/形式/发售日。
+			// 只复用完整的 raw_json；旧版空壳当作无缓存，联网重抓（只读不写库）。
 			if work, ok := workFromRawJSON(row); ok && workIsComplete(work) {
-				// Steam 老记录缺网上评分（本次改版之前入库的）：按日闸门补抓一次
+				// Steam 老记录缺网上评分时按日闸门补抓一次。
 				if source == database.SourceSteam && row.WebRating <= 0 {
 					backfillSteamWebRating(ctx, s.DB, s.ensureMeta(), workID)
 					if saved, ferr := s.DB.FindLibraryWork(ctx, source, workID); ferr == nil && saved != nil {
 						row = saved
 					}
 				}
-				// 老记录（本次改版之前入库的）web_rating 还是 0：顺手把 raw_json 里
-				// 已有的商店评分补写一次；值不一致时才改（用户 2026-12-03 口径）。
+				// 把 raw_json 里已有的商店评分同步到公共列。
 				row = s.syncWebRating(ctx, source, workID, work, row)
 				return decorate(work, row, true), nil
 			}
-			// raw_json 坏了或残缺 → 当作没缓存，重新抓一份
+			// raw_json 损坏或残缺：当作无缓存，重新抓取。
 		}
 	}
 
-	// ② 联网（**只返回，不写库**：写库是「入库」按钮的事）
+	// 联网抓取：只返回，不写库（写库只由 Store 执行）。
 	var work map[string]any
 	if workID == "" {
-		// 仅 DLsite：按名字搜最匹配（老行为）
+		// 仅 DLsite：按名称搜索最匹配。
 		data, err := s.ensureMeta().FetchWork(ctx, getmeta.WorkRequest{Keyword: keyword, WorkID: workID})
 		if err != nil {
 			return nil, err
@@ -151,19 +130,17 @@ func (s *LibraryService) Fetch(ctx context.Context, req FetchWorkRequest) (map[s
 		fillSteamWebRating(ctx, s.DB, s.ensureMeta(), workID, work, req.Refresh)
 	}
 
-	// 强制刷新（refresh=true）也要把库里的记录挂回来：封面指针与 game_path 决定
-	// 「入库 / 游戏启动」按钮和封面显示，不该因为"这次走了网络"就丢。
+	// 刷新路径也要挂回库记录：封面指针与 game_path 决定「入库/启动」按钮和封面显示。
 	var row *model.LibraryWork
 	if workID != "" {
 		row, _ = s.DB.FindLibraryWork(ctx, source, workID)
 	}
 	keepUserFields(work, row)
-	// #67（2026-12-20）：手动刷新（refresh=true）时也自动跨源补缺；已入库的作品把补上的缺失字段写回库
+	// 手动刷新时自动跨源补缺；已入库的作品把补上的缺失字段写回库。
 	if req.Refresh {
 		s.fillMissingFromAutoSources(ctx, source, workID, work)
 		s.persistRefreshFilledFields(ctx, source, workID, work)
-		// 2026-12-23：自动补源补上了 coverUrl（而本地原本没有封面）时，顺手把封面下载到
-		// covers/ —— 否则 raw_json 里有 URL、库里封面指针还是空，作品页封面一直不显示。
+		// 补到 coverUrl 而本地没有封面时，下载封面并回读新的封面指针。
 		if row != nil && strings.TrimSpace(row.CoverAbsPath) == "" && strings.TrimSpace(strOf(work["coverUrl"])) != "" {
 			if cerr := s.ensureSourceCover(ctx, source, workID, work); cerr == nil {
 				if saved, ferr := s.DB.FindLibraryWork(ctx, source, workID); ferr == nil && saved != nil {
@@ -172,22 +149,14 @@ func (s *LibraryService) Fetch(ctx context.Context, req FetchWorkRequest) (map[s
 			}
 		}
 	}
-	// 刚抓到的网上评分与库里不一致时同步一次（用户 2026-12-03：
-	// 「爬取的游戏评价先入库数据库一次，如果拉取到的数据不一致再改变」）。
+	// 刚抓到的网上评分与库中不一致时同步一次。
 	row = s.syncWebRating(ctx, source, workID, work, row)
 	return decorate(work, row, false), nil
 }
 
-// syncWebRating 让库里的「网上缓存评分」跟上这次拿到的数据，返回（可能更新过的）行。
-//
-// 用户 2026-12-03 的原话：「爬取的游戏评价先[写]入数据库一次 如果拉取到的数据不一致再改变」。
-// 落成两条规则：
-//   - 库里没有值（老记录 = 0）→ 写一次；
-//   - 有值但与这次抓到的不一致 → 改成新的；
-//   - 一模一样 / 这次没抓到 → 一次 SQL 都不发。
-//
-// 只碰 web_rating / web_rating_count 两列；用户评价与 raw_json 都不动。
-// 写库失败不影响浏览：返回原始行，页面上照常显示（下次再补）。
+// syncWebRating 让库里的网上缓存评分跟上本次抓取结果。
+// 库里为 0 或与本次不一致时写入；完全一致或本次没抓到时不发 SQL。
+// 只更新 web_rating / web_rating_count 两列；写库失败返回原始行。
 func (s *LibraryService) syncWebRating(ctx context.Context, source, workID string, work map[string]any, row *model.LibraryWork) *model.LibraryWork {
 	if row == nil {
 		return row
@@ -208,13 +177,8 @@ func (s *LibraryService) syncWebRating(ctx context.Context, source, workID strin
 	return &updated
 }
 
-// keepUserFields 把「只属于用户、抓取拿不到」的字段从库里那行搬回到刚抓回来的 work 上。
-//
-// 为什么必须有这一步（2026-12-02 实测出来的问题）：Fetch(refresh=true) 是**联网重新解析**，
-// 返回的 map 只有来源站能给的东西；raw_json 里用户自己写的内容（当前是 review 短评）
-// 不在网络结果里，于是刷新一次详情页上就"消失"了 —— 虽然库里的数据其实还在。
-// 这与 UpdateMeta 的承诺（「重新抓取只读，不覆盖编辑过的内容」）是同一件事，
-// 所以统一在这里兜：清单位于 userOnlyFields，加新的用户字段时只改那一处。
+// keepUserFields 把仅存于库里、抓取拿不到的字段（userOnlyFields）搬回抓取结果。
+// 刷新是联网重新解析，网络结果不含短评等用户内容，缺失时从库记录补回。
 func keepUserFields(work map[string]any, row *model.LibraryWork) {
 	if work == nil || row == nil {
 		return
@@ -230,28 +194,22 @@ func keepUserFields(work map[string]any, row *model.LibraryWork) {
 	}
 }
 
-// userOnlyFields 是「只在库里存在、来源站抓不到」的字段清单（raw_json 的键）。
-//   - review：用户自己的短评（2026-12-02 新增，作品信息页右下角）
-//
-// 加字段时同步改：这里、frontend 的 WorkMeta、MetaWorkEditorForm 的 draft/buildPatch。
+// userOnlyFields 是只存库、来源站抓不到的字段清单（raw_json 键）。
+// 当前含 review（用户短评）与 userEdited（手动编辑标记）。
+// 加字段时同步改 frontend/src/components/works/WorkEditorForm.vue 与 WorkMeta。
 var userOnlyFields = []string{"review", "userEdited"}
 
-// StoreRequest 是「入库」的入参：来源 + 编号，外加**游戏启动位置的来源**。
-//
-// 三种情况（前端按扫描方式带进来，用户 2026-11-16 要求「入库时就把 exe 记下来」）：
-//   - GamePath：按 exe 名扫到 / 手动搜索时用户选了程序 → 直接记录这个 exe；
-//   - GameFolder + GameFolderName：按文件夹名扫到（Steam 库或本地文件夹）→
-//     入库时到文件夹里挑主程序（scan.PickGameExecutable：排崩溃处理器、优先 Game.exe、
-//     再选与文件夹名匹配字符最多的 exe）；
-//   - 都为空：手动搜索且用户取消选择 → 位置留空，第一次启动时再让用户选。
+// StoreRequest 是入库的入参：来源、编号与游戏启动位置线索。
+// GamePath：已知的 exe 路径，直接记录；
+// GameFolder + GameFolderName：按文件夹找到时入库挑主程序（scan.PickGameExecutable）；
+// 都为空：手动搜索且未选程序，位置留空，首次启动时再让用户选择。
 type StoreRequest struct {
 	WorkID         string `json:"workId"`
 	Source         string `json:"source"`         // 空 = dlsite
 	GamePath       string `json:"gamePath"`       // exe 绝对路径（已知时）
 	GameFolder     string `json:"gameFolder"`     // 游戏文件夹绝对路径（按文件夹名匹配时）
 	GameFolderName string `json:"gameFolderName"` // 文件夹名，用来在多个 exe 里挑主程序
-	// Supplements 是扫描时同一文件夹匹配到的**其他来源**（2026-12-17 用户第 3 条）：
-	// 入库时用它们补齐主记录缺失的字段（主源优先、只补空值），抓取失败静默跳过。
+	// Supplements 是扫描时同文件夹匹配到的其他来源：入库时补主记录缺失字段（主源优先、只补空值），失败静默跳过。
 	Supplements []StoreSupplement `json:"supplements,omitempty"`
 }
 
@@ -261,32 +219,20 @@ type StoreSupplement struct {
 	WorkID string `json:"workId"`
 }
 
-// UpdateMetaRequest 是「编辑元数据」的入参（作品详情页「编辑」页的保存按钮）。
-//
-// Fields 里的键直接对应 raw_json 的键（name / maker / releaseDate / summary …），
-// 值传空串或空数组表示「清掉这一项」—— 前端把用户清空的输入框原样传空值，
-// 后端据此把 raw_json 里的键和对应的公共列一起清掉，界面上不会残留旧值。
-//
-// 刻意不做"一个字段一个参数"的结构体：编辑页要能改**所有**元数据字段，而字段集
-// 会随来源演进（DLsite 与 Steam 不一样），用 map 传补丁才不用每加一个字段就改绑定。
+// UpdateMetaRequest 是编辑元数据的入参（作品详情页编辑页保存）。
+// Fields 的键对应 raw_json 的键；值传空串/空数组表示清掉这一项（raw_json 与公共列一起清）。
+// 用 map 传补丁，新增字段无需改绑定。
 type UpdateMetaRequest struct {
 	WorkID string         `json:"workId"`
 	Source string         `json:"source"` // 空 = dlsite
 	Fields map[string]any `json:"fields"`
 }
 
-// Store 把作品**真正收进游戏库**（只有用户点「入库」时才走这里）：
-//
-//   - 文本：联网抓一份元数据（库里已有**完整** raw_json 时直接复用，不重复下载），写进 library_works；
-//   - 图片：DownloadCover 优先下载 webp 并落到 covers/，并把落地位置记进库。
-//
-// **入库前校验**（扫描添加会一次入库几十部，必须挡住空壳）：抓回来的数据没有编号或名称
-// 就报错、不写库；库里已有的 raw_json 如果残缺（旧数据/解析退化）也会重新抓一份。
-// 这样"扫描入库"和手动入库写进库里的作品信息是同一份完整元数据。
-//
-// 与 Fetch 的分工：Fetch 只读不写，Store 才写 —— 搜索、点开详情都不会再自动入库。
-// 幂等：已入库且封面也在了，直接返回库里那份（不会重复下图；writeFileUnique 不覆盖，
-// 重复调用只会多出 -2 后缀的重复文件）。
+// Store 把作品收进游戏库（唯一写库入口）。
+// 文本：抓取元数据（库里已有完整 raw_json 时复用）写入 library_works；
+// 图片：下载封面到 covers/ 并记录位置。
+// 入库前校验编号与名称，缺失或 raw_json 残缺时重新抓取。
+// 幂等：已入库且封面存在时直接返回库中记录。
 func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second) // 要抓文本 + 下图，给足时间
 	defer cancel()
@@ -312,8 +258,7 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 	// 入库时就确定要记录的游戏程序位置（直接给 exe / 从文件夹里挑 / 留空）
 	gamePath := s.resolveStoreGamePath(ctx, req)
 
-	// ① 库里已有**完整**文本：不再抓；只补位置 / 可选项 / 封面。
-	//   raw_json 残缺（没有编号/名称）时走联网重抓，避免把空壳一直复用下去。
+	// 库里已有完整文本：不再抓取，只补位置/可选项/封面；残缺 raw_json 走联网重抓。
 	if row, err := s.DB.FindLibraryWork(ctx, source, workID); err == nil && row != nil {
 		if work, ok := workFromRawJSON(row); ok && workIsComplete(work) {
 			// 重新入库时带上扫描到的 exe 路径：顺手把启动位置更新掉
@@ -323,21 +268,17 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 			if ferr := s.saveGameFolder(ctx, source, workID, req.GameFolder); ferr != nil {
 				return nil, ferr
 			}
-			// Steam 老记录的网上评分还是 0：按日闸门补抓一次
+			// Steam 老记录网上评分为 0：按日闸门补抓一次。
 			if source == database.SourceSteam && row.WebRating <= 0 {
 				backfillSteamWebRating(ctx, s.DB, s.ensureMeta(), workID)
 			}
 			if strings.TrimSpace(row.CoverAbsPath) == "" {
-				// 2026-12-18：封面失败不再让「已入库」变成「入库失败」。
-				// 否则下次扫描会把它当成新作品反复入库，而库里其实已经有完整元数据。
-				// 补封面交给 EnsureWorkImages（库页自动 + 右键手动）重试。
+				// 封面失败不让已入库变成入库失败，留待 EnsureWorkImages 重试。
 				if cerr := s.ensureSourceCover(ctx, source, workID, work); cerr != nil {
 					fmt.Printf("封面处理失败（元数据已入库，稍后可重试）: %v\n", cerr)
 				}
 			}
-			// 2026-12-21：入库后自动探测存档位置；saveMissing 供前端提醒用户。
-			// 2026-12-23 用户口径：只有本次入库带了游戏程序/安装目录（扫描导入、拖入 exe、
-			// 扫描文件夹）才自动扫描存档 —— 手动搜索入库没有游戏目录线索，探测既慢又没有意义。
+			// 入库后自动探测存档位置；仅当本次带游戏程序/安装目录线索时扫描，saveMissing 供前端提醒用户。
 			if storeAddedGameLocation(req) {
 				s.applySaveAutoDetect(ctx, source, workID, work)
 			}
@@ -356,19 +297,16 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 		return nil, err
 	}
 	storeLogTiming(fmt.Sprintf("元数据抓取 %s|%s", source, workID), fetchStart)
-	// 少了编号/名称就是空壳（解析退化/页面改版）：宁可不入库，也不能污染游戏库
+	// 缺少编号/名称为空壳，拒绝入库。
 	if !workIsComplete(work) {
 		return nil, fmt.Errorf("作品 %s 的元数据不完整（缺少编号或名称），已取消入库", workID)
 	}
 
-	// ②b 多源补缺（2026-12-17 用户第 3 条）：主源优先、只补空值；
-	//     扫描时同一文件夹匹配到的其他来源作为 supplements 传进来。
+	// 多源补缺（扫描时同文件夹匹配的其他来源）：主源优先、只补空值。
 	s.fillMissingFromSupplements(ctx, source, workID, work, req.Supplements)
-	// #67 自动补源（跨源按名称搜索补缺）改到后台并发执行（2026-12-23）：
-	// 入库不再等网络搜索；主源入库结果立即返回，补上的字段稍后写回并发事件通知前端。
+	// 自动补源改到后台并发执行：入库立即返回，补上的字段稍后写回并发事件通知前端。
 
-	// ②c 来源专属补全：Steam 的 appdetails 只有评测数、没有好评率，
-	//     多请求一次 GetItems 把好评率换算成 5 星制塞进 work["webRating"]。
+	// 来源专属补全：Steam 好评为空时调用 GetItems 换算 5 星制写入 webRating。
 	ratingDay := ""
 	if source == database.SourceSteam {
 		if rating := fillSteamWebRating(ctx, s.DB, s.ensureMeta(), workID, work, false); rating != nil {
@@ -398,15 +336,12 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 	//    （文本已入库，这里失败时前端会提示重试）
 	coverStart := time.Now()
 	if cerr := s.ensureSourceCover(ctx, source, workID, work); cerr != nil {
-		// 同上：文本与游戏位置已经写库，封面失败只记日志、返回成功。
-		// 用户能在库页看到作品，封面由自动补缺/右键「重新获取封面」再补。
+		// 文本与位置已入库：封面失败只记日志并返回成功；封面由自动补缺或右键重试补。
 		fmt.Printf("封面处理失败（元数据已入库，稍后可重试）: %v\n", cerr)
 	}
 	storeLogTiming("封面下载", coverStart)
 
-	// 2026-12-21：入库后自动探测存档位置（#79 #80 #81 #83 #84 #85 #89 #90）；
-	// saveMissing=true 时前端提醒用户去作品页「打开存档」手动搜索/选择。
-	// 2026-12-23：只有入库时带了游戏程序/安装目录才扫（手动搜索入库不再等这把扫描）。
+	// 入库后自动探测存档位置；仅当本次带游戏程序/安装目录线索时扫描。saveMissing=true 时前端提醒用户手动选择。
 	if storeAddedGameLocation(req) {
 		saveStart := time.Now()
 		s.applySaveAutoDetect(ctx, source, workID, work)
@@ -422,8 +357,7 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 	return decorate(work, nil, false), nil
 }
 
-// storeLogTiming 在 SILVERROOM_STORE_TIMING=1 时打印入库各阶段耗时（排查「入库等太久」用）。
-// 默认静默，不影响正常使用。
+// storeLogTiming 在 SILVERROOM_STORE_TIMING=1 时打印入库各阶段耗时；默认静默。
 func storeLogTiming(label string, start time.Time) {
 	if strings.TrimSpace(os.Getenv("SILVERROOM_STORE_TIMING")) == "" {
 		return
@@ -431,8 +365,7 @@ func storeLogTiming(label string, start time.Time) {
 	fmt.Printf("[store-timing] %s: %s\n", label, time.Since(start).Round(time.Millisecond))
 }
 
-// storeAddedGameLocation 判断这次入库请求是否带了游戏位置线索（exe 路径或安装目录）。
-// 只有扫描导入 / 拖入 exe / 扫描文件夹会带；手动搜索入库不带。
+// storeAddedGameLocation 判断本次入库是否带游戏位置线索（exe 路径或安装目录）。
 func storeAddedGameLocation(req StoreRequest) bool {
 	return strings.TrimSpace(req.GamePath) != "" || strings.TrimSpace(req.GameFolder) != ""
 }
@@ -453,24 +386,17 @@ func (s *LibraryService) applySaveAutoDetect(ctx context.Context, source, workID
 	work["saveMissing"] = !found
 }
 
-// fillableFields 是允许从其他来源补缺的字段（主源优先、只补空值）。
-//
-// 只列"跨来源语义一致"的通用字段；id / sourceUrl / 各来源的原始数据块
-// （steam / vndb / vndbReleases / vndbCharacters）永远保持主源的，不参与补缺。
+// fillableFields 是允许从其他来源补缺的通用字段（主源优先、只补空值）。
+// id / sourceUrl 与各来源原始数据块（steam / vndb 等）保持主源，不参与补缺。
 var fillableFields = []string{
 	"name", "maker", "makerId", "series", "seriesId", "workType", "ageRating",
 	"releaseDate", "price", "currency", "coverUrl", "summary",
 	"tags", "previewImages", "outline",
 }
 
-// fillMissingFromSupplements 用其他来源的匹配结果补齐主记录缺失的字段。
-//
-// 口径（用户 2026-12-17 第 3 条）：「work 不足元素由其他数据源补上」+「主源优先只补空值」。
-//   - 主源已有值的字段一律不动；
-//   - 只有空串 / 空数组 / 0 才算"缺"；
-//   - 补上的字段在 raw_json 的 filledFrom 里记录来自哪个来源（排障/编辑页可追溯）；
-//   - 补缺来源优先读库里的完整 raw_json（扫描阶段已经抓过详情），没有再联网抓；
-//   - 任何一个补缺来源抓取失败都静默跳过，不影响主记录入库。
+// fillMissingFromSupplements 用其他来源的匹配结果补齐主记录缺失字段。
+// 主源已有值不动；空串/空数组/0 视为缺失；补上的字段记入 raw_json.filledFrom；
+// 补缺来源优先读库中完整 raw_json，没有再联网；任一来源失败静默跳过。
 func (s *LibraryService) fillMissingFromSupplements(ctx context.Context, primarySource, primaryID string, work map[string]any, supplements []StoreSupplement) {
 	if work == nil || len(supplements) == 0 {
 		return
@@ -494,7 +420,7 @@ func (s *LibraryService) fillMissingFromSupplements(ctx context.Context, primary
 		if src == primarySource && strings.EqualFold(supID, primaryID) {
 			continue
 		}
-		// 补缺来源：优先读库里的完整 raw_json（扫描阶段已抓过），没有再联网
+		// 补缺来源：优先读库中完整 raw_json，没有再联网。
 		var supWork map[string]any
 		if row, err := s.DB.FindLibraryWork(ctx, src, supID); err == nil && row != nil {
 			if stored, ok := workFromRawJSON(row); ok && workIsComplete(stored) {
@@ -527,11 +453,8 @@ func (s *LibraryService) fillMissingFromSupplements(ctx context.Context, primary
 				filled["webRating"] = src
 			}
 		}
-		// 附加区块（VNDB：vndb / vndbReleases / vndbCharacters；Hikarinagi：hikarinagi /
-		// hikarinagiCharacters / hikarinagiStaff / hikarinagiRelations / hikarinagiDevelopers /
-		// hikarinagiProducers）：2026-12-19 用户口径「缺失信息优先使用别的数据源查找能不能补全」
-		// ——主记录本身不是该来源（如 Steam / DLsite）时，只要补缺来源是它，就把这些区块补进
-		// raw_json（只补空）。键名与各来源主源完全一致，前端统一读。
+		// 附加区块（VNDB / Hikarinagi 的角色、发行、制作人员等）：
+		// 主记录不是该来源时，补缺来源是它也一并补进 raw_json（只补空）。
 		if extras := sourceExtraFields(src); len(extras) > 0 {
 			for _, field := range extras {
 				if existing, has := work[field]; has && !isEmptyFieldValue(existing) {
@@ -588,30 +511,14 @@ func (s *LibraryService) ensureSourceCover(ctx context.Context, source, workID s
 	return err
 }
 
-// ===== Steam 好评率：按本地自然日缓存 + 节流（2026-12-10 建、2026-12-13 修）=====
+// ===== Steam 好评率：按本地自然日缓存 + 节流 =====
 //
-// 用户 2026-12-10 的口径：「Steam 好评率在同一本地自然日内**成功查过一次就不再查**」。
-// 用户 2026-12-13 报的 bug：「评分拉取成功一次后没有重复拉取 但没有保存拉取数据
-// 导致网络评分不显示 需要将第一次拉取成功的数据缓存到网络评分 今天都显示当日第一次
-// 拉取到的评分 从新抓取元数据则再次拉取 评分没成功拉取则保持原来的评分」。
-//
-// 两条口径合起来落成四件事：
-//   1. **查到就落库，而且分数与日期写在同一句 SQL 里**（database.SaveWebRating）——
-//      原来的 bug 就出在"日期记了、分数没落"，于是闸门认为今天查过了、界面却还是 0；
-//   2. 闸门的跳过条件收紧成「今天成功查过**并且库里确实有分数**」——只要分数是 0，
-//      就还值得再查一次（哪怕日期写着今天），这样"上次存坏了"能自愈；
-//   3. **显式重新抓取（refresh=true）绕过闸门**：用户点了刷新就该真去问一次，
-//      不能被"今天查过"挡住；
-//   4. 查不到（网络失败 / 该条目没有评测）**什么都不写**，库里旧的分数原样保留 ——
-//      这就是用户说的「评分没成功拉取则保持原来的评分」。
-//
-// 为什么闸门必须集中在一处：好评率的调用点有四个（入库前的 fillSteamWebRating、
-// 老记录补分的 backfillSteamWebRating、storeSteamWork 的复用分支、fetchSteamWork 的
-// 刷新路径）。判断散落四处迟早漏一个，而漏掉的那一处就是"每次点开都打一次 GetItems"。
+// 规则：同一本地自然日内成功查到一次后不再查询；查到的分数与日期同时落库。
+// 显式刷新（refresh=true）绕过闸门；查询失败或没有评测时不写库，保留旧分数。
+// 闸门逻辑集中在 fetchSteamRatingGated，所有调用点统一经过它。
 
-// steamReviewFetcher 是「查好评率」这个动作的形状（生产环境就是
-// MetaApiService.FetchSteamReviewSummary）。抽成函数类型只为一件事：
-// 闸门的判定与写库能用假实现来测，不必真去打 Steam。
+// steamReviewFetcher 是「查询好评率」的函数类型，生产环境为 MetaApiService.FetchSteamReviewSummary；
+// 抽成函数类型便于测试闸门与写库逻辑。
 type steamReviewFetcher func(ctx context.Context, appID string) (percent int, count int64, ok bool)
 
 // steamRatingResult 是一次「过闸门、且真的查到了」的好评率。
@@ -621,11 +528,7 @@ type steamRatingResult struct {
 	Day    string // 这次成功的本地自然日（已经写进库；返回给入库路径是为了随新行一起落）
 }
 
-// steamRatingLocation 是判断「自然日」用的时区。
-//
-// 用户在上海，口径就是 Asia/Shanghai；万一运行环境取不到时区库
-// （LoadLocation 失败），退回进程本地时区 —— 宁可口径近似，也不要因为
-// 一个时区名取不到就让整个评分功能不可用。
+// steamRatingLocation 是判断自然日用的时区；取不到 Asia/Shanghai 时退回进程本地时区。
 var steamRatingLocation = func() *time.Location {
 	if loc, err := time.LoadLocation("Asia/Shanghai"); err == nil {
 		return loc
@@ -638,18 +541,9 @@ func localDay(at time.Time) string {
 	return at.In(steamRatingLocation).Format("2006-01-02")
 }
 
-// shouldQuerySteamRating 判断「今天还要不要去查好评率」——闸门的判据本身，纯函数好测。
-//
-// 两个入参缺一不可（2026-12-13 收紧）：
-//   - lastDay：库里记的上次**成功**日期（空 = 从没成功查过）；
-//   - hasRating：库里**现在有没有**分数。
-//
-// 只有「上次成功查在今天」**且**「库里已经有分数」才跳过。为什么要加后半个条件：
-// 旧版实现见过「日期写着今天、分数还是 0」的脏状态（日期与分数分两步写，后一步没落），
-// 那种记录如果还按日期挡住，用户这一天就彻底看不到网络评分了。分数是 0 时一律放行，
-// 下一次查询成功就把分数补上 —— 脏状态能自己恢复。
-//
-// today 为空（时钟/时区异常）时也一律放行：别拿算不出来的东西当理由把查询一直关掉。
+// shouldQuerySteamRating 判断今天是否还要查询好评率。
+// lastDay 为上次成功日期；hasRating 表示库里是否有分数。
+// 仅当上次成功在今天且已有分数才跳过；today 为空时放行。
 func shouldQuerySteamRating(lastDay, today string, hasRating bool) bool {
 	today = strings.TrimSpace(today)
 	if today == "" {
@@ -661,12 +555,8 @@ func shouldQuerySteamRating(lastDay, today string, hasRating bool) bool {
 	return strings.TrimSpace(lastDay) != today
 }
 
-// persistSteamRating 把「这次查到的分数 + 今天的日期」一次性落库。
-//
-// 单独成函数是为了让「落库」只有一个写法：将来再加调用点（比如详情页手动刷新）
-// 时也走这里，不会有人顺手写成别的列/别的格式，把"日期与分数必须同时写"这条又破坏掉。
-// 写库失败只吞掉错误：这次查询的结果仍然交给调用方显示（顶多下次再查一遍，
-// 比让用户看不到评分要好）。
+// persistSteamRating 把本次查到的分数与今天的日期一次性落库。
+// 写库失败只忽略错误，本次结果仍返回给调用方。
 func persistSteamRating(ctx context.Context, db *database.SQLiteService, appID string, result steamRatingResult) {
 	if db == nil {
 		return
@@ -674,18 +564,9 @@ func persistSteamRating(ctx context.Context, db *database.SQLiteService, appID s
 	_ = db.SaveWebRating(ctx, database.SourceSteam, appID, result.Rating, result.Count, result.Day)
 }
 
-// fetchSteamRatingGated 是查询 Steam 好评率的**唯一入口**：四个调用点都从这里走，
-// 于是「同一自然日只成功查一次」只需要在这一个地方判一次。
-//
-// force=true 跳过闸门（用户显式点了「重新抓取元数据」时用）：口径是
-// 「从新抓取元数据则再次拉取」，不能被"今天查过"挡住。
-//
-// 顺序刻意是「先问库 → 再联网 → 成功后把分数与日期一起落库」：
-//   - 库里有分数且日期是今天 → 直接 ok=false，一个网络请求都不发；
-//   - 查询失败 / 没有评测 → ok=false 且**什么都不写**，库里旧分原样保留；
-//   - 查到了 → 分数与日期一起写库，再把分数交出去。
-//
-// db 允许为 nil（调试页 / 单元测试里不挂库）：那就没有节流可言，每次都真去查。
+// fetchSteamRatingGated 是查询 Steam 好评率的唯一入口，统一处理自然日闸门。
+// force=true 跳过闸门；先读库状态，再联网，成功后分数与日期一起落库；
+// 查询失败或无评测时不写库并保留旧分数；db 为 nil 时不做节流。
 func fetchSteamRatingGated(ctx context.Context, db *database.SQLiteService, appID string, force bool, fetch steamReviewFetcher) (steamRatingResult, bool) {
 	if fetch == nil {
 		return steamRatingResult{}, false
@@ -718,16 +599,9 @@ func fetchSteamRatingGated(ctx context.Context, db *database.SQLiteService, appI
 	return result, true
 }
 
-// fillSteamWebRating 给一份刚抓到的 Steam 元数据补上「网上缓存评分」。
-//
-// 为什么需要单独一步：appdetails（商店详情）里只有 recommendations.total（评测数），
-// **没有好评率**；好评率在 GetItems 的 reviews.summary_filtered 里。
-// 所以入库 / 重新抓取时多请求一次，把 percentPositive / 20 换算成 5 星制
-// （与前端 ratingStars 的 Steam 口径完全一致：98% → 4.9，再向上取到 0.5 档由前端做）。
-//
-// 拿不到（网络失败 / 该条目没有评测 / **今天已经成功查过且有分**）就什么都不写：
-// work 上不放 webRating，rowFromWork 得到 0，UpsertLibraryWork 的 CASE 会保住库里已有的值。
-// 返回值在这一轮真查到了时非 nil，调用方可以拿走 Day 一起入库（见 storeSteamWork）。
+// fillSteamWebRating 给一份刚抓到的 Steam 元数据补上网上缓存评分。
+// appdetails 没有好评率，需额外查询 GetItems 的 reviews.summary_filtered，按 percent / 20 换算 5 星制。
+// 拿不到（失败/无评测/今天已查过且有分）时不写 work；返回值非 nil 时调用方可用 Day 一起入库。
 func fillSteamWebRating(ctx context.Context, db *database.SQLiteService, meta *getmeta.MetaApiService, appID string, work map[string]any, force bool) *steamRatingResult {
 	if meta == nil || work == nil {
 		return nil
@@ -741,12 +615,8 @@ func fillSteamWebRating(ctx context.Context, db *database.SQLiteService, meta *g
 	return &result
 }
 
-// backfillSteamWebRating 给**已经在库里**的老记录补一次网上评分。
-// 只在库里 web_rating <= 0 时调用（见 storeSteamWork），失败静默 —— 补历史数据
-// 不该打断用户的正常操作。「今天已经查过且有分」同样由闸门挡住。
-//
-// 2026-12-13 起分数由闸门内部直接落库（persistSteamRating），这里不再多写一次，
-// 避免"日期在这里写、分数在别处写"那种两处耦合再次出现。
+// backfillSteamWebRating 给已在库且 web_rating <= 0 的 Steam 老记录补一次评分。
+// 失败静默；闸门内部直接落库。
 func backfillSteamWebRating(ctx context.Context, db *database.SQLiteService, meta *getmeta.MetaApiService, appID string) {
 	if meta == nil || db == nil {
 		return
@@ -754,8 +624,7 @@ func backfillSteamWebRating(ctx context.Context, db *database.SQLiteService, met
 	_, _ = fetchSteamRatingGated(ctx, db, appID, false, meta.FetchSteamReviewSummary)
 }
 
-// importSteamCover 把 Steam 缓存的封面复制进 covers/ 并记账，返回源文件路径。
-// 找不到封面返回空串 + nil（用户要求：没有对应文件夹就不使用图像）。
+// importSteamCover 把 Steam 缓存的封面复制进 covers/ 并记账，返回源文件路径；找不到返回空串。
 func (s *LibraryService) importSteamCover(ctx context.Context, appID string) (string, error) {
 	image, err := scan.SteamCoverImage(ctx, appID)
 	if err != nil {
@@ -790,12 +659,9 @@ func (s *LibraryService) List(ctx context.Context, source string) ([]model.Libra
 	return s.DB.ListLibraryWorks(ctx, source)
 }
 
-// Remove 从游戏库删掉一条作品，并删除它入库时保存在 covers/ 的封面图片。
-//
-// 删文件放在删库记录之前：文件删不掉（被占用/权限）时直接报错、库记录保留，
-// 用户还能重试；反过来先删记录会让图片变成谁也找不到的孤儿文件。
-// 一次入库可能下过多次封面（重名 -2/-3），所以按 library_cover_files 的记录逐个删，
-// 不只删作品表里的最新指针。
+// Remove 从游戏库删除一条作品，并删除 covers/ 中入库时保存的封面图片。
+// 先删文件再删库记录：文件删除失败时保留记录便于重试；
+// 按 library_cover_files 记录逐个删除（可能有多张重名 -2/-3 封面）。
 func (s *LibraryService) Remove(ctx context.Context, workID, source string) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -856,11 +722,8 @@ func (s *LibraryService) Remove(ctx context.Context, workID, source string) erro
 }
 
 // ===== 作品标签 =====
-//
-// 作品详情页只有**一份**标签列表：抓取来的 tags 与用户自己加的标签在这里被当成
-// 同一份东西让用户整理（删掉不想要的、补上自己的），点「保存」后整份写进 work_tags，
-// 并标记为"已改写"—— 之后重新抓取元数据也不会把它冲掉（与"自己加的标签重抓不丢"
-// 是同一条原则）。归属是「来源 + 编号」，所以对还没入库的作品也能整理。
+// 标签统一为一份列表：抓取来的 tags 与用户添加的标签一起整理，保存后整份写入 work_tags 并标记已改写；
+// 重新抓取不会覆盖已保存的标签。归属按「来源 + 编号」，未入库作品也可整理。
 
 // maxUserTagLength 是单个标签的长度上限（按字符数，不是字节）。
 const maxUserTagLength = 32
@@ -951,15 +814,10 @@ func (s *LibraryService) SetTags(ctx context.Context, workID, source string, tag
 	return model.TagSet{Tags: cleaned, Edited: true}, nil
 }
 
-// SetPlayStatus 改一个作品的游玩状态（2026-12-03 用户要求，界面在作品详情 hero 右上角）。
-//
-// 用户定的规则（逐条落实）：
-//   - 五个状态固定为 想玩 / 在玩 / 玩过 / 搁置 / 弃坑，**没有"未标记"**（默认「想玩」）；
-//   - 状态**独立于标签**：标签编辑器整份覆盖写，混在一起会被一起冲掉；
-//   - 只管手动设置，启动游戏 / 累计时长**不会**自动改它（用户明确「只管手动设置」）；
-//   - 只对已入库作品有效（未入库的详情页不显示这颗胶囊）。
-//
-// 返回归一化后的状态。非法取值不报错、落到「想玩」—— 见 NormalizePlayStatus。
+// SetPlayStatus 修改作品的游玩状态。
+// 五个状态固定为想玩/在玩/玩过/搁置/弃坑，默认想玩，没有未标记状态。
+// 状态独立于标签；只手动设置，启动游戏/累计时长不会自动改。仅对已入库作品有效。
+// 返回归一化后的状态；非法值落到想玩。
 func (s *LibraryService) SetPlayStatus(ctx context.Context, workID, source, status string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -974,14 +832,9 @@ func (s *LibraryService) SetPlayStatus(ctx context.Context, workID, source, stat
 	return s.DB.SetPlayStatus(ctx, source, workID, status)
 }
 
-// SetUserRating 写一个作品的**用户自定义评价**（2026-12-03 用户要求）。
-//
-// 用户原话：「数据库的评价字段分为两份 一份网上缓存评价 一份用户评价(初始为 0 代表没有评价)」。
-// 这条路径只碰 user_rating 那一列：
-//   - 0 = 清空（前端再点一次同一颗星就是取消评价）；
-//   - 0.5 一档，最多 5 星（NormalizeUserRating 收拢）；
-//   - 与网上缓存评分（web_rating）互不影响：重新抓取只改网上那份；
-//   - 只对**已入库**的作品有效（未入库时前端不显示可点的星，后端也会报错）。
+// SetUserRating 写作品的自定义评价。
+// 只更新 user_rating：0 表示清空，0.5 一档、最多 5 星；与网上缓存评分 web_rating 互不影响。
+// 仅对已入库作品有效。
 func (s *LibraryService) SetUserRating(ctx context.Context, workID, source string, rating float64) (float64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -996,20 +849,9 @@ func (s *LibraryService) SetUserRating(ctx context.Context, workID, source strin
 	return s.DB.SetUserRating(ctx, normalizeWorkSource(source), workID, rating)
 }
 
-// UpdateMeta 保存用户对作品元数据的修改（作品详情页「编辑」页的保存）。
-//
-// 语义是「打补丁」，不是整份替换：只有 Fields 里出现的键才改；值传空串/空数组
-// 表示删掉这一项（raw_json 删键 + 公共列跟着清空）。编号 id 不允许改 —— 它是
-// 库记录的定位键；名称不能清空（列表页与启动提示都要用它）。
-//
-// 只更新**已在游戏库里**的作品（与 SetGamePath / SetLaunchMode 同一条原则：
-// 不顺手造一条只有名字的空壳行）。写入复用 UpsertLibraryWork，与入库同一套列映射；
-// 它的 SET 里刻意不含 cover_* / game_path / launch_mode，所以改元数据不会把本地
-// 封面与游戏位置冲掉，updated_at 会刷新。
-//
-// 为什么直接写 raw_json 而不是单独搞一张"用户覆盖字段"表：详情页展示的就是 raw_json
-// 还原出来的 map，一份数据只有一个出处最不容易错；重新抓取（Fetch refresh=true）只读
-// 不写库，所以用户改过的内容不会因为点一下刷新就丢。
+// UpdateMeta 保存用户对作品元数据的修改（作品详情页编辑页保存）。
+// 语义为补丁：只改 Fields 中出现的键；空串/空数组表示清掉这一项；编号不可改，名称不可清空。
+// 仅更新已入库作品；写入复用 UpsertLibraryWork，不覆盖 cover_* / game_path / launch_mode。
 func (s *LibraryService) UpdateMeta(ctx context.Context, req UpdateMetaRequest) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -1055,7 +897,7 @@ func (s *LibraryService) UpdateMeta(ctx context.Context, req UpdateMetaRequest) 
 		}
 		work[key] = value
 	}
-	// #58：记录用户手动编辑过的字段（换数据源时保留；补缺时不再回填）
+	// 记录手动编辑过的字段：换数据源时保留，补缺时不再回填。
 	markUserEditedFields(work, req.Fields)
 	if strings.TrimSpace(strOf(work["name"])) == "" {
 		return nil, errors.New("作品名称不能为空")
@@ -1114,10 +956,8 @@ func isEmptyFieldValue(v any) bool {
 	return false
 }
 
-// CoverDataURL 把游戏库里记录的本地封面读成 data URL，给 <img> 直接显示。//
-// 为什么不用 file://：Wails 的 webview 对本地文件协议限制不确定（调试页的
-// file:// 链接至今未实机验证过），改走 base64 是确定能显示的方案；封面本来就只有几百 KB。
-// 文件不存在（被手动删了）时返回空串 —— 那是"没有缓存封面"，不该当错误抛给用户。
+// CoverDataURL 把库中记录的本地封面读成 data URL 给 <img> 显示。
+// 文件不存在时返回空串（表示没有缓存封面，不是错误）。
 func (s *LibraryService) CoverDataURL(ctx context.Context, workID, source string) (string, error) {
 	if s.DB == nil {
 		return "", nil
@@ -1132,8 +972,7 @@ func (s *LibraryService) CoverDataURL(ctx context.Context, workID, source string
 
 	data, err := os.ReadFile(strings.TrimSpace(row.CoverAbsPath))
 	if err != nil || len(data) == 0 {
-		// 2026-12-18 双向兜底：本地封面没下下来 / 文件被删了，就用本地 hero
-		// （VNDB/Steam 的数据源截图）居中裁成 2:3 顶上。真封面补下来后这里自动回到真封面。
+		// 本地封面缺失时用本地 hero 居中裁成 2:3 顶上；真封面补下来后自动切回。
 		if fallback := s.heroCoverDataURL(source, workID); fallback != "" {
 			return fallback, nil
 		}
@@ -1144,16 +983,9 @@ func (s *LibraryService) CoverDataURL(ctx context.Context, workID, source string
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data), nil
 }
 
-// SteamHeroImage 读取本机 Steam 客户端缓存的 hero 背景图，转成 data URL 给详情页当大背景。
-//
-// 用户要求（2026-11-23）：「背景图如果是 steam 源使用本地扫描函数扫描含 hero 字样图片，
-// 如果没有就使用 api 获取的预览图填充」。所以这里**找不到就返回空串 + nil**（不是错误），
-// 由前端决定回落到商店接口的预览图；扫描规则见 scan.SteamHeroImage。
-// 为什么转 data URL 而不是给文件路径：与封面同一原因（Wails webview 对 file:// 没有
-// 实机验证过）；hero 图实测 200~450KB，base64 后仍是一次可接受的传输。
-//
-// 2026-11-27 起详情页的 hero 图改由 HeroImage（hero_image.go）统一解析缓存，
-// 这个方法保留给旧前端/调试调用，行为不变（只读本机 Steam 缓存，不落盘）。
+// SteamHeroImage 读取本机 Steam 客户端缓存的 hero 背景图并转成 data URL。
+// 找不到时返回空串 + nil，由前端回落到商店接口预览图；扫描规则见 internal/service/scan。
+// 详情页 hero 图由 HeroImage（internal/service/hero_image.go）统一解析缓存，此方法保留给旧调用。
 func (s *LibraryService) SteamHeroImage(ctx context.Context, appID string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -1172,17 +1004,11 @@ func (s *LibraryService) SteamHeroImage(ctx context.Context, appID string) (stri
 
 // ===== 内部实现 =====
 
-// resolveStoreGamePath 决定这次入库要记录的游戏程序位置（用户 2026-11-16 要求「入库时便存储相关 exe」，
-// 2026-12-21 #88 追加：Steam 导入时根目录可能没有 exe，递归找与游戏名最匹配的 exe）：
-//
-//  1. 直接给了 exe（按 exe 名扫到 / 手动搜索时用户选了程序）→ 用它；
-//  2. 只给了游戏文件夹（按文件夹名/Steam 库扫到）→ 进文件夹**递归**挑主程序
-//     （最多 4 层；排除运行库/安装器/崩溃处理器；Game.exe 优先，再按与文件夹名匹配最多）；
-//  3. Steam 源且没给文件夹（手动搜索入库）→ 按 appid 找本机 Steam 安装目录，再走第 2 步；
-//     这样「歧路旅人 II」这类在 Binaries/Win64 下才放 exe 的 Steam 游戏入库即得到监控对象；
-//  4. 都找不到 → 空串，由前端提醒用户手动选择（用户 2026-12-21 确认）。
-//
-// 挑不到 exe 不阻断入库：位置留空即可，别因为一个探测失败把整部作品卡在库外。
+// resolveStoreGamePath 决定本次入库记录的游戏程序位置。
+// 1) 直接给了 exe → 用它；
+// 2) 只给了游戏文件夹 → 递归挑主程序（最多 4 层；Game.exe 优先，按与文件夹名匹配度）；
+// 3) Steam 源未给文件夹 → 按 appid 找安装目录再走第 2 步；
+// 4) 都找不到 → 空串，前端提醒用户手动选择；挑不到不阻断入库。
 func (s *LibraryService) resolveStoreGamePath(ctx context.Context, req StoreRequest) string {
 	if path := strings.TrimSpace(req.GamePath); path != "" {
 		return path
@@ -1227,12 +1053,8 @@ func (s *LibraryService) resolveSteamFolderForStore(ctx context.Context, appID s
 	return ""
 }
 
-// saveGamePath 记录「这个作品在本机上的游戏程序位置」（扫描添加带进来的 exe 路径）。
-//
-// 空路径 = 这一次没有带位置（手动搜索入库），**不覆盖**库里可能已经设置好的位置 ——
-// 用户之前手动选过的 exe 不该因为再入一次库就丢掉。
-// 路径统一成绝对路径再落库：启动进程的工作目录是可执行文件所在目录，
-// 库里存相对路径换一个上下文就失效。
+// saveGamePath 记录作品在本机的游戏程序位置。
+// 空路径不覆盖库里已有位置；路径统一为绝对路径后落库。
 func (s *LibraryService) saveGamePath(ctx context.Context, source, workID, raw string) error {
 	path := strings.TrimSpace(raw)
 	if path == "" {
@@ -1247,9 +1069,8 @@ func (s *LibraryService) saveGamePath(ctx context.Context, source, workID, raw s
 	return nil
 }
 
-// saveGameFolder 记录「这个作品的游戏安装目录」（2026-12-21）：
-// 扫描添加带进来的文件夹、或用户在存档管理里选择的游戏安装文件夹都走这里。
-// 空值不覆盖已有记录；只在目录确实存在时写入（目录被删/手填错路径时静默跳过）。
+// saveGameFolder 记录作品的游戏安装目录（扫描添加或存档管理选择的目录）。
+// 空值不覆盖已有记录；目录不存在时不写入。
 func (s *LibraryService) saveGameFolder(ctx context.Context, source, workID, raw string) error {
 	folder := strings.TrimSpace(raw)
 	if folder == "" {
@@ -1267,9 +1088,7 @@ func (s *LibraryService) saveGameFolder(ctx context.Context, source, workID, raw
 	return nil
 }
 
-// decorate 把缓存信息挂到作品 map 上。
-// 前端的 WorkMeta 有 `[key: string]: unknown` 索引签名，多出来的键不会报错，
-// 缺字段也不会 —— 所以走"加法"而不是另造一个返回结构体：两个服务的返回形状保持一致。
+// decorate 把缓存信息挂到作品 map 上（不另造返回结构体，保持与 metaApi 返回形状一致）。
 func decorate(work map[string]any, row *model.LibraryWork, cached bool) map[string]any {
 	work["cached"] = cached
 	if row == nil {
@@ -1286,24 +1105,20 @@ func decorate(work map[string]any, row *model.LibraryWork, cached bool) map[stri
 	// 游戏启动位置与元数据同表（library_works.game_path），一起带给前端：
 	// 详情页据此决定「入库」按钮是否已经变成「游戏启动」并显示在哪个程序上。
 	work["gamePath"] = row.GamePath
-	// 游戏安装目录（library_works.game_folder，2026-12-21）：本地存档扫描靠它定位游戏根目录。
+	// 游戏安装目录（library_works.game_folder）：本地存档扫描靠它定位游戏根目录。
 	work["gameFolder"] = row.GameFolder
-	// 启动方式（library_works.launch_mode，2026-11-23）：空 = 按来源取默认
-	// （steam 源走 steam://rungameid，其它走本地 exe）。详情页据此显示"通过 Steam / 本地程序"。
+	// 启动方式（library_works.launch_mode）：空 = 按来源取默认（steam 源走 steam://rungameid，其它走本地 exe）。
 	work["launchMode"] = row.LaunchMode
-	// 游玩状态（library_works.play_status，2026-12-03）：hero 右上角那颗胶囊读它。
-	// 老库刚补列时这一格可能是空的，按默认值「想玩」给（用户要求"必须选一个"）。
+	// 游玩状态（library_works.play_status）：hero 右上角胶囊读它；老库缺值时按默认值想玩。
 	work["playStatus"] = database.NormalizePlayStatus(row.PlayStatus)
-	// hero 大图缓存（library_works.hero_*，2026-11-27）：详情页默认只读这张本地图，
-	// 没有才由后端联网补一张并落盘。目录/相对路径/绝对路径都带上，调试页能直接核对。
+	// hero 大图缓存（library_works.hero_*）：详情页默认只读本地图，没有才联网补并落盘；同时带上目录/相对/绝对路径。
 	work["heroDir"] = row.HeroDir
 	work["heroPath"] = row.HeroPath
 	work["heroAbsPath"] = row.HeroAbsPath
 	work["heroBytes"] = row.HeroBytes
 	work["heroSuffix"] = row.HeroSuffix
 	work["heroUrl"] = row.HeroURL
-	// 游玩统计（2026-11-27）：动作栏的「上次启动时间 / 运行总时长」直接用这两格。
-	// 老库记录没有 quit 这一格时按"初始值 = 添加时间"回落到入库时间。
+	// 游玩统计：动作栏的「上次启动时间 / 运行总时长」直接用这两格；老记录缺 quit 时按添加时间回落。
 	quit := row.QuitGameTimeStamp
 	if strings.TrimSpace(quit) == "" && !row.CreatedAt.IsZero() {
 		quit = row.CreatedAt.Format(time.RFC3339)
@@ -1311,15 +1126,12 @@ func decorate(work map[string]any, row *model.LibraryWork, cached bool) map[stri
 	work["quitGameTimeStamp"] = quit
 	work["lastLaunchAt"] = row.LastLaunchAt
 	work["playTimeTotalSeconds"] = row.PlayTimeTotalSeconds
-	// 评分两份（2026-12-03 用户要求）：网上缓存 + 用户自己。
-	// 前端 rating（商店原始字符串）仍然是 raw_json 里那份，这里额外给规范化后的列值，
-	// 前端星级显示一律用这两个（口径统一：都是 0–5 的分数）。
+	// 评分两份：网上缓存评分与用户评分；前端星级显示统一用这两个规范化列值（0–5 分）。
+	// 原始 rating 字符串仍在 raw_json 中。
 	work["webRating"] = row.WebRating
 	work["webRatingCount"] = row.WebRatingCount
 	work["userRating"] = row.UserRating
-	// 网上评分的「上次成功查询日期」（library_works.web_rating_checked_day，
-	// 2026-12-10 按自然日节流）：界面上目前不显示，但调试页/排查"为什么今天没刷新"
-	// 时能直接看到闸门是拿哪一天判的。空串 = 从没成功查过。
+	// 网上评分的上次成功查询日期（library_works.web_rating_checked_day）：空串 = 从没成功查过。
 	work["webRatingCheckedDay"] = row.WebRatingCheckedDay
 	return work
 }
@@ -1337,12 +1149,8 @@ func workFromRawJSON(row *model.LibraryWork) (map[string]any, bool) {
 	return work, true
 }
 
-// workIsComplete 判断一份元数据足不足以入库/复用缓存：编号与名称是底线，
-// 另外**至少要有一个详情字段**（社团 / 作品形式 / 发售日 / 简介 / 容量）。
-//
-// 为什么要这层校验：2026-11 DLsite 换模板后，旧解析器只认得出名字与封面，
-// 写进库的就是"只有编号+名称+封面"的空壳（raw_json 仅 6 个键）。如果只校验编号+名称，
-// 这种空壳会被一直当成"完整数据"复用，用户永远看不到详细信息。
+// workIsComplete 判断元数据是否足以入库/复用缓存：必须有编号、名称，且至少一个详情字段（社团/作品形式/发售日/简介/容量）。
+// 该校验防止仅含编号/名称/封面的空壳被当作完整数据复用。
 func workIsComplete(work map[string]any) bool {
 	if strings.TrimSpace(strOf(work["id"])) == "" || strings.TrimSpace(strOf(work["name"])) == "" {
 		return false
@@ -1355,18 +1163,9 @@ func workIsComplete(work map[string]any) bool {
 	return false
 }
 
-// rowFromWork 从抓取结果里抽出入库需要的列。
-// 只挑查询/展示用得到的字段；完整数据全部留在 raw_json 里。
-// source 由调用方传入（当前恒为 dlsite），这样将来换个抓取来源也不用改这里。
-//
-// 评分（2026-12-03）：库里存**两份**，这一层只负责「网上缓存」那份 ——
-//   - DLsite：raw_json 里的 rating 是 0–5 的字符串（"4.43"），直接 parse 成列；
-//   - Steam：appdetails 没有好评率，入库前由 storeSteamWork 多请求一次
-//     FetchSteamReviewSummary，把 percentPositive/20 先写进 work["webRating"]，
-//     这里优先用它。
-//
-// 用户自己那份（user_rating）**不经过这里**：它只由 SetUserRating 写，
-// 重新抓取/编辑元数据都不会带它，所以不会被冲掉。
+// rowFromWork 从抓取结果抽出入库需要的列，完整数据留在 raw_json。
+// 评分列只取网上缓存那份：DLsite 用 rating 字符串，Steam 用预计算的 work["webRating"]。
+// 用户评分 user_rating 不经过这里，只由 SetUserRating 写。
 func rowFromWork(source string, work map[string]any) model.LibraryWork {
 	webRating, webRatingCount := webRatingOf(work)
 	return model.LibraryWork{
@@ -1389,14 +1188,9 @@ func rowFromWork(source string, work map[string]any) model.LibraryWork {
 	}
 }
 
-// webRatingOf 从抓取结果里取「网上缓存评分」：返回 0–5 的分数与评价条数。
-//
-// 取值优先级：
-//  1. work["webRating"] / work["webRatingCount"] —— Steam 入库前算好塞进来的；
-//  2. work["rating"] / work["ratingCount"] —— DLsite 页面上的平均分（"4.43"）。
-//
-// 取不到就是 0/0（前端显示「暂无评分」）。0 在 UpsertLibraryWork 里意味着
-// 「这次没抓到」，不会覆盖库里已有的值 —— 用户要求的「数据不一致再改变」。
+// webRatingOf 从抓取结果取网上缓存评分（0–5 分 + 评价数）。
+// 优先 work["webRating"] / work["webRatingCount"]，其次 work["rating"] / work["ratingCount"]。
+// 取不到返回 0/0；0 在 UpsertLibraryWork 中表示本次未抓到，不覆盖库里已有值。
 func webRatingOf(work map[string]any) (float64, int64) {
 	if work == nil {
 		return 0, 0
@@ -1445,20 +1239,16 @@ func strOf(v any) string {
 	return fmt.Sprint(v)
 }
 
-// ===== 收藏（预留接口，2026-12-19 用户「收藏功能未来会加 留下 api 空接口 未来实现」）=====
-//
-// 目前只占位、不读写数据库：GetFavorite 恒返回未收藏，SetFavorite 返回未实现错误。
-// 前端 service 已封装并留了 hero 区的占位按钮（点击 toast「收藏功能开发中」），
-// 以后实现时只需替换这两个方法的方法体（可能还会新增 favorites 表），接口签名保持不变。
+// ===== 收藏（暂未实现）=====
 
-// GetFavorite 查询作品是否已收藏（占位：恒为 false）。
+// GetFavorite 查询作品是否已收藏。暂未实现。
 func (s *LibraryService) GetFavorite(ctx context.Context, source, workID string) (bool, error) {
-	return false, nil
+	return false, ErrNotImplemented
 }
 
-// SetFavorite 设置/取消收藏（占位：返回未实现错误）。
+// SetFavorite 设置或取消收藏。暂未实现。
 func (s *LibraryService) SetFavorite(ctx context.Context, source, workID string, favorite bool) error {
-	return errors.New("收藏功能尚未实现")
+	return ErrNotImplemented
 }
 
 func jsonOf(work map[string]any) string {

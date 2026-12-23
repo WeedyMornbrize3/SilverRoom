@@ -1,10 +1,11 @@
 // internal/database/stats_repo_test.go
 //
-// 分析聚合查询的约定（2026-11-28 新增）：
+// 分析聚合查询的约定：
 //   - 日桶是秒数的权威来源，会话表只补充"次数/区间"；
 //   - 老数据（只有日桶、没有会话）必须照常出现在时长里，Sessions=0；
 //   - 作品被移出游戏库后，它的日桶仍然显示（名字回落成编号），不能凭空消失；
 //   - 区间过滤按本地日期文本比较，两头都是闭区间。
+
 package database
 
 import (
@@ -234,7 +235,7 @@ func ptrWork(work model.LibraryWork) *model.LibraryWork {
 	return &work
 }
 
-// 作品过滤（2026-12-03 作品详情页「游戏统计」tab 要复用这套聚合）：
+// 作品过滤（作品详情页「游戏统计」tab 复用这套聚合）：
 // 只要把 WorkID 填上，五个接口都应该只算这一个作品；
 // 另外 SessionsTotal / SessionsSince 是「全历史」口径 —— 它不受区间影响，
 // 但**必须**受作品限制，否则作品页会误以为有时段数据。
@@ -308,7 +309,7 @@ func TestStats_WorkIDFilter(t *testing.T) {
 
 // ===== 标签分布（ListPlayTagCounts）=====
 //
-// 口径（2026-12-10 用户确认，2026-12-13 用户「去除这条限制 其他保持现状」后扩成）：
+// 口径：
 //   - 入选作品 = 区间内 work_play_time.seconds > 0 的那些；
 //   - 标签按作品二选一：整理过（work_tag_edits 有行）只认 work_tags，
 //     没整理过就认 raw_json 里抓取来的 tags；
@@ -415,12 +416,11 @@ func TestStats_TagCounts(t *testing.T) {
 	}
 }
 
-// ===== 标签来源：抓取来的标签也要算（2026-12-13）=====
+// ===== 标签来源：抓取来的标签也要算 =====
 //
-// 用户原话「当前标签统计是只有自己手动添加过标签的才统计 去除这条限制 其他保持现状」。
-// 下面两条就是这条限制的两面：
-//   - 从没整理过的作品，标签取自 raw_json（以前这种作品在饼图上完全不存在）；
-//   - 整理过的作品只认 work_tags（用户删掉的抓取标签不能再冒出来）。
+// 规则的两面：
+//   - 从没整理过的作品，标签取自 raw_json；
+//   - 整理过的作品只认 work_tags（删掉的抓取标签不能再出现）。
 func TestStats_TagCountsFromRawJSON(t *testing.T) {
 	s := newTestService(t)
 	ctx := context.Background()
@@ -521,7 +521,7 @@ func TestStats_TagCountsEditedWorkIgnoresRawJSON(t *testing.T) {
 	}
 }
 
-// 没整理过（work_tag_edits 没行）但 work_tags 里有行：那是旧版本「逐条加标签」
+// 没整理过（work_tag_edits 没行）但 work_tags 里有行：那是逐条加标签
 // 存下来的用户自建标签，详情页会把它和抓取标签合并显示，统计必须跟着这个口径 ——
 // 既不能把它当成"整理过"（那样抓取标签会消失），也不能只看 raw_json（那样用户自己
 // 加过的标签会从饼图上消失）。
@@ -535,7 +535,7 @@ func TestStats_TagCountsLegacyPerTagAddsStillCount(t *testing.T) {
 	if err := s.UpsertLibraryWork(ctx, ptrWork(work)); err != nil {
 		t.Fatalf("入库失败: %v", err)
 	}
-	// 直接往 work_tags 写一行、不写 edits 标记：复刻旧版本逐条添加留下的状态
+	// 直接往 work_tags 写一行、不写 edits 标记：复刻逐条添加留下的状态
 	if err := s.ensureWorkTagsTable(ctx); err != nil {
 		t.Fatalf("建表失败: %v", err)
 	}

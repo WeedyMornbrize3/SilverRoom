@@ -1,16 +1,6 @@
 // frontend/src/stores/statsStore.ts
-// 数据分析页的状态层（2026-11-28 用户要求「数据分析需求 … 名次统计 / 单日运行时长」）。
-//
-// 为什么单独一个 store，不塞进 libraryStore：
-//   libraryStore 描述「库里现在有什么」，生命周期跟着游戏库列表走；
-//   这里描述「一段区间内的统计结果」，换区间就要整批重算，与列表无关。
-//
-// 五个区块各自独立（overview / days / ranks / hours / tagCounts）：
-// 用户改区间时五块一起刷，但某一块失败不该把其它块清空 —— 所以各自管自己的 error，
-// 页面按块显示"这块没取到"，而不是整页变成错误态。
-//
-// 时间区间的默认值 = 近 30 天（含今天）：这是最常用的视角，
-// 也刚好够日历热力图铺满一行多一点。
+// 数据分析页的状态层：区间、来源过滤与 overview / days / ranks / hours / tagCounts 五块统计。
+// 五块各自独立报错；libraryStore 管库里有什么，这里管一段区间内的统计结果。
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { emptyOverview, statsApi } from '../services/statsService'
@@ -29,14 +19,13 @@ import { toMessage } from '../utils/metaFormat'
 const DEFAULT_RANGE_DAYS = 30
 
 /**
- * 区间选择器的当前模式（2026-12-10 块状选择器用）：
+ * 区间选择器的当前模式（块状选择器用）：
  *   · week / month / year —— 三档自然周期，由 useThisWeek / useThisMonth / useThisYear 设置；
  *   · custom —— 用户在日历里自己挑了区间、点了「全部」或「近 N 天」，
  *     此时三档块全部退出选中态（不能假装它还是"本周"）。
  *
- * 为什么不从 from/to 反推模式：同一对日期既可能是"本周"也可能是"近 7 天"
- * （周一那天两者完全重合），反推会显示错误的选中态。模式是用户**点出来的**，
- * 所以由用户动作直接记下来，日历改动时清掉。
+ * 模式是用户点出来的，不从 from/to 反推：同一对日期既可能是"本周"也可能是"近 7 天"
+ * （周一那天两者完全重合），反推会显示错误的选中态。
  */
 export type RangeMode = 'week' | 'month' | 'year' | 'all' | 'custom'
 
@@ -100,14 +89,14 @@ export const useStatsStore = defineStore('stats', () => {
   const days = ref<PlayDayTotal[]>([])
   const ranks = ref<PlayWorkRank[]>([])
   const hours = ref<PlayHourBucket[]>([])
-  /** 标签分布（2026-12-10）：区间内有游玩时长的作品各带什么标签、各被多少部作品带着 */
+  /** 标签分布：区间内有游玩时长的作品各带什么标签、各被多少部作品带着 */
   const tagCounts = ref<PlayTagCount[]>([])
 
   const loading = ref(false)
   /** 至少成功加载过一次（骨架屏用：第一次才铺骨架，之后换区间保持旧数据可见） */
   const loaded = ref(false)
   /**
-   * 数据加载完成版本号（2026-12-22 新增）：每次 load() 跑完（无论成功失败）就 +1。
+   * 数据加载完成版本号：每次 load() 跑完（无论成功失败）就 +1。
    * 页面用它通知图表「数据刷新完了，可以重播一遍入场动画」——
    * 见 composables/useChartReplay.ts 与 components/stats/StatsChart.vue。
    * 用版本号而不是 loading 的 true→false：刷新时旧图要保留可见，
@@ -229,19 +218,15 @@ export const useStatsStore = defineStore('stats', () => {
     await setRange(next.from, next.to)
   }
 
-  // ===== 块状区间（2026-12-10 用户：「第一个选项当前周 第二个当前月 第三个当前年
-  //       块状选择参考todo的优先级选择样式 使用naive ui」）=====
+  // ===== 块状区间 =====
   //
   // 三档都是**自然周期**，不是"最近 N 天"：
-  //   · 本周 = 本周一 ~ 今天（周一为一周之首，符合中文习惯；不用周日，否则"本周"
-  //     在周日当天会变成一个只有 1 天的区间）；
+  //   · 本周 = 本周一 ~ 今天（周一为一周之首；不用周日，否则"本周"在周日当天会变成只有 1 天的区间）；
   //   · 本月 = 本月 1 号 ~ 今天；
   //   · 今年 = 1 月 1 日 ~ 今天。
-  // 结束日一律取「今天」而不是周期末尾：未来还没有发生的数据没有意义，
-  // 而且区间补洞（后端 fillDayRange）会把没到的日子也铺成 0，图会多出半截空地。
+  // 结束日一律取「今天」：未来还没发生的数据没有意义，区间补洞会把没到的日子铺成 0。
   //
-  // 为什么不复用 useRecentDays：那是"最近 N 天"（含今天倒推），
-  // 与"本周/本月/今年"的对齐规则不同，混用一个函数迟早算错一次。
+  // 不复用 useRecentDays：那是"最近 N 天"，与自然周期的对齐规则不同。
   const rangeMode = ref<RangeMode>('week')
 
   /** 本周一 ~ 今天 */
@@ -264,9 +249,7 @@ export const useStatsStore = defineStore('stats', () => {
 
   /**
    * 全部：区间两端都空（后端按不限处理）。
-   * 2026-12-17 修复：以前点「全部」走 clearRangeMode() 把 rangeMode 置成 'custom'，
-   * SegmentedControl 收到 null → 指示块宽度 0 → 选「全部」时滑块不显示。
-   * 现在单独记成 'all'，滑块能正常停在「全部」上。
+   * rangeMode 单独记为 'all'，块状选择器的滑块才能正常停在「全部」上。
    */
   async function useAll(): Promise<void> {
     rangeMode.value = 'all'

@@ -1,13 +1,6 @@
 <!-- frontend/src/components/stats/RollingNumber.vue
-     统计卡里的数字滚动（2026-12-22 用户 #92「数字补间滚动」）。
-     参考 ui_design 知识库「数字滚动」(dmw9yz0x6w9ak)：
-       · 每位一列（0–9 竖排两遍），列 translateY 到目标数字的位置；
-       · 从「上一次显示的数字」滚到新数字；数字变小时（如 9→0）向下多滚一圈再落定；
-       · 460ms cubic-bezier(.2,.8,.25,1)，用 WAAPI（连续刷新时 cancel 重起，避免 CSS transition 互相打断）；
-       · 变化时整组轻微上移 2px 回位（420ms）并闪一下品牌色（约 350ms），不改变布局宽高；
-       · prefers-reduced-motion 时直接落定；数字只做视觉滚动，无障碍用 aria-label 给出完整文本。
-     ⚠️ 列高用 1.25em（与 .stat-value 的 line-height 一致）而不是 demo 的 1.15em：
-        这样数字盒子高度和原来 n-number-animation 完全一致，刷新时不会让卡片高度/基线跳动。 -->
+     统计卡里的数字滚动：每位一列 translateY 到目标数字，WAAPI 驱动；变化时轻微上移并闪品牌色，不改布局宽高。
+     列高用 1.25em 对齐 .stat-value 行高；prefers-reduced-motion 时直接落定；参考设计知识库「数字滚动」。 -->
 <template>
   <span
     class="roll-number"

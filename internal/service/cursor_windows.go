@@ -2,6 +2,7 @@
 
 // internal/service/cursor_windows.go
 // Windows 下平滑移动系统鼠标指针到窗口内容区内的某个点（物理屏幕坐标）。
+
 package service
 
 import (

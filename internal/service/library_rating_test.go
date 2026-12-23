@@ -1,13 +1,10 @@
 // internal/service/library_rating_test.go
 //
-// Steam 好评率「同一本地自然日只成功查一次」的测试（2026-12-10 用户口径）。
-//
-// 为什么必须测：这条规则全部落在一个闸门函数里（fetchSteamRatingGated），
-// 而它有四个调用点（入库前补分、老记录 backfill、复用分支、刷新路径）。
-// 一旦判据写反（比如失败也记日期、或者按滚动 24 小时算），症状是「评分永远
-// 不更新」或「每次点开都打一次 GetItems」，两者都不好从界面上看出来。
-//
+// Steam 好评率「同一本地自然日只成功查一次」的测试。
+// 闸门函数 fetchSteamRatingGated 有多个调用点（入库补分、历史记录回填、复用分支、刷新路径），
+// 判据写反会导致评分永不更新或每次打开都发请求，界面上都不明显。
 // 用假 fetcher + 真临时库，不联网：只验证「该不该查、查到了记什么日期」。
+
 package service
 
 import (
@@ -36,8 +33,8 @@ func seedSteamWork(t *testing.T, db *database.SQLiteService, appID, checkedDay s
 	seedSteamWorkWithRating(t, db, appID, checkedDay, 0, 0)
 }
 
-// seedSteamWorkWithRating 同上，但库里已经有分数 —— 用来复现"日期是今天、分也在"
-// 与"日期是今天、分却是 0"这两种状态（后者就是 2026-12-13 那个 bug 的现场）。
+// seedSteamWorkWithRating 同上，但库里已经有分数。
+// 覆盖「日期是今天、分也在」与「日期是今天、分却是 0」两种状态。
 func seedSteamWorkWithRating(t *testing.T, db *database.SQLiteService, appID, checkedDay string, rating float64, count int64) {
 	t.Helper()
 	if err := db.UpsertLibraryWork(context.Background(), &model.LibraryWork{
@@ -67,13 +64,9 @@ func skipNearLocalMidnight(t *testing.T) {
 	}
 }
 
-// 判据本身：只有「上次成功日期 == 今天」才不该查。
-// 顺带钉住两条容易写反的边界：失败留下的空日期必须放行；日期不是滚动 24 小时，
-// 昨天的日期（哪怕只差一两个小时）也算「该查」。
-//
-// 2026-12-13 收紧后多了一个入参 hasRating：「今天查过」还不够，**库里必须真有分**才跳过。
-// 这是修「评分拉取成功后没保存、导致网络评分一整天不显示」那个 bug 的关键 ——
-// 库里有 0 分 + 今天日期这种脏状态必须能自愈，不能再被日期挡住。
+// 判据本身：只有「上次成功日期 == 今天」且库里真有分才不该查。
+// 边界：失败留下的空日期必须放行；库里有 0 分 + 今天日期这种脏状态必须放行自愈；
+// 日期按本地自然日算，不是滚动 24 小时，昨天（哪怕只差一两个小时）也算「该查」。
 func TestShouldQuerySteamRating(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -87,7 +80,7 @@ func TestShouldQuerySteamRating(t *testing.T) {
 		{"昨天查过（跨零点就该重新查）", "2026-12-09", "2026-12-10", true, true},
 		{"日期带空白也认成同一天", " 2026-12-10 ", "2026-12-10", true, false},
 		{"算不出今天（时钟异常）时不要一直关着查询", "2026-12-10", "", true, true},
-		// 关键的一条：日期写着今天、但库里没有分（旧 bug 留下的脏状态）→ 必须放行
+		// 日期写着今天、但库里没有分（脏状态）→ 必须放行
 		{"今天查过但库里没有分（脏状态要能自愈）", "2026-12-10", "2026-12-10", false, true},
 	}
 	for _, tc := range cases {
@@ -120,8 +113,8 @@ func TestFetchSteamRatingGated_SecondCallSameDaySkipped(t *testing.T) {
 	if first.Day != localDay(time.Now()) {
 		t.Fatalf("记录的日期应该是本地自然日 %s，实际 %s", localDay(time.Now()), first.Day)
 	}
-	// 成功之后库里应该已经把「今天的日期 + 分数」一起写进去了（2026-12-13：
-	// 这两件事必须在同一次写里落地，否则就会出现"日期有了、分没有"的脏状态）
+	// 成功之后库里应把「今天的日期 + 分数」在同一次写里落地，
+	// 否则会出现「日期有了、分没有」的脏状态。
 	stored, storedCount, storedDay, err := db.GetWebRatingState(ctx, database.SourceSteam, appID)
 	if err != nil {
 		t.Fatalf("读网上评分状态失败: %v", err)
@@ -147,8 +140,7 @@ func TestFetchSteamRatingGated_SecondCallSameDaySkipped(t *testing.T) {
 	}
 }
 
-// 失败不写日期：这次没查到（ok=false 或 percent=0）时库里仍是空，
-// 紧接着的第二次照样能再试 —— 这是用户明确要的「失败下次还能试」。
+// 失败不写日期：没查到（ok=false 或 percent=0）时库里仍为空，下一次仍可重试。
 func TestFetchSteamRatingGated_FailureKeepsDayUnset(t *testing.T) {
 	skipNearLocalMidnight(t)
 	db := newTestDB(t)
@@ -184,7 +176,7 @@ func TestFetchSteamRatingGated_FailureKeepsDayUnset(t *testing.T) {
 	}
 }
 
-// 昨天成功查过的老记录，今天要重新查（比的是自然日，不是滚动 24 小时）。
+// 昨天成功查过的记录，今天要重新查（比的是本地自然日，不是滚动 24 小时）。
 func TestFetchSteamRatingGated_YesterdayIsStale(t *testing.T) {
 	skipNearLocalMidnight(t)
 	db := newTestDB(t)
@@ -219,18 +211,16 @@ func TestFetchSteamRatingGated_WithoutDBAlwaysQueries(t *testing.T) {
 	}
 }
 
-// ===== 2026-12-13 修 «评分拉取成功但没保存» 后补的用例 =====
+// ===== 日期与分数落库一致性 =====
 
 // 「日期写着今天、库里却没有分」这种脏状态必须能自愈：
-// 旧版实现把"记日期"和"落分数"分成两步，第二步没落地就会留下这种记录，
-// 而闸门只看日期 → 这一整天都不再请求、界面上的网络评分永远是空的
-// （用户原话：「评分拉取成功一次后没有重复拉取 但没有保存拉取数据 导致网络评分不显示」）。
+// 闸门不能只看日期，否则这一整天都不再请求，界面上的网络评分一直为空。
 func TestFetchSteamRatingGated_DirtyDayWithoutRatingSelfHeals(t *testing.T) {
 	skipNearLocalMidnight(t)
 	db := newTestDB(t)
 	ctx := context.Background()
 	const appID = "1229490"
-	// 日期是今天、分数是 0：正是 bug 留下的现场
+	// 日期是今天、分数是 0 的脏状态
 	seedSteamWorkWithRating(t, db, appID, localDay(time.Now()), 0, 0)
 
 	calls := 0
@@ -254,9 +244,7 @@ func TestFetchSteamRatingGated_DirtyDayWithoutRatingSelfHeals(t *testing.T) {
 	}
 }
 
-// 「日期是今天、分也在」→ 一个请求都不发，直接回报库里那份。
-// 这是用户要的「今天都显示当日第一次拉取到的评分」：显示的是当天第一次拿到的分，
-// 而不是每次都重查。
+// 「日期是今天、分也在」→ 一个请求都不发，直接回报库里那份；显示的始终是当天第一次拿到的分。
 func TestFetchSteamRatingGated_TodayAlreadyCachedSkips(t *testing.T) {
 	skipNearLocalMidnight(t)
 	db := newTestDB(t)
@@ -276,8 +264,7 @@ func TestFetchSteamRatingGated_TodayAlreadyCachedSkips(t *testing.T) {
 	}
 }
 
-// 显式「重新抓取元数据」时绕过闸门：用户口径「从新抓取元数据则再次拉取」。
-// 这里同时钉住"强刷当天只打一次网络"——同一天第二次强刷直接回报库里那份。
+// 显式「重新抓取元数据」时绕过闸门，同一天第二次强刷直接回报库里那份。
 func TestFetchSteamRatingGated_ForceBypassesDayGate(t *testing.T) {
 	skipNearLocalMidnight(t)
 	db := newTestDB(t)
@@ -301,8 +288,7 @@ func TestFetchSteamRatingGated_ForceBypassesDayGate(t *testing.T) {
 	}
 }
 
-// 没查到分时**保持原来的评分**（用户原话「评分没成功拉取则保持原来的评分」）：
-// 失败路径一个字段都不许写，库里那份旧分与旧日期都原样留着。
+// 没查到分时保持原来的评分：失败路径一个字段都不写，库里旧分与旧日期原样保留。
 func TestFetchSteamRatingGated_FailureKeepsStoredRating(t *testing.T) {
 	skipNearLocalMidnight(t)
 	db := newTestDB(t)

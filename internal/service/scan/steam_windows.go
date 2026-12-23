@@ -2,9 +2,9 @@
 
 // internal/service/scan/steam_windows.go
 //
-// 「Steam 装在哪」在 Windows 上只有一个可靠来源：注册表。Steam 客户端自己写
-// HKCU\Software\Valve\Steam\SteamPath，安装器写 HKLM\SOFTWARE\Valve\Steam\InstallPath。
-// 不扫盘猜路径：Steam 可以装在任意盘/任意目录，候选路径穷举必然漏。
+// 「Steam 装在哪」在 Windows 上只从注册表取：HKCU\\Software\\Valve\\Steam\\SteamPath 与
+// HKLM\\SOFTWARE\\Valve\\Steam\\InstallPath；不扫盘猜路径（Steam 可以装在任意盘/目录）。
+
 package scan
 
 import (
@@ -18,17 +18,16 @@ import (
 // steamInstallRoots 返回本机 Steam 安装目录（去重、只保留真实存在的目录）。
 //
 // 顺序：HKCU 的 SteamPath（最准，Steam 每次启动自己维护）→ HKLM 的 InstallPath →
-// 默认安装路径兜底（重装/绿色版可能没有注册表项）。注册表残留指向已卸载的目录时，
-// 后面的 os.Stat 会把它筛掉。
+// 默认安装路径兜底（重装/绿色版可能没有注册表项）。残留项指向已卸载的目录会被 os.Stat 筛掉。
 func steamInstallRoots() []string {
 	candidates := make([]string, 0, 4)
 
-	// ① HKCU\Software\Valve\Steam\SteamPath —— 值是正斜杠（C:/Program Files (x86)/Steam）
+	// 1) HKCU\\Software\\Valve\\Steam\\SteamPath —— 值是正斜杠路径
 	if steamPath := readRegistryString(registry.CURRENT_USER, `Software\Valve\Steam`, "SteamPath", registry.QUERY_VALUE); steamPath != "" {
 		candidates = append(candidates, steamPath)
 	}
 
-	// ② HKLM\SOFTWARE\Valve\Steam\InstallPath —— 64 位系统上 32 位安装器写入的是
+	// 2) HKLM\\SOFTWARE\\Valve\\Steam\\InstallPath —— 64 位系统上 32 位安装器写入的是
 	// WOW6432Node；从 64 位进程看要显式带 WOW64_32KEY 才能读到，所以两个视图都试。
 	for _, view := range []uint32{registry.WOW64_64KEY, registry.WOW64_32KEY} {
 		if installPath := readRegistryString(registry.LOCAL_MACHINE, `SOFTWARE\Valve\Steam`, "InstallPath", registry.QUERY_VALUE|view); installPath != "" {
@@ -36,7 +35,7 @@ func steamInstallRoots() []string {
 		}
 	}
 
-	// ③ 兜底：默认安装位置
+	// 3) 兜底：默认安装位置
 	if programFilesX86 := os.Getenv("ProgramFiles(x86)"); programFilesX86 != "" {
 		candidates = append(candidates, filepath.Join(programFilesX86, "Steam"))
 	}

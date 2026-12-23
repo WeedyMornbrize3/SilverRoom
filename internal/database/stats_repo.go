@@ -1,19 +1,15 @@
 // internal/database/stats_repo.go
 //
-// 游玩数据分析的聚合查询层（2026-11-28 用户要求「数据分析需求 … 时间运行分析 /
-// 名次统计 / 单日运行时长 / 处理数据服务」）。
+// 游玩数据分析的聚合查询层：单日时长、作品排名、标签分布、时段分布与总览。
+// 纯聚合 SQL 放这里，时间区间 / 来源 / 空库口径只写一次；跨小时切分等算法在 internal/service/stats/stats_service.go。
 //
-// 为什么聚合放在 database 层而不是 service 层：
-// 这里全部是「同一批表、换个 GROUP BY」的 SQL，没有业务规则。放这里的好处是
-// 时间区间、来源过滤、空库回落这些口径只写一次，service 层只管组装和切小时。
-// 真正的算法（跨小时切分、区间解析）在 internal/service/stats。
+// 两张表的分工：
+//   - work_play_time：秒数的**权威**来源，老数据全在这里；按 day 文本聚合。
+//   - work_play_sessions：次数 / 时段 / 起止的来源，一行 = 一次启动到退出。
 //
-// 两张表的分工（重要，别看串）：
-//   - work_play_time    秒数的**权威**来源，老数据全在这里；按 day 文本聚合。
-//   - work_play_sessions 区间来源（一次启动到退出一行），2026-11-28 起才有数据；
-//     次数 / 时段 / 最长一次只能用它。
 // 所以同一份报表里 Seconds 与 Sessions 可能对不上（老日期的 Sessions 是 0），
-// 这是设计如此，不是 bug —— service 层会用 Overview.SessionsSince 告诉前端断层在哪。
+// 这是设计如此，service 层会用 Overview.SessionsSince 告诉前端断层在哪。
+
 package database
 
 import (
@@ -34,12 +30,11 @@ const statsQueryTimeout = 5 * time.Second
 // StatsRange 是一次分析请求的时间与来源条件。
 //
 // From / To 都是**本地日期**（YYYY-MM-DD），闭区间（两边都含）：
-// 用户看到的是「11-24 到 11-30」这样的日期，用日期比较最不容易出歧义。
 // 空 From / To = 不限那一侧。
 //
-// WorkID 是 2026-12-03 新增的「只看一个作品」维度（作品详情页的「游戏统计」tab 用）：
-// 它只在这些聚合查询里生效，认不出的编号等价于「这个作品没有任何游玩记录」，
-// 前端拿到的就是空结果 —— 正好是要显示的空态，不必另开一套错误分支。
+// WorkID 是只看一个作品的维度（作品详情页的「游戏统计」tab 用）：
+// 只在这些聚合查询里生效，认不出的编号等价于「这个作品没有任何游玩记录」，
+// 返回空结果即可，不必另开一套错误分支。
 type StatsRange struct {
 	From   string
 	To     string
@@ -73,7 +68,7 @@ func (r StatsRange) dayFilter(alias string) (string, []interface{}) {
 // sessionFilter 生成 work_play_sessions 的 WHERE 子句与参数。
 //
 // 区间用的是**起点的日期**（started_at 的前 10 个字符）：
-// 一段从 23:40 玩到次日 00:20 的会话算在开始那天，和大多数人"这算哪天玩的"直觉一致；
+// 一段从 23:40 玩到次日 00:20 的会话算在开始那天；
 // 而日桶那边是被切成两天的。两者口径不同但各自自洽，报表里不混着看就行。
 func (r StatsRange) sessionFilter() (string, []interface{}) {
 	clauses := make([]string, 0, 4)
@@ -110,7 +105,7 @@ func joinWhere(clauses []string) string {
 // ListPlayDayTotals 返回区间内每一天的总时长 + 会话数（日期升序）。
 //
 // 只返回**有数据**的日期：前端要连续日历（补 0）自己补，后端不编造空行 ——
-// 报表页的日历热力图需要"哪天没玩"这个信息，那由前端按区间铺满即可。
+// 报表页的日历热力图需要"哪天没玩"这个信息，由前端按区间铺满。
 func (s *SQLiteService) ListPlayDayTotals(ctx context.Context, r StatsRange) ([]model.PlayDayTotal, error) {
 	if s == nil || s.DB == nil {
 		return []model.PlayDayTotal{}, nil
@@ -166,7 +161,7 @@ func (s *SQLiteService) ListPlayDayTotals(ctx context.Context, r StatsRange) ([]
 //
 // limit <= 0 表示不限。时长来自日桶，次数来自会话表；两者在 SQL 里没法一次算准
 // （不同表、不同粒度），所以分两步查再按「来源|编号」合并 —— 合并结果是并集：
-// 只出现在日桶里的老作品也保留（Sessions=0），只是排得靠后。
+// 只出现在日桶里的作品也保留（Sessions=0），只是排得靠后。
 func (s *SQLiteService) ListPlayWorkRanks(ctx context.Context, r StatsRange, limit int) ([]model.PlayWorkRank, error) {
 	if s == nil || s.DB == nil {
 		return []model.PlayWorkRank{}, nil
@@ -214,7 +209,7 @@ func (s *SQLiteService) ListPlayWorkRanks(ctx context.Context, r StatsRange, lim
 		pos, ok := index[key]
 		if !ok {
 			// 只有会话没有日桶：理论上不该出现（同一事务里两张表一起写），
-			// 但历史上手工改库/半截写入可能留下这种记录，宁可显示出来也别丢。
+			// 手工改库或半截写入可能留下这种记录，宁可显示出来也别丢。
 			pos = len(out)
 			index[key] = pos
 			out = append(out, model.PlayWorkRank{Source: source, WorkID: workID})
@@ -274,7 +269,7 @@ func sortRanks(ranks []model.PlayWorkRank) {
 	})
 }
 
-// sessionKey 归一化成「来源|编号」，与 game 服务的 playSessionKey 同一口径。
+// sessionKey 归一化成「来源|编号」，与 internal/service/game/play_time.go 的 playSessionKey 同一口径。
 // 各处拼 key 都走这里，免得大小写/空格写法不一致导致同样的作品被算成两条。
 func sessionKey(source, workID string) string {
 	return normalizeSource(source) + "|" + normalizeWorkID(workID)
@@ -309,35 +304,18 @@ func (r StatsRange) metaFilter() (string, []interface{}) {
 // ListPlayTagCounts 返回区间内「每个标签被多少部有游玩时长的作品带着」，
 // 按作品数降序（并列按标签升序），最多 limit 条（limit <= 0 = 不限）。
 //
-// 2026-12-10 用户要求「游玩游戏标签数量统计 使用饼状统计图」，2026-12-13 又要求
-// 「当前标签统计是只有自己手动添加过标签的才统计 去除这条限制 其他保持现状」。
-// 两版合起来，现在的口径是：
+// 口径：
+//   - 入选作品 = 区间内 work_play_time.seconds > 0 的 (source, work_id)；
+//   - 标签**按作品二选一**：整理过的作品（work_tag_edits 里有行）只认 work_tags 里那几行；
+//     没整理过的取 raw_json 里抓取来的 tags，并上 work_tags 里逐条添加的标签；
+//   - 计数单位是**作品数**，不是标签出现次数，也不是时长；重复标签在合并时去重。
 //
-//	· 入选作品 = 区间内 work_play_time.seconds > 0 的 (source, work_id)；
-//	  所以"这周玩过的游戏都带什么标签"与顶部日期区间、来源过滤口径一致；
-//	· 标签**按作品二选一**：这个作品被用户整理过（work_tag_edits 里有行）就只认
-//	  work_tags 里那几行；没整理过的 = raw_json 里抓取来的 tags（再并上旧版本逐条
-//	  加过的标签，见下面 ③ 那段）。
-//	  不能把两张表简单 UNION —— 整理过的作品会同时冒出抓取标签（正是用户亲手删掉的
-//	  那些）；也不能因为"没整理过"就当它没标签 —— 那是这次要拿掉的限制；
-//	· 计数单位是**作品数**，不是标签出现次数，也不是时长。同一作品上的重复标签
-//	  （work_tags 有 UNIQUE 兜底，raw_json 里可没保证）在合并时就洗掉了，不会重复计。
-//
-// 时长的口径要小心：一个作品带 3 个标签时，它的秒数会在 3 个标签上各算一次。
-// 这是"按标签看时长"的必然结果，不是 bug；但它意味着**不能把这些秒数相加**
-// 当总时长用，界面上要写清楚（前端目前只画作品数，不画时长）。
-//
-// 为什么标签合并放 Go 而不是继续一句 SQL 聚合：raw_json 是一整份文本，SQLite 里
-// 展不开（还要同时吃 []string / []any 两种形态），而"按作品二选一"本身是有状态的判断。
-// 所以 SQL 只收敛出候选作品，标签在内存里聚一次。查询数固定三次（候选作品 / work_tags /
-// work_tag_edits），作品量是几十到几千，不是 N+1。
-//
-// 候选作品用 LEFT JOIN library_works：标签行的归属是「来源 + 编号」，与"是否还在库里"
-// 无关（见 ensureWorkTagsTable 上面那段），被移出游戏库的作品只要当初整理过标签、
-// 区间内又有时长，仍然应该出现 —— 那是它的旧记录还在，不是错误数据。
-//
-// work_tags / work_tag_edits 是惰性建表（见 ensureWorkTagsTable）：这里显式调一次，
-// 表还没建时它会建出来 —— 空表查询返回空结果，不影响"还没整理过标签"的用户。
+// 注意：一个作品带多个标签时，它的秒数会在每个标签上各算一次，
+// 这是"按标签看时长"的必然结果，**不能把这些秒数相加**当总时长用。
+// 标签在内存里聚合：raw_json 是整份文本，SQL 展不开；SQL 只收敛出候选作品，
+// 查询数固定三次（候选作品 / work_tags / work_tag_edits）。
+// 候选作品用 LEFT JOIN library_works：标签行归属「来源 + 编号」，作品移出游戏库后旧记录仍在，仍应出现。
+// work_tags / work_tag_edits 惰性建表，这里显式调一次 ensureWorkTagsTable。
 func (s *SQLiteService) ListPlayTagCounts(ctx context.Context, r StatsRange, limit int) ([]model.PlayTagCount, error) {
 	if s == nil || s.DB == nil {
 		return []model.PlayTagCount{}, nil
@@ -373,7 +351,7 @@ func (s *SQLiteService) ListPlayTagCounts(ctx context.Context, r StatsRange, lim
 		return []model.PlayTagCount{}, nil
 	}
 
-	// ② 两张标签表整表读一次（不是按作品逐条查）：它们只装"用户手动整理过的作品"，
+	// ② 两张标签表整表读一次（不是按作品逐条查）：它们只装用户手动整理过的作品，
 	// 量级与候选作品同阶，一次读比拼可变长度的 IN 简单（与 fillWorkNames 取作品名同理），
 	// 也避免 SQL 参数上限。work_tags 按 id 升序 = 用户保存时的顺序。
 	editRows, err := s.Query(ctx, `SELECT source, work_id FROM work_tag_edits`)
@@ -396,13 +374,9 @@ func (s *SQLiteService) ListPlayTagCounts(ctx context.Context, r StatsRange, lim
 	}
 
 	// ③ 内存里按"一个作品一份标签列表"聚合：整理过的以 work_tags 为准（整理成空列表
-	// 就是"这个作品没有标签"，绝不会回落到抓取标签）；没整理过的取"抓取标签 + 旧标签"。
-	//
-	// 后者为什么还要并上 work_tags：没有 edits 标记的 work_tags 行不是抓取数据，而是
-	// 旧版本「逐条加标签」留下的用户自建标签 —— 详情页读到 Edited=false 时也正是把
-	// 两者合并显示的（见 libraryService.getTags 的注释）。所以统计跟着展示口径走：
-	// 用户在详情页看得见的标签，饼图上就得有，否则等于把"手动添加过的标签"从统计里
-	// 抹掉了，与 2026-12-13 这次「去除限制」的方向正好相反。
+	// 就是"这个作品没有标签"，绝不回落到抓取标签）；没整理过的取"抓取标签 + work_tags"。
+	// 没有 edits 标记的 work_tags 行是逐条添加的自建标签，详情页读到 Edited=false 时
+	// 也会把两者合并显示（见 internal/service/library_service.go 的 getTags），统计与展示口径一致。
 	type tagBucket struct {
 		works   int64
 		seconds int64
@@ -453,14 +427,11 @@ func (s *SQLiteService) ListPlayTagCounts(ctx context.Context, r StatsRange, lim
 }
 
 // rawJSONTags 从 library_works.raw_json 里取出抓取来的 "tags" 列表。
-//
-// DLsite 与 Steam 的作品元数据都有这个键，但形态不稳：直接 Unmarshal 进 map 之后
-// 是 []any（元素不保证是字符串），有的旧记录经过一次 json 往返又是 []string。
-// 所以两种都认，其余元素（数字、嵌套对象）一律丢掉 —— 标签名要拿去按名字合并计数，
-// 混进一个 "" 或 "0" 就会在饼图上多出一个莫名其妙的切片。
-//
-// 解析失败（raw_json 是空壳 / 坏掉的文本）当作"这个作品没有抓取标签"，不报错：
-// 一份坏 json 不该让整张报表变成错误页。
+// DLsite 与 Steam 的元数据都有这个键，但形态不稳：Unmarshal 进 map 之后
+// 是 []any（元素不保证是字符串），有的记录经过一次 json 往返又是 []string。
+// 两种都认，其余元素（数字、嵌套对象）一律丢掉：标签名要按名字合并计数，
+// 混进 "" 或 "0" 会在饼图上多出多余的切片。
+// 解析失败（raw_json 是空壳或文本损坏）当作没有抓取标签，不报错：一份坏 json 不该让整张报表变成错误页。
 func rawJSONTags(raw string) []string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || raw == "{}" {
@@ -487,7 +458,7 @@ func rawJSONTags(raw string) []string {
 
 // tagList 清洗一份标签：去两头空白、丢空串、按首次出现去重并保住顺序。
 //
-// 只 trim 不折叠中间空白：work_tags 里的文本是用户自己敲的，展示时原样给回去；
+// 只 trim 不折叠中间空白：work_tags 里的文本是用户自己敲的，展示时原样返回；
 // 中间空白的差异在保存时已经由 service 的 normalizeTagSet 收过了。
 func tagList(raw []string) []string {
 	if len(raw) == 0 {
@@ -521,11 +492,9 @@ type PlaySessionSpan struct {
 }
 
 // ListPlaySessionSpans 返回区间内所有会话的起止时间（按起点升序）。
-//
-// 为什么不直接在 SQL 里 GROUP BY strftime('%H', started_at)：
-// 那样只会把整段时长记到"开始的那个小时"，21:50 玩到 22:40 的会话会全算给 21 点。
-// 按小时切分需要同时看两个时间点，交给 Go 做更清楚（见 stats 服务的 splitPlayHours）。
-// 代价是把区间内的会话行全取回来 —— 一个人玩游戏的会话量是几百到几千行，可接受。
+// 不在 SQL 里按 strftime('%H', started_at) 分组：那样只会把整段时长记到开始的那个小时，
+// 21:50 玩到 22:40 的会话会全算给 21 点；按小时切分需要同时看两个时间点，交给 Go 做（见 internal/service/stats/stats_service.go 的 splitPlayHours）。
+// 代价是把区间内的会话行全取回来，一个人玩游戏的会话量是几百到几千行，可接受。
 func (s *SQLiteService) ListPlaySessionSpans(ctx context.Context, r StatsRange) ([]PlaySessionSpan, error) {
 	if s == nil || s.DB == nil {
 		return []PlaySessionSpan{}, nil
@@ -611,8 +580,8 @@ func (s *SQLiteService) GetPlayOverview(ctx context.Context, r StatsRange) (mode
 	}
 
 	// 不受**区间**限制的会话表元信息：前端据此提示"哪些日子只有时长没有次数"。
-	// ⚠️ 但**要**受 Source / WorkID 限制：作品详情页问的是「这个作品有没有会话记录」，
-	// 拿全表的总数会让它误以为「有数据」，于是画出一张 24 个小时全 0 的时段图。
+	// 注意：仍受 Source / WorkID 限制；作品详情页问的是这个作品有没有会话记录，
+	// 拿全表总数会让它误以为有数据，画出一张 24 个小时全 0 的时段图。
 	metaWhere, metaArgs := r.metaFilter()
 	allRows, err := s.Query(ctx,
 		`SELECT COUNT(*) AS sessions, MIN(started_at) AS first_at FROM work_play_sessions`+metaWhere, metaArgs...)

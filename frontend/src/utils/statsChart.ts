@@ -1,13 +1,6 @@
 // frontend/src/utils/statsChart.ts
-//
-// 分析页图表与时长文案的**共用工具**（纯函数，不含组件）。
-//
-// 为什么单独一个文件：
-//   · 图表配色必须跟着四色主题走 —— 全站外观的唯一来源是 styles/naiveTheme.ts 的
-//     readDesignTokens()（它读的是 theme.ts 写到 <html> 上的 --color-*），
-//     所以这里也只能从它取色，绝不能在这里硬编码色值或再调一次 getComputedStyle。
-//   · 时长格式（"1 小时 23 分" / "45 分" / "不到 1 分"）在总览、名次、单日表三处都要用，
-//     写三份迟早不一致。
+// 分析页图表与时长文案的共用纯函数：formatDuration / formatAxisDuration / shortDay / chartPalette / baseChartOption / chartTooltip。
+// 颜色只从 frontend/src/styles/naiveTheme.ts 的 readDesignTokens() 取（跟随四色主题），不在此硬编码色值；关联：各统计图表组件。
 import { readDesignTokens } from '../styles/naiveTheme'
 
 /** 时长格式化的档位：秒 → 人话（中文口径，与全站一致） */
@@ -30,7 +23,7 @@ export function formatAxisDuration(seconds: number): string {
   return Number.isInteger(hours) ? `${hours}h` : `${hours.toFixed(1)}h`
 }
 
-/** "2026-11-27" → "11-27"（横轴标签用短格式） */
+/** "YYYY-MM-DD" → "MM-DD"（横轴标签用短格式） */
 export function shortDay(day: string): string {
   return day.length >= 10 ? day.slice(5) : day
 }
@@ -38,18 +31,17 @@ export function shortDay(day: string): string {
 /**
  * 图表配色：全部从主题 token 派生。
  *
- * 为什么每次调用都重新读：换主题/换明暗时 --color-* 会被 theme.ts 重写，
+ * 为什么每次调用都重新读：换主题/换明暗时 --color-* 会被 frontend/src/styles/theme.ts 重写，
  * 缓存住的话图表会停在上一个主题的颜色。读 token 只是 getComputedStyle 一次，
  * 在"用户点开报表页/换主题"这种低频场景里完全不是瓶颈。
  */
 export interface ChartPalette {
   brand: string
   brandText: string
-  /** 极淡的分隔线（原来折线图唯一的网格线，2026-12-10 起只留给"辅助"用途） */
+  /** 极淡的分隔线（只留给"辅助"用途） */
   grid: string
   /**
-   * 加浓一档的网格线（2026-12-10 用户：「折线统计图背景使用坐标系网格状」
-   * 「网格加浓一点」）。
+   * 加浓一档的网格线（坐标系网格状）。
    *
    * 取 --color-border（比 --color-border-light 深一档）而不是自己调 alpha：
    * 网格线必须跟着主题走，深色主题下的深灰、浅色主题下的浅灰都是主题算好的，
@@ -108,7 +100,7 @@ export function verticalAreaGradient(from: string, to: string) {
 
 /**
  * #rrggbb / #rgb → rgba(r,g,b,a)。
- * 主题色都是 hex（theme.ts 的 mix/ensureContrast 输出 hex），这里不做到处兜底；
+ * 主题色都是 hex（frontend/src/styles/theme.ts 的 mix/ensureContrast 输出 hex），这里不做到处兜底；
  * 遇到不认识的写法（rgb()/颜色名）就返回原色 —— 渐变退化成纯色，但不会白屏。
  */
 export function hexToRgba(color: string, alpha: number): string {
@@ -140,9 +132,8 @@ export function baseChartOption() {
   return {
     backgroundColor: 'transparent',
     textStyle: { color: p.text, fontFamily: 'inherit' },
-    // 2026-12-23 用户口径：折线/条形动画调慢到与饼图同速。ECharts 饼图 series 自带
-    // animationDuration 1000ms（会覆盖这里），而折线/条形没设 series 级、继承底座值；
-    // 统一写 1000ms，所有图表入场动画同速。
+    // 折线/条形动画与饼图同速：ECharts 饼图 series 自带 animationDuration 1000ms
+    // （会覆盖这里），而折线/条形没设 series 级、继承底座值；统一写 1000ms。
     animationDuration: 1000,
     animationEasing: 'cubicOut' as const,
   }

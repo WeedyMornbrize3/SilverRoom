@@ -1,29 +1,9 @@
 // internal/service/game/play_time.go
 //
-// 游戏游玩时长的计时与结算（2026-11-27 用户要求）。
-//
-// 用户原话：
-//
-//	「model 添加 quitGameTimeStamp，初始值为添加时间，复用 TODO 时间判定逻辑，
-//	  根据 quitGameTimeStamp 记录时间判定上次启动时间；并在启动时临时记录 quitGameTimeStamp，
-//	  在退出游戏时和新的 quitGameTimeStamp 进行差值运算，记录本次游玩时间；
-//	  当天的游玩时间由初始 quitGameTimeStamp 判定，如果新的 quitGameTimeStamp 不再是当天，
-//	  则把超出当日的游玩时间记录到明天。注意 quitGameTimeStamp 目前只用来在启动所在卡片
-//	  显示上一次启动时间和运行总时长。」
-//
-// 落地口径（与 database.GamePlayStats 一一对应）：
-//   - quit_game_time_stamp：计时起点。启动时写成启动时间（"启动时临时记录"），
-//     退出时写成真正的退出时间；两个值相减就是本次游玩时长；
-//   - last_launch_at：上一次启动时间（启动时写、退出后保留，动作栏显示它）；
-//   - play_time_total_seconds：累计运行总时长；
-//   - work_play_time：按天分桶。跨午夜时按**本地日历日**切开，超出当天的部分记到第二天。
-//
-// 会话怎么判定结束：复用「运行状态」那套进程检测（exe 路径 / PID）。
-// 启动后起一个 5 秒一次的 watcher，进程消失了就按最后一次看到的时间结算 —— 不依赖前端页面还开着。
-// 2026-12-21 用户口径：
-//   - 只统计通过本应用 Launch 启动的会话；外部启动的进程不显示运行中、不创建会话、不计时；
-//   - Steam 方式需要本地 exe 当监控对象（找不到时由前端提醒用户手动选择）；
-//   - 没有活动会话时不做任何后台进程扫描（#75）；首次看到进程时用进程创建时间校准起点。
+// 游戏游玩时长计时与结算：启动时写 quit_game_time_stamp / last_launch_at，进程消失时结算总时长
+// 与按本地日历日切分的日桶（字段对应 database.GamePlayStats）。
+// 只统计本应用 Launch 启动的会话；没有活动会话时不做后台进程扫描；Steam 方式靠本地 exe 当监控对象。
+
 package game
 
 import (
@@ -40,16 +20,14 @@ import (
 const (
 	// playPollInterval 是会话进程检测间隔（与前端状态轮询同频就够用）。
 	playPollInterval = 5 * time.Second
-	// playStartGrace 是「启动后还没看到进程」的宽限：Steam 拉起游戏、首次解包、
-	// 更新补丁都可能要一阵子，宽限内没看到进程不算"已经退出"。
+	// playStartGrace 是启动后还没看到进程的宽限期：Steam 拉起游戏、首次解包、更新补丁可能要一阵子。
 	playStartGrace = 15 * time.Minute
 	// playSessionCap 是单次会话计入的上限：游戏挂着过夜不该无限累计。
 	playSessionCap = 24 * time.Hour
 	// playWriteTimeout 是结算/记录时间戳时给数据库的超时。
 	playWriteTimeout = 5 * time.Second
 	// processCreationTolerance 是「进程创建时间早于启动请求多少秒仍算本次启动」的容差。
-	// 超过它说明进程在本次点击之前就存在（外部启动 / 已有实例），按用户 2026-12-21
-	// 的口径「外部启动完全不接管」丢弃会话。
+	// 超过它说明进程在本次点击之前就存在（外部启动 / 已有实例），不接管并丢弃会话。
 	processCreationTolerance = 2 * time.Second
 )
 
@@ -86,7 +64,7 @@ func formatStatusTime(t time.Time) string {
 // ===== 对外入口（由 game_service.go 的 Launch / Status / 关闭钩子调用）=====
 
 // beginPlaySession 开始给一次刚启动的游戏计时：
-//   - 把 quit_game_time_stamp 与 last_launch_at 都写成启动时间（用户说的"启动时临时记录"）；
+//   - 把 quit_game_time_stamp 与 last_launch_at 都写成启动时间；
 //   - 在内存里记下本次会话；
 //   - 有可检测的程序时起 watcher，进程消失就自动结算。
 func (s *GameService) beginPlaySession(source, workID string, start time.Time, path string, pid uint32) {
@@ -264,8 +242,7 @@ func (s *GameService) takePlaySession(key string) (*playSession, bool) {
 
 // watchPlaySession 是每次会话一个的进程看门狗：每 5 秒观测一次；
 // 看到进程 → 记下（并用进程创建时间校准起点）；进程消失 → 按最后一次看到的时间结算。
-// 没有可检测的程序（Steam 方式且没记本地 exe）直接退出 —— 外部启动不接管，
-// 也不靠猜时间结算。没有活动会话时不存在任何后台扫描（用户 2026-12-21 #75 口径）。
+// 没有可检测的程序直接退出；没有活动会话时不存在任何后台扫描。
 func (s *GameService) watchPlaySession(key string) {
 	ticker := time.NewTicker(playPollInterval)
 	defer ticker.Stop()
@@ -288,12 +265,10 @@ type playObservation struct {
 // observePlaySession 观测一次会话（watchPlaySession 的 5 秒 tick 与 Status 轮询共用）：
 //
 //   - 进程在跑：首次看到时用进程创建时间校准起点（Steam 拉起耗时不算游玩）；
-//     若进程创建时间早于本次启动请求（外部已有进程），说明启动请求只是聚焦了已有实例，
-//     按口径不接管 → 丢弃会话；随后更新 lastSeen；
+//     若进程创建时间早于本次启动请求（外部已有进程），不接管 → 丢弃会话；随后更新 lastSeen；
 //   - 进程不在且之前见过：按 lastSeen 结算并移除会话；
 //   - 进程一直没出现且超过 playStartGrace：启动没成功 → 丢弃会话（不计时长）；
-//   - 没有可检测 exe（path 为空）：保持活动但永远不算 running/时长（正常启动流程
-//     不会在没有 exe 时创建会话；这里只作为防御）。
+//   - 没有可检测 exe（path 为空）：保持活动但不算 running/时长（防御分支）。
 //
 // 注意：只有本应用通过 Launch 创建的会话才会进这里，外部启动的进程不会创建会话。
 func (s *GameService) observePlaySession(key string, now time.Time) playObservation {
@@ -462,10 +437,8 @@ func (s *GameService) settlePlaySession(sess *playSession, quitAt time.Time) {
 	}
 }
 
-// splitPlayDays 把一次会话按**本地日历日**切成日桶。//
-// 用户要求「如果新的 quitGameTimeStamp 不再是当天，则把超出当日的游玩时间记录到明天」：
-// 23:40 玩到次日 00:20 = 当天 20 分钟 + 明天 20 分钟。用日历日而不是"24 小时窗口"，
-// 因为"第二天"在界面上就是一个日期，日桶必须能落到具体日期上。
+// splitPlayDays 把一次会话按本地日历日切成日桶。
+// 23:40 玩到次日 00:20 = 当天 20 分钟 + 明天 20 分钟；日桶必须落到具体日期上，所以用日历日而不是 24 小时窗口。
 func splitPlayDays(start, end time.Time) []model.PlayTimeDay {
 	if !end.After(start) {
 		return nil

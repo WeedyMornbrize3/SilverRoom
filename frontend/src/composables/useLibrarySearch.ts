@@ -1,10 +1,6 @@
 // frontend/src/composables/useLibrarySearch.ts
-// 库内搜索框的输入值 / 防抖提交 / 与已应用条件双向同步（2026-12-19 从 LibraryPage 抽出）。
-//
-// 口径（2026-12-18 用户）：
-//   · 连续打字时网格不跟着每个字符跳 —— 停手 1500ms 后自动生效；
-//   · 回车 / 点清除按钮立即生效；
-//   · 从抽屉里「应用 / 清除全部」改了已生效条件后，输入框要跟回来（反向 watch）。
+// 库内搜索框的输入值 / 防抖提交 / 与已应用条件双向同步。
+// 连续打字时停手 1500ms 后自动生效；回车 / 点清除立即生效；抽屉改条件后输入框跟回来。
 import { onUnmounted, ref, watch, type Ref } from 'vue'
 import type { LibraryFilterState } from './useLibraryFilter'
 
@@ -40,7 +36,7 @@ export function useLibrarySearch(
   }
 
   /**
-   * 输入停止 1500ms 后自动提交（2026-12-18 用户「改为停止输入后1.5秒」）。
+   * 输入停止 1500ms 后自动提交。
    * 这里只监听**输入框自己的值**，不监听 applied.query —— 后者被提交/抽屉/清空改回时
    * 已由下面的反向 watch 同步，再走一次防抖只会制造一次多余的提交。
    */

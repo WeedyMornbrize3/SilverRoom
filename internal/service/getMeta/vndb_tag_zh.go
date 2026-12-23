@@ -1,10 +1,8 @@
 // internal/service/getMeta/vndb_tag_zh.go
 //
-// #60（2026-12-20 用户口径）：VNDB 标签只存 / 只显示中文。
-// 数据来源：GitHub JodieRuth/VNDB-Profile-Search 的 public/data/vndb-meta-translations.json
-// （VNDB Profile Search contributors 维护的 Tag/Trait 中文翻译，CC BY 4.0；
-// 见同目录 vndb_tag_zh.NOTICE.txt）。这里只抽出 tags 的 name（en → zh），
-// 统一转成小写英文名当键；表里没有的标签保留原名。
+// VNDB 标签中文映射：内嵌 vndb_tag_zh.json（来源与许可见 internal/service/getMeta/vndb_tag_zh.NOTICE.txt），
+// VNDB 标签只存 / 只显示中文，没有译名时保留英文原名。
+
 package getmeta
 
 import (
@@ -36,7 +34,7 @@ func translateVndbTagName(name string) string {
 	return trimmed
 }
 
-// TranslateVNDBTagName 供包外（历史数据迁移）复用的导出包装。
+// TranslateVNDBTagName 供包外（历史数据迁移）复用的导出包装，语义同 translateVndbTagName。
 func TranslateVNDBTagName(name string) string {
 	return translateVndbTagName(name)
 }

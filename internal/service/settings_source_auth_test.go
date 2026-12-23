@@ -3,6 +3,7 @@
 // 数据源授权设置单测：保存/读取/登出状态、authorized 判断、
 // Hikarinagi（用户级 OIDC + PKCE，公共客户端）与 Bangumi（授权码）自定义协议回调流程
 // （假浏览器 + httptest 令牌端点，不依赖真实网络/真实浏览器/真实注册表）。
+
 package service
 
 import (

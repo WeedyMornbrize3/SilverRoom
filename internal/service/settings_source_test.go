@@ -1,3 +1,7 @@
+// internal/service/settings_source_test.go
+//
+// 数据源配置的默认值、保存与读取合并测试。
+
 package service
 
 import (

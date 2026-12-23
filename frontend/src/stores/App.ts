@@ -1,7 +1,6 @@
 // frontend/src/stores/App.ts
-// 应用级偏好（非主题、非侧边栏）：窗口与壳层行为。
-// 目前有「标题栏关闭按钮的行为」「标签显示数量」，
-// 未来同类偏好也放这里。
+// 应用级偏好（非主题、非侧边栏）：标题栏关闭按钮的行为、作品标签显示数量与作品页留白。
+// 同类偏好也放这里。
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 import {
@@ -48,11 +47,9 @@ function clampTagLimit(value: number): number {
 /**
  * 作品页（/works）左右两侧的留白宽度（px）。
  *
- * ⚠️ 2026-12-02 起**不再参与布局**：用户要求「work界面全屏显示 不在外套容器」，
- * /works 那两层嵌套 n-split 与 WorksSplitBar 一起删掉了，内容直接铺满可用宽度。
- * 这里保留这几个字段只为了两件事：
+ * 不参与布局：内容直接铺满可用宽度。保留这几个字段只为：
  *   1. 老 localStorage 里的 `works-split` 能正常读回、不报错（读到也只是存着）；
- *   2. 万一以后要在 /works 里恢复"可拖留白"，store 这一半不用重写。
+ *   2. 以后若要在 /works 恢复"可拖留白"，store 这一半不用重写。
  */
 export type WorksSplitSide = 'left' | 'right'
 
@@ -68,7 +65,7 @@ function clampWorksSplit(value: unknown): number {
 export const useAppStore = defineStore('app', () => {
   const closeAction = ref<CloseAction>('ask')
   const tagLimit = ref(TAG_LIMIT_DEFAULT)
-  /** 作品页左侧留白（px；2026-12-02 起不参与布局，仅保留读写接口） */
+  /** 作品页左侧留白（px；不参与布局，仅保留读写接口） */
   const worksSplitLeft = ref(0)
   /** 作品页右侧留白（px；同上） */
   const worksSplitRight = ref(0)

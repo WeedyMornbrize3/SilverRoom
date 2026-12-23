@@ -1,11 +1,6 @@
 <!-- frontend/src/components/works/WorkActions.vue
-     作品详情页的动作区：**入库 / 游戏启动按钮**（启动方式下拉就挂在「游戏启动」右端，
-     是 WorkDownloadButton 里的分体按钮右段）。
-     从 WorkOverview 里抽出来单独成组件：/works 的新排版（hero 背景 + 左信息栏 + 右主区）
-     把动作放在主区顶部，调试页（/testing）仍把动作放在概览块里 —— 两处共用同一份，
-     避免"按钮长什么样/什么状态"被抄两遍（改一处忘另一处的经典坑）。
-     真正的状态判断在 WorkDownloadButton / MetaLaunchModeMenu 与 stores/metaStore.ts，
-     这里只负责把 props 递下去、把 emit 转发给页面。 -->
+     作品详情页的动作区：入库 / 游戏启动按钮（WorkDownloadButton 分体按钮含启动方式下拉）；/works 主区顶部与调试页（/testing）概览块共用。
+     状态判断在 WorkDownloadButton 与 stores/metaStore.ts，这里只负责把 props 递下去、把 emit 转发给页面。 -->
 <template>
   <div class="flex items-center gap-3 flex-wrap">
     <WorkDownloadButton

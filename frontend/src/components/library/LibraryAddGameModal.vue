@@ -1,12 +1,6 @@
 <!-- frontend/src/components/library/LibraryAddGameModal.vue
-     添加游戏弹窗（2026-12-19 从 views/LibraryPage.vue 拆出）：
-       · 两种模式由外部「添加游戏」下拉菜单锁定（mode = scan / manual），弹窗内不提供切换；
-       · scan：ScanPanel（选主数据源 / 层级 / 拖入 exe / 扫描结果入候选）；
-       · manual：数据源下拉（SourceSelect）+ 大胶囊搜索框（MetaSearchBar）+ 候选列表
-         （MetaCandidateList）+ 固定底部的分页（MetaPager）；
-       · 搜索/翻页/游戏库的一次性反馈全部走 toast（store 里弹）；
-       · 命中作品或点候选「详情」后：清空关键词 → 关弹窗 → 进 /works 看详情。
-     点遮罩不关闭（用户要求）：只有右上角 ✕ 与 Esc 能关；mask 加一层模糊。 -->
+     添加游戏弹窗：mode 锁定 scan（ScanPanel）或 manual（数据源下拉 + 搜索框 + 候选列表 + 分页），
+     搜索/翻页/入库反馈走 toast；点遮罩不关闭，只有右上角 ✕ 与 Esc 能关。 -->
 <template>
   <n-modal
     :show="show"
@@ -23,18 +17,17 @@
       class="flex min-h-0 flex-1 flex-col gap-4"
       :class="mode === 'manual' ? 'overflow-hidden' : 'overflow-y-auto scrollbar-theme pr-1'"
     >
-      <!-- 添加方式由「添加游戏」下拉菜单锁定（2026-12-17 用户第 3 条）：
-           点手动搜索就只能手动搜索，点从 Steam/本地文件夹导入就只能扫描，弹窗内不再提供切换。 -->
+      <!-- 添加方式由「添加游戏」下拉菜单锁定：
+           点手动搜索只能手动搜索，点从 Steam/本地文件夹导入只能扫描，弹窗内不提供切换。 -->
 
       <!-- 扫描添加：扫出来的名字点一下就进搜索（名字同时会写进手动搜索的输入框） -->
       <ScanPanel v-if="mode === 'scan'" class="min-h-0" @detail="openScanResult" />
 
-      <!-- 手动搜索（2026-12-17 用户第 5 条重排，贴近 library 工具条）：
-           数据源互斥且以后会新增来源 → 下拉框（带来源图标，选项来自 LIBRARY_SOURCES）；
-           搜索框 = 大号胶囊；候选列表 = 大尺寸行 + 圆角卡片 + 分页固定底部。 -->
+      <!-- 手动搜索：数据源互斥且可扩展 → 下拉框（带来源图标，选项来自 LIBRARY_SOURCES）；
+           搜索框为大号胶囊；候选列表为大尺寸行 + 圆角卡片 + 分页固定底部。 -->
       <template v-else>
         <div class="flex items-center gap-2.5 shrink-0">
-          <!-- #64：进入搜索结果视图后只保留这一行（返回 + 来源 + 搜索框），
+          <!-- 进入搜索结果视图后只保留这一行（返回 + 来源 + 搜索框），
                其余空间全部让给候选列表与底部分页。 -->
           <n-button
             v-if="resultMode"
@@ -50,7 +43,7 @@
             返回
           </n-button>
           <!-- to="body" 由 SourceSelect 默认带上：naive 在 modal 里默认把下拉浮层挂到 modal 卡片内，
-               卡片 overflow:hidden 会把菜单裁成只剩第一项（2026-12-17 实测只看到 DLsite） -->
+               卡片 overflow:hidden 会把菜单裁掉。 -->
           <SourceSelect
             class="shrink-0 w-[150px]"
             :value="meta.manualSearchSource"
@@ -96,8 +89,7 @@
           </div>
 
           <!-- 分页只属于当前源；Steam 没有分页。
-               翻页改成顶部那条很细的「处理中」进度条（原来是常驻 loading toast，
-               2026-11-25 用户收紧 toast 口径后放回页面内，不再弹浮层）。 -->
+               翻页时用顶部细进度条提示，不弹 loading toast。 -->
           <div
             v-if="meta.searchCandidates.length && meta.searchPageCount > 1"
             class="shrink-0 border-t-theme-light px-3 py-3"
@@ -156,8 +148,8 @@ const router = useRouter()
 const manualResultVisible = computed(() => meta.multiSearching || meta.searchSettled)
 
 /**
- * #64（2026-12-20 用户口径）：手动搜索一旦进入搜索/结果阶段，弹窗切「结果视图」——
- * 隐藏说明等上部 UI，只保留一行（返回 + 来源 + 搜索框），候选区占满并放大弹窗。
+ * 手动搜索进入搜索/结果阶段时切「结果视图」：隐藏上部说明 UI，
+ * 只保留一行（返回 + 来源 + 搜索框），候选区占满并放大弹窗。
  */
 const resultMode = computed(() => props.mode === 'manual' && manualResultVisible.value)
 
@@ -212,7 +204,7 @@ const searchHint = computed(() => {
  * 提交搜索：**DLsite 与 Steam 一起搜**（metaStore.runMultiSearch）。
  * 命中作品（按编号精准抓）就直接进作品库；只是候选列表就留在弹窗里让用户点「详情」。
  *
- * ⚠️ 必须用 `runMultiSearch()` 的返回值把关，不能只看 `meta.work`：
+ * 注意：必须用 runMultiSearch() 的返回值把关，不能只看 meta.work：
  * store 里可能还留着上一次搜索的作品，搜索栏为空时点「搜索」会拿它跳详情页。
  */
 async function submitSearch() {
@@ -230,7 +222,7 @@ async function openScanResult(workId: string, source: LibrarySource = 'dlsite') 
   if (meta.work) finishSearch()
 }
 
-/** 点候选「详情」：按当前选中的来源精确抓取 → 进作品库（新增来源无需改这里） */
+/** 点候选「详情」：按当前选中的来源精确抓取 → 进作品库（无需按来源分支） */
 async function chooseCandidate(id: string) {
   await meta.loadById(id, false, meta.manualSearchSource)
   if (meta.work) finishSearch()
@@ -260,7 +252,7 @@ void props
     flex-shrink: 0;
   }
 
-  /* #64 结果视图：候选区吃满剩余高度（分页固定在卡片底部） */
+  /* 结果视图：候选区吃满剩余高度（分页固定在卡片底部） */
   .add-game-modal--results .n-card__content {
     display: flex;
     flex-direction: column;

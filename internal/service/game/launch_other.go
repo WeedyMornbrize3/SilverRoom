@@ -3,8 +3,9 @@
 // internal/service/game/launch_other.go
 //
 // 非 Windows 的兜底实现。本项目只构建 Windows（Taskfile GOOS 固定），
-// 这里只是为了让 `GOOS=darwin go build ./...` 之类的检查不炸，
-// 与 scan/steam_other.go 同一套思路。
+// 这里只保证 GOOS=darwin go build ./... 之类的检查不炸，
+// 与 internal/service/scan/steam_other.go 同一套思路。
+
 package game
 
 import (

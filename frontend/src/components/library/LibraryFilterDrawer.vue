@@ -1,24 +1,6 @@
 <!-- frontend/src/components/library/LibraryFilterDrawer.vue
-     游戏库筛选抽屉（2026-12-14 新增）。
-
-     用户原话：「library界面添加筛选游戏功能 放置在原游戏库所在卡片位置右侧
-     点击筛选游戏功能后使用 naive ui抽屉 Drawer 右 弹出筛选选项 比如数据源筛选
-     标签筛选参考 shadcn vue的tags input 通过添加时间筛选 游戏状态筛选
-     并可以自行调节筛选相关条目的升序降序」。
-
-     问清后的口径：
-       · 抽屉：右侧、宽 380px、标题「筛选游戏」+ 右上 ✕、遮罩半透明 + 背景模糊
-         （与「添加游戏」弹窗同一套 mask 观感）、内容区可滚；
-       · 数据源 / 游戏状态：多选 chip 组，不选任何一项 = 该维度不限制；
-       · 标签：chip 输入 + 库里标签下拉建议 + AND/OR 切换；
-       · 添加时间：快捷档（全部（默认）/ 近一周 / 近一月 / 近一年，均为滚动周期）；
-       · 排序：排序依据（6 项）+ 升序/降序切换按钮；
-       · 生效：底部「应用」按钮点下去才生效（不是即时生效）；
-       · 附加：底部「清除全部」一键回到默认。
-
-     为什么把「应用」放在 footer 而不是跟随滚动内容：抽屉内容可能高于视口
-     （标签 + 时间 + 排序），按钮跟内容一起滚走的话，用户到底部才发现要点，
-     又要滚回去改。footer 固定在抽屉底部，任何时候都能点到。 -->
+     游戏库筛选抽屉：右侧 380px，分组为数据源 / 游戏状态 / 标签（AND·OR）/ 添加时间 / 排序；条件先存草稿，
+     底部「应用」才生效、「清除全部」立即回到默认；footer 固定底部，因为抽屉内容可能高于视口。 -->
 <template>
   <n-drawer
     v-model:show="show"
@@ -49,8 +31,7 @@
         <div class="filter-section">
           <div class="flex items-center gap-2">
             <span class="filter-label">标签</span>
-            <!-- AND / OR 切换：2026-12-17 用户「同时满足或任意满足使用滑块 and or 来控制筛选逻辑」。
-                 用 SegmentedControl（dsh-ui-design 分段控件滑块），文案直接写 AND / OR。 -->
+            <!-- AND / OR 切换：用 SegmentedControl（分段控件滑块），文案直接写 AND / OR。 -->
             <SegmentedControl
               class="tag-mode-seg ml-auto"
               :model-value="draft.tagMode"
@@ -63,7 +44,7 @@
 
           <TagFilterInput v-model="draft.tags" :options="tagOptions" label="标签筛选" />
 
-          <!-- 只匹配到 0 部作品时给个即时提示：用户不必关抽屉再发现筛空了 -->
+          <!-- 只匹配到 0 部作品时即时提示，避免关了抽屉才发现筛空 -->
           <p v-if="draftPreviewCount === 0 && hasAnyDraftCondition" class="filter-warn">
             当前条件筛不到任何游戏，换个条件试试。
           </p>
@@ -72,8 +53,7 @@
         <!-- ④ 添加时间 -->
         <div class="filter-section">
           <span class="filter-label">添加时间</span>
-          <!-- 时间档位：dsh-ui-design「分段控件」滑块（2026-12-17 用户「年月选择使用 skill 滑块样式，
-               library 筛选界面日期选择一样」）；2026-12-17 改为 全部(默认)/近一周/近一月/近一年。 -->
+          <!-- 时间档位：SegmentedControl 分段滑块，选项为 全部（默认）/ 近一周 / 近一月 / 近一年 -->
           <SegmentedControl
             class="added-time-seg"
             :model-value="draft.addedPreset"
@@ -90,8 +70,7 @@
         <div class="filter-section">
           <div class="flex items-center gap-2">
             <span class="filter-label">排序</span>
-            <!-- 升/降序切换：用户要求「可以自行调节筛选相关条目的升序降序」。
-                 一个按钮来回切，图标与文案同时变（不靠图标单独表意）。 -->
+            <!-- 升/降序切换：一个按钮来回切，图标与文案同时变（不靠图标单独表意）。 -->
             <button
               type="button"
               class="sort-order-btn"
@@ -216,9 +195,8 @@ const show = computed({
 })
 
 /**
- * 遮罩观感与「添加游戏」弹窗一致（用户要求「与现有添加游戏弹窗同一套 mask 观感」）。
- * naive 的抽屉遮罩本身是 rgba(0,0,0,.3) 的纯色，这里补一层 backdrop-filter 虚化。
- * 用内联 style 而不是改主题：只影响这一个抽屉，主题里的遮罩色是全站共用的。
+ * 遮罩观感与「添加游戏」弹窗一致：naive 的抽屉遮罩本身是 rgba(0,0,0,.3) 的纯色，
+ * 这里补一层 backdrop-filter 虚化。用内联 style 而不是改主题，只影响这一个抽屉。
  */
 const maskStyle = {
   backdropFilter: 'blur(8px)',
@@ -244,7 +222,7 @@ const anyCondition = computed(() => activeFilterCount(props.applied) > 0)
 /** 选时间档位：全部 / 近一周 / 近一月 / 近一年（都是滚动周期） */
 function selectPreset(preset: AddedTimePreset) {
   props.draft.addedPreset = preset
-  // 自定义日期已移除；清掉旧草稿里可能残留的起止日期，避免旧 localStorage 数据干扰
+  // 时间档位是滚动周期，清掉草稿里可能残留的起止日期，避免旧 localStorage 数据干扰
   props.draft.addedFrom = ''
   props.draft.addedTo = ''
 }

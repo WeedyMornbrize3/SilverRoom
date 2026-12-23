@@ -1,3 +1,7 @@
+// internal/service/screenshot/naming_test.go
+//
+// 文件夹/文件名清洗测试：非法字符、保留设备名、截断与回退 workID。
+
 package screenshot
 
 import (

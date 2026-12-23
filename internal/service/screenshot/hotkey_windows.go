@@ -2,15 +2,10 @@
 
 // internal/service/screenshot/hotkey_windows.go
 //
-// F11 全局热键的注册 / 注销。
-//
-// 口径（用户拍板）：仅当本应用通过 GameService.Launch 启动的游戏正在运行时才注册 F11，
-// 游戏退出 / 会话结算 / 应用关闭后立刻注销，避免长期抢占其他应用的 F11。
-//
-// 实现方式：RegisterHotKey 的 hwnd 传 0，WM_HOTKEY 会投递到注册线程的消息队列。
-// 所以起一个 runtime.LockOSThread 的专用 goroutine：先强制创建线程消息队列，
-// 再注册热键并跑 GetMessage 循环；收到 WM_HOTKEY 时异步触发回调（不阻塞消息循环）。
-// 注销时 PostThreadMessage(WM_QUIT) 让循环退出，循环退出时 UnregisterHotKey。
+// F11 全局热键的注册 / 注销：仅在「本应用通过 GameService.Launch 启动的游戏正在运行」时注册，
+// 游戏退出 / 会话结算 / 应用关闭后立刻注销。RegisterHotKey 的 hwnd 传 0，起 LockOSThread 专用
+// goroutine 跑 GetMessage 循环；收到 WM_HOTKEY 异步触发回调，注销时 PostThreadMessage(WM_QUIT) 退出循环。
+
 package screenshot
 
 import (

@@ -1,19 +1,6 @@
 // frontend/src/styles/theme.ts
-// ===== 四色主题引擎 =====
-//
-// 输入：styles/themePresets.ts 里的一套四色 + 当前明暗模式；
-// 输出：整站所有 --color-* / --sidebar-* CSS 变量。
-//
-// 为什么在运行时算而不是在 global.css 里手写：
-//   用户要求「以后主题包括现在，通过四色决定主题，其他次要颜色通过全局计算得出」。
-//   手写几十个颜色无法保证新增主题也一致，所以这里以四色为唯一输入，
-//   文字/边框/悬停/状态色/滚动条全部由对比度目标推导：
-//     · 文字按 WCAG AA（小字 4.5:1）往上取，主文字额外拉到 9:1 以上；
-//     · 控件描边按 3:1 取，装饰分隔线只做轻微提亮；
-//     · 品牌色直接作填充，作文字时自动调亮/调暗到 4.5:1。
-//   这样换一套四色，整站自动得到一套可读的层次，不会出现「新主题下小字看不清」。
-//
-// 新增主题：只改 themePresets.ts；本文件不用动。
+// 四色主题引擎：输入 frontend/src/styles/themePresets.ts 的一套四色 + 明暗，输出整站 --color-* / --sidebar-* 变量到 <html>。
+// 文字/边框/悬停/状态色/滚动条由对比度目标推导；新增主题只改 frontend/src/styles/themePresets.ts；须在 naiveTheme.syncNaiveTheme() 之前调用。
 import type { ThemePalette, ThemePreset } from './themePresets'
 
 export type ThemeScheme = 'light' | 'dark'
@@ -280,15 +267,14 @@ export function buildThemeVars(palette: ThemePalette, scheme: ThemeScheme): Them
     '--color-text-hint': textMuted,
 
     // 压在图片上的文字/遮罩：白字与黑底与主题无关（图片本身是深色画面）。
-    // 2026-12-02 用户：「hero在突出图片上的文字时 加了一层阴影 现在将阴影颜色和背景
-    // hero图mix」——所以 veil 多出一个「乘色」用途：hero 的阴影层用 multiply 混合模式，
+    // veil 多出一个「乘色」用途：hero 的阴影层用 multiply 混合模式，
     // 阴影色取自主题四色（深色模式更黑、浅色模式偏紫灰），与 hero 图相乘后
     // 阴影会带出图片本身的色相，而不是糊上一层死黑。
     //   --color-hero-veil       普通半透明黑（返回按钮底、文字投影等仍然用它）
     //   --color-hero-veil-mix   阴影层的「乘底色」，与 hero 图做 multiply
     '--color-text-on-image': '#ffffff',
-    // hero 文字/前景色（2026-12-20）：hero 遮罩随主题色（bgPrimary）变化，文字要随主题取
-    // 纯黑/纯白（浅色主题 #000000、深色主题 #ffffff）——比 textPrimary 的灰白更醒目。
+    // hero 文字/前景色：hero 遮罩随主题色（bgPrimary）变化，文字要随主题取
+    // 纯黑/纯白（浅色主题取黑、深色主题取白）——比 textPrimary 的灰白更醒目。
     '--color-text-on-hero': dark ? '#ffffff' : '#000000',
     '--color-hero-veil': 'rgba(0, 0, 0, 0.55)',
     '--color-hero-veil-mix': capLuminance(
@@ -301,7 +287,7 @@ export function buildThemeVars(palette: ThemePalette, scheme: ThemeScheme): Them
 /**
  * 把主题写到 <html>：
  *   1. data-theme = light/dark（给 color-scheme 与少量选择器用）；
- *   2. 所有 --color-* 变量写成内联值，覆盖 global.css 里的兜底。
+ *   2. 所有 --color-* 变量写成内联值，覆盖 frontend/src/styles/global.css 里的兜底。
  * 必须在 naiveTheme.syncNaiveTheme() 之前调用 —— 后者用 getComputedStyle 读这些变量。
  */
 export function applyThemeVars(preset: ThemePreset, scheme: ThemeScheme): void {

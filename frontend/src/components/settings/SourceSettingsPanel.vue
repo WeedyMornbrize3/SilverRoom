@@ -1,12 +1,6 @@
 <!-- frontend/src/components/settings/SourceSettingsPanel.vue
-     #67（2026-12-20 用户口径）：设置页「数据源与补源顺序」面板。
-       · 列出所有已注册数据源，可开关「启用 / 自动补源」、上移下移调整补源顺序；
-       · 配置存在 SQLite app_settings（sources.config），后端自动补缺按同一份顺序读；
-       · 每个来源显示登录说明与文档链接；
-       · 2026-12-22 #63：Bangumi 与 Hikarinagi 都是用户级 OAuth（按各自控制台登记的回调地址回调）；
-         开发者凭据由后端隐藏文件 oauth_credentials.local.go 提供，设置页不展示任何开发者配置，
-         只保留授权状态 + 授权登录 / 重新授权 / 退出登录；令牌由后端存 app_settings 并用 DPAPI 加密，
-         前端只拿状态（不接触 secret / access token）。 -->
+     设置页「数据源与补源顺序」面板：启用/自动补源开关、顺序调整、各来源 OAuth 授权状态与登录操作。
+     配置存 SQLite app_settings（sources.config）；Bangumi/Hikarinagi 令牌由后端存并加密，前端只拿状态。 -->
 <template>
   <div class="source-settings">
     <p class="m-0 text-xs text-tertiary leading-relaxed">
@@ -261,7 +255,7 @@ function move(index: number, delta: number) {
   void persist()
 }
 
-// ===== 授权（#63）=====
+// ===== 授权 =====
 
 function authStatusText(item: SourceSetting): string {
   const state = authStates[item.id]
@@ -474,7 +468,7 @@ onMounted(() => {
   gap: 2px;
 }
 
-/* ===== 授权区（#63）===== */
+/* ===== 授权区 ===== */
 .source-auth {
   display: flex;
   flex-direction: column;

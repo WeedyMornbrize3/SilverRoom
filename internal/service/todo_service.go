@@ -1,4 +1,8 @@
 // internal/service/todo_service.go
+//
+// TODO 列表的增删改查、完成状态切换、自定义排序（sort_order）与统计。
+// 表结构与 SQL 见 internal/database；前端经 Wails 绑定调用。
+
 package service
 
 import (
@@ -50,7 +54,6 @@ func (s *TodoService) Create(ctx context.Context, dto model.CreateTodoDTO) (*mod
 
 	// sort_order = COALESCE(MIN(sort_order), 0) - 1：新条目排在最上面，
 	// 与前端 todos.unshift(todo) 的展示保持一致。
-	// 2026-12-19 用户「todo 去除优先级 改为序号标记」：priority 列已从表里移除（连后端字段一起删）。
 	query := `INSERT INTO todos (title, description, sort_order)
 		SELECT ?, ?, COALESCE(MIN(sort_order), 0) - 1 FROM todos`
 	if err := s.DB.Execute(ctx, query, dto.Title, dto.Description); err != nil {
@@ -208,7 +211,7 @@ func (s *TodoService) ToggleComplete(ctx context.Context, id int64) (*model.Todo
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
-	// ✅ 使用 completed 字段（0/1 切换）
+	// 按 completed 字段切换（0/1）。
 	query := `UPDATE todos SET completed = CASE WHEN completed = 1 THEN 0 ELSE 1 END, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
 	if err := s.DB.Execute(ctx, query, id); err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -324,7 +327,7 @@ func (s *TodoService) Reorder(ctx context.Context, ids []int64) error {
 
 // ===== 统计 =====
 
-// GetStats 获取统计信息
+// rowToStats 把统计查询结果转成 TodoStats。
 func (s *TodoService) rowToStats(row map[string]interface{}) (model.TodoStats, error) {
 	stats := model.TodoStats{
 		Total:     0,
@@ -343,13 +346,12 @@ func (s *TodoService) rowToStats(row map[string]interface{}) (model.TodoStats, e
 	return stats, nil
 }
 
-// bug  need-fix
 // GetStats 获取统计信息
 func (s *TodoService) GetStats(ctx context.Context) (model.TodoStats, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
-	// ✅ 使用 completed 字段（0=未完成, 1=已完成）
+	// 用 completed 字段统计未完成 / 已完成（0=未完成, 1=已完成）。
 	query := `
         SELECT 
             COALESCE(COUNT(*), 0) as total,

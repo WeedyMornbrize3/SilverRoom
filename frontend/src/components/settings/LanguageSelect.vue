@@ -1,3 +1,5 @@
+<!-- frontend/src/components/settings/LanguageSelect.vue -->
+<!-- 语言选择：占位实现（前后端均未接入 i18n），用禁用的 n-select 如实告知「还没支持」。 -->
 <template>
   <!-- 语言选择：仍是占位实现（前后端均未接入 i18n），用禁用的 n-select 如实告知「还没支持」 -->
   <AppSelect

@@ -1,20 +1,9 @@
 // internal/service/screenshot/service.go
 //
-// 截图服务（暴露给前端的 Wails 服务 ScreenshotService）。
-//
-// 用户拍板的口径：
-//  1. 全局热键 F11 只在「本应用通过 GameService.Launch 启动的游戏正在运行」时注册，
-//     游戏退出 / 会话结算 / 应用关闭后立刻注销；
-//  2. 只截当前游戏窗口的客户区内容（PrintWindow 优先，失败/全黑回退屏幕 BitBlt），
-//     不截整屏；
-//  3. 保存到 工作目录\screenshots\<游戏标题>\<标题>_YYYYMMDD_HHmmss.png
-//     （重名加 _2、_3；标题清洗与文件夹映射见 files.go）；
-//  4. 作品页「截图」tab 通过 List / Read / Delete / OpenFolder 访问；
-//     CaptureNow 给调试 / MCP 测试用；
-//  5. 热键截图成功 / 失败向前端发 Wails 事件 screenshot-saved / screenshot-error；
-//  6. 多个游戏同时运行时优先前台窗口 PID 命中的那个，否则取最近启动的（见 tracking.go）。
-//
-// GameService 通过 game.GameTracker 接口上报运行中的游戏（不 import 本包，避免包循环）。
+// 截图服务（Wails 服务 ScreenshotService）：跟踪运行中的游戏与 F11 全局热键，
+// 只截当前游戏窗口客户区并保存到 工作目录\\screenshots\\<游戏标题>\\<标题>_YYYYMMDD_HHmmss.png。
+// 捕获见 capture_windows.go，文件/命名见 files.go，跟踪与选目标见 tracking.go。
+
 package screenshot
 
 import (
@@ -115,7 +104,7 @@ type ScreenshotService struct {
 
 // ===== 对外方法（Wails 绑定）=====
 
-// ServiceStartup 应用启动时把旧版 Pictures\SilverRoom 的截图自动搬到新目录（工作目录\screenshots）。
+// ServiceStartup 应用启动时把 %USERPROFILE%\\Pictures\\SilverRoom 下的截图自动搬到新目录（工作目录\\screenshots）。
 // 迁移失败只记日志、不阻断启动；旧文件留在原处，下次启动会再试。
 func (s *ScreenshotService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	if s == nil || strings.TrimSpace(s.Root) != "" {
@@ -310,7 +299,7 @@ func (s *ScreenshotService) OpenFolder(ctx context.Context, workID, source strin
 	return nil
 }
 
-// CaptureNow 立即对当前跟踪到的运行中游戏截一张（给调试 / MCP 测试用）。
+// CaptureNow 立即对当前跟踪到的运行中游戏截一张（供内部调用与自动化测试使用）。
 // 没有运行中游戏时返回 Saved=false + Message 说明，不报错；
 // 捕获/保存失败时返回 Saved=false、Message 与 error。
 func (s *ScreenshotService) CaptureNow(ctx context.Context) (ScreenshotResult, error) {

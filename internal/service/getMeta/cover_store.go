@@ -1,15 +1,7 @@
 // internal/service/getMeta/cover_store.go
 //
-// 封面在本地怎么存：目录名、旧目录迁移、以及「优先拿 WebP 版本」的下载策略。
-//
-// 目录从 preImg 改名为 covers（2026-11-16 用户要求）。旧版本装过的用户机器上
-// 还留着 preImg/ 且数据库里记的是 preImg 路径，所以启动时做一次幂等迁移：
-// 把目录改名（或合并）并把库里的路径一起替换。
-//
-// WebP：**不引入图像编码库**（用户要求「不需要额外导入库」）。DLsite 的封面
-// 同一张图通常有同名 .webp 档位（实测 ..._img_main.jpg 旁就有 ..._img_main.webp，
-// 体积小一个数量级），所以下载时先探测这个候选；服务器上没有 / 拿到的不是 webp
-// 就静默回落到原来的 URL。全部走现成的 http 客户端，零额外依赖。
+// 封面本地存储：covers/ 目录、旧目录 preImg/ 的一次性幂等迁移，以及优先同名 .webp 的下载策略。
+
 package getmeta
 
 import (
@@ -29,16 +21,13 @@ import (
 const (
 	// coversDir 是入库封面的本地目录（相对工作目录，与 cacheDir 一样）。
 	coversDir = "covers"
-	// legacyCoverDir 是改名前的旧目录，只用于启动时迁移。
+	// legacyCoverDir 是旧目录名，只用于启动时迁移。
 	legacyCoverDir = "preImg"
 )
 
-// ServiceStartup 让 MetaApiService 也参与 Wails 的服务启动：
-// 数据库服务在它之前注册（main.go 的顺序），所以这里 DB 已经打开，
-// 可以安全地做「旧封面目录 + 旧数据库路径」的一次性迁移。
-//
-// 迁移失败只打日志、不阻断应用启动：最坏情况是旧封面图暂时显示不出来，
-// 但新入库的封面会用新的 covers/ 正常保存。
+// ServiceStartup 让 MetaApiService 参与 Wails 服务启动：数据库服务先于本服务注册（见 main.go），
+// 这里 DB 已打开，可安全执行旧封面目录 + 旧数据库路径的一次性迁移。
+// 迁移失败只打日志、不阻断应用启动；新入库的封面仍按 covers/ 正常保存。
 func (s *MetaApiService) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
 	if err := MigrateLegacyCoverDir(ctx, s.DB); err != nil {
 		fmt.Printf("迁移旧封面目录失败（应用继续启动）: %v\n", err)
@@ -46,11 +35,10 @@ func (s *MetaApiService) ServiceStartup(ctx context.Context, options application
 	return nil
 }
 
-// MigrateLegacyCoverDir 把旧版 preImg/ 目录改名成 covers/，并把库里记录的旧路径同步替换。
+// MigrateLegacyCoverDir 把旧目录 preImg/ 改名成 covers/，并把库里记录的旧路径同步替换。
 //
-// 幂等：没有 preImg/ 时什么都不做；重复执行也只是每条 REPLACE 一次。
-// DB 可以是 nil（调试/测试只迁移目录）；表不存在时跳过对应的 SQL
-// —— 游戏库表是惰性创建的，没入过库的机器上本来就没有这些表。
+// 幂等：没有 preImg/ 时什么都不做。DB 可以是 nil（只迁移目录）；
+// 注意：表不存在时跳过对应的 SQL（游戏库表是惰性创建的）。
 func MigrateLegacyCoverDir(ctx context.Context, db *database.SQLiteService) error {
 	if err := migrateCoverDirectory(); err != nil {
 		return err
@@ -87,8 +75,7 @@ func MigrateLegacyCoverDir(ctx context.Context, db *database.SQLiteService) erro
 	return nil
 }
 
-// tableHasLegacyCoverPath 检查这张表里是否还有 preImg 字样（幂等迁移用：
-// 没有旧路径就跳过 UPDATE，避免每次启动都把所有行重写一遍）。
+// tableHasLegacyCoverPath 检查这张表里是否还有 preImg 字样；没有旧路径就跳过 UPDATE，避免每次启动重写整张表。
 func tableHasLegacyCoverPath(ctx context.Context, db *database.SQLiteService, table string) (bool, error) {
 	var query string
 	if table == "library_cover_files" {
@@ -125,7 +112,7 @@ func migrateCoverPathSQL(table string) string {
 
 // migrateCoverDirectory 负责文件系统这一半：preImg/ → covers/。
 //
-// 如果 covers/ 已经存在（上一次迁移只做了一半 / 用户手动建过），就逐个文件合并，
+// 如果 covers/ 已经存在（上一次迁移只做了一半 / 手动建过），就逐个文件合并，
 // 目标同名文件保留 covers/ 里的那份，最后把空的 preImg/ 删掉。
 func migrateCoverDirectory() error {
 	info, err := os.Stat(legacyCoverDir)
@@ -169,9 +156,7 @@ func migrateCoverDirectory() error {
 }
 
 // fetchImagePreferringWebP 下载一张图：优先探测同名 .webp 版本，拿不到再下原图。
-//
-// 「探测」只发一次请求（不重试），避免服务器没有 webp 时白白多等两轮；
-// 探测失败/返回的不是 webp 都静默回落到原 URL 的正常下载（带重试）。
+// 注意：不引入图像编码库，WebP 只按同名 URL 探测；探测只发一次请求，失败或返回的不是 webp 就静默回落原图下载。
 func (s *MetaApiService) fetchImagePreferringWebP(ctx context.Context, rawURL string) ([]byte, string, error) {
 	if candidate := webpVariantURL(rawURL); candidate != "" {
 		client := s.ensure().client
@@ -206,14 +191,9 @@ func webpVariantURL(rawURL string) string {
 	return ""
 }
 
-// ImportCoverFile 把一个**本机已有**的图片文件复制进 covers/ 并记账。
-//
-// 用途：Steam 的封面不是从网上下载的，而是 Steam 客户端早就存在
-// `appcache\librarycache\<appid>\library_600x900.jpg`（见 scan.SteamCoverImage）。
-// 这里只做「复制 + 记账」，格式原样保留（本地图已经是 jpg/png，不再探测 webp）。
-//
-// 与 DownloadCover 的差别只在数据来源：落盘规则完全一致（不覆盖同名、重名加 -2/-3），
-// 这样「从游戏库移除作品时删封面」的那套逻辑不用区分来源。
+// ImportCoverFile 把一个本机已有的图片文件复制进 covers/ 并记账（Steam 封面来源见 internal/service/scan/steam_apps.go 的 SteamCoverImage）。
+// 格式原样保留，不再探测 webp；落盘规则与 DownloadCover 一致（不覆盖同名、重名加 -2/-3），
+// 这样移除作品时删封面的逻辑不用区分来源。
 func (s *MetaApiService) ImportCoverFile(ctx context.Context, source, workID, srcPath string) (map[string]any, error) {
 	srcPath = strings.TrimSpace(srcPath)
 	if srcPath == "" {
@@ -243,7 +223,7 @@ func (s *MetaApiService) ImportCoverFile(ctx context.Context, source, workID, sr
 	}
 	absPath, _ := filepath.Abs(savedPath)
 
-	// 记账失败只打日志：图已经存好了，不该因为记账失败让用户重导一遍
+	// 记账失败只打日志：图片已保存，不因记账失败让用户重导。
 	if s.DB != nil {
 		record := &model.CoverFile{
 			Source:   normalizeCoverSource(source),
@@ -253,7 +233,7 @@ func (s *MetaApiService) ImportCoverFile(ctx context.Context, source, workID, sr
 			AbsPath:  absPath,
 			Bytes:    int64(len(data)),
 			Suffix:   ext,
-			CoverURL: srcPath, // 记下"从哪来的"，方便以后核对
+			CoverURL: srcPath, // 记下来源路径，便于核对
 		}
 		if rerr := s.DB.RecordCoverFile(ctx, record); rerr != nil {
 			fmt.Printf("记录封面落地位置失败（文件已保存，本次仍算成功）: %v\n", rerr)

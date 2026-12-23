@@ -1,10 +1,6 @@
 <!-- frontend/src/components/library/LibraryGrid.vue
-     游戏库封面网格（2026-12-19 从 views/LibraryPage.vue 拆出）：
-       · 加载中：先铺与真实封面同比例（2:3）的骨架屏卡片，不再先闪一下「游戏库还是空的」；
-       · 每张卡片是 LibraryCard（封面按钮 + 水纹 + 批量勾选）；
-       · 两种空态分开：库里真的没作品 →「游戏库还是空的」+ 引导；
-         有作品但被搜索/筛选筛没了 →「没有符合条件的游戏」+ 一键清除条件。
-     网格容器的 ref 留在页面（批量操作条要用它量「内容区右边缘到视口右侧还剩多少」）。 -->
+     游戏库封面网格：加载中铺 2:3 骨架屏，卡片用 LibraryCard；库空与筛空两种空态分开显示。
+     网格容器的 ref 留在页面（批量操作条要用它测量内容区右边缘）。 -->
 <template>
   <div class="flex-1 min-w-0">
     <div
@@ -30,10 +26,10 @@
       />
     </div>
 
-    <!-- 空态（2026-12-14 拆成两种）：
+    <!-- 空态两种分开：
          · 库里真的没有作品 → 「游戏库还是空的」+ 引导去添加；
          · 库里有作品但被搜索/筛选筛没了 → 「没有符合条件的游戏」+ 一键清除条件。
-           这两种必须分开：混在一起的话，用户筛出 0 条会以为**库被清空了**。 -->
+         混在一起的话，筛出 0 条会以为库被清空了。 -->
     <n-empty
       v-if="totalCount && !works.length && !loading"
       class="py-8"
@@ -103,12 +99,12 @@ function itemKey(item: Pick<LibraryWork, 'source' | 'workId'>): string {
 </script>
 
 <style scoped>
-/* ===== 加载骨架屏（2026-11-27 用户要求：数据加载中用 naive 的 Skeleton）=====
+/* ===== 加载骨架屏（用 naive 的 Skeleton）=====
    与真实封面同比例（2:3）、同约宽，加载完成后卡片在原地替换它，不跳布局。 */
 .lib-skeleton {
   width: 100%;
   aspect-ratio: 2 / 3;
-  /* 2026-12-19 用户：library 封面与 work 界面封面同圆角（16px） */
+  /* 与 work 界面封面同圆角（16px） */
   border-radius: 16px;
   overflow: hidden;
 }

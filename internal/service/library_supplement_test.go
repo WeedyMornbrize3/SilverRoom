@@ -1,3 +1,7 @@
+// internal/service/library_supplement_test.go
+//
+// ApplySupplement 的补缺与幂等测试（补缺来源直接读库里的候选详情，不联网）。
+
 package service
 
 import (
@@ -14,7 +18,7 @@ func TestApplySupplementFromStoredCandidate(t *testing.T) {
 	svc := &LibraryService{DB: db}
 	ctx := context.Background()
 
-	// 主记录：缺 releaseDate / summary / tags；summary 是用户清空的（userEdited 里记着）
+	// 主记录：缺 releaseDate / summary / tags；summary 被手动清空（userEdited 里有记录）
 	primaryRaw := map[string]any{
 		"id":         "RJ00000001",
 		"name":       "主作品",

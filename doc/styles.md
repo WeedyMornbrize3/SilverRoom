@@ -1,13 +1,12 @@
 # 样式系统
 
-> 2026-12-19 更新：Hikarinagi 改版后的圆角 / 控件口径、统一选择器组件、共享全局类已补到 §1、§3.1、§6。
 > 现状总览见 [`PROJECT_CONTEXT.md`](../PROJECT_CONTEXT.md)。
 >
-> ⚠️ **2026-11-25 起主题色不再写在 `global.css`**：一套主题只写四个颜色，放在
-> `frontend/src/styles/themePresets.ts`；其余 `--color-*` 由 `frontend/src/styles/theme.ts`
-> 按对比度目标统一推导，并在启动/换肤时写到 `<html>` 的 inline style。
-> 控件外观仍由 `frontend/src/styles/naiveTheme.ts` 接管（naive-ui），UnoCSS 只负责布局与色值映射。
-> `btn-*` / `input-theme` / `chip-*` 等旧控件 shortcut 已在 2026-11-24 删除；以当前 `uno.config.ts` 为准。
+> 主题色只定义在 `frontend/src/styles/themePresets.ts`（一套主题四个颜色）；其余 `--color-*` 由
+> `frontend/src/styles/theme.ts` 按对比度目标统一推导，并在启动 / 换肤时写到 `<html>` 的 inline style。
+> naive-ui 控件外观由 `frontend/src/styles/naiveTheme.ts`（token → themeOverrides）与
+> `frontend/src/styles/naive.ts`（ConfigProvider 配置 / toast 实例）接管，UnoCSS 只负责布局与色值映射。
+> `btn-*` / `input-theme` / `chip-*` 等控件 shortcut 不存在；以 `frontend/uno.config.ts` 为准。
 
 三层结构：**四色主题（`themePresets.ts` + `theme.ts`）** → **UnoCSS rules 映射变量** → **shortcuts 组合布局**。
 
@@ -39,45 +38,46 @@
 | `bgTertiary` | 再次一级背景色（输入 / 悬停） |
 | `brand` | 品牌色（最次一级；填充用 `--color-primary`，文字用 `--color-brand-text`） |
 
-默认 `nightfall` 夜岚：深色 `#404258 / #474E68 / #50577A / #6B728E`；`ember` 暖砂保留迁移前的暖米色 + 青绿。
+内置主题由 `THEME_PRESETS` 定义，当前为 `ember`（显示名「默认」）：浅色 `#f2f1f6 / #e6e5ee / #dad9e6 / #6b728e`，深色 `#101418 / #1b222a / #232c35 / #2dd4bf`；此外设置页可现调 `custom` 自定义四色。未知 id 走 `getThemePreset()` 的兜底回落。
 
 `theme.ts` 的 `buildThemeVars()` 由四色推导所有变量（文字按对比度目标调亮/调暗、控件描边按 3:1、
 品牌文字按 4.5:1；`bgCard / bgHover / bgBase / sidebar / 状态色 / 阴影 / 滚动条` 也在这里算）。
-`applyThemeVars()` 写到 `<html>`；`stores/Theme.ts` 负责持久化 `theme-id` 并触发 naive 主题同步。
+`applyThemeVars()` 写到 `<html>`；`stores/Theme.ts` 负责持久化主题配置（SQLite `app_settings` 的 `ui.theme` 为权威存储，localStorage 做启动缓存）并触发 naive 主题同步。
 
 **新增主题只改 `themePresets.ts`**，不要再去 `global.css` 手写颜色；设置页「主题配色」会自动出现新选项。
 
-### 卡片形状与间隔（2026-12-19 更新）
+### 卡片形状与间隔
 
-- **圆角口径（Hikarinagi 改版，2026-12-19 用户确认）**：naive `Card.borderRadius: '16px'`；
+- **圆角口径**：naive `Card.borderRadius: '16px'`；
   按钮 / 下拉（n-select）触发框 999px 胶囊；输入框（含表单内日期输入）8px；
   library 封面卡片与 work hero 封面 16px 圆角；work 页卡片 16px；stats 卡片在本页覆盖为 10px。
   批量操作条为 56px 宽胶囊 + 半透明毛玻璃。
-- 动画时长（2026-12-19 放慢约 1.5 倍）：`--motion-fast 240ms` / `--motion-base 320ms` / `--motion-slow 400ms`；
-  按下 130ms、回弹 320ms、水纹 800ms / 波纹 600ms；缓动不变。只改 hover/点击/波纹，不改浮层/弹窗/tab/数字动画。
+- 动画时长：`--motion-fast 240ms` / `--motion-base 320ms` / `--motion-slow 400ms`；
+  按下 130ms、回弹 320ms、水纹 800ms / 波纹 600ms；缓动使用 `--ease-enter` / `--ease-leave`。三档时长用于 hover / 点击 / 波纹，浮层 / 弹窗 / tab / 数字动画使用各自时长。
 - 点击反馈口径：只允许颜色、缩放（scale 0.97）、波纹；不得改变布局宽度；数字用 `tabular-nums`；加载文字固定。
 - 卡片贴边堆叠用 `global.css` 的 `.card-stack`：`gap: 0`，后一张卡片 `border-top-width: 0 !important`，
   相邻卡片之间只保留前一张的下边框；内部共享线用 **2px + `--color-border`**（比 1px 外框更重）。
   **不要用负 margin 叠边框**（DPR 1.25 下容易叠成粗线）。
-- TODO 行之间保留 8px 间隔、游戏库 cover 网格保留原 gap（用户明确要求这两处不改间隔）。
+- TODO 行之间保留 8px 间隔、游戏库 cover 网格保留原 gap。
 
 ## 2. UnoCSS 规则 `frontend/uno.config.ts`
 
-`presetUno` + `presetAttributify` + **`presetIcons`**。
+`presetWind4` + `presetAttributify` + **`presetIcons`**。
 
 ### 图标（presetIcons）
 
-`presetIcons` 已接入，数据源是已安装的 `@iconify/json`（**236 个集合**，含 lucide / mdi / tabler / ph 等）。
+`presetIcons` 已接入，数据源是已安装的 `@iconify/json`（含 lucide / mdi / tabler / ph 等集合）。
 
 ```vue
 <span class="i-lucide-align-left text-sm" />
 ```
 
 - 命名规则 **`i-<集合>-<图标名>`**。图标在**构建时内联成 `data:image/svg+xml` URI**，运行时零请求、离线可用。
-- 已用图标：`i-lucide-align-left`（TodoInput 描述开关）。
+- 项目统一使用 lucide 线性图标（`i-lucide-*`）；实际使用的类名以源码为准。
 - 想减小体积可按集合单独安装（`npm i -D @iconify-json/lucide`），装后 presetIcons 会优先用单集合包。
 - 查图标名：`node_modules/@iconify/json/collections.json` 看集合、`json/<集合>.json` 看图标名；或去 icones.js.org 搜。
-- **不要再手写重复的 `<svg>` 字面量**——能复用就复用。`ThemeToggle.vue` 里手绘的两个 svg 属历史遗留，可择机替换。
+- 写在 `.ts` 字符串里的图标类名 presetIcons 静态扫描不到，需加入 `uno.config.ts` 的 `safelist`（当前为 `i-lucide-package`）。
+- **不要再手写重复的 `<svg>` 字面量**——能复用就复用。
 
 ### 规则表
 
@@ -86,30 +86,33 @@
 | 背景 | `bg-base` `bg-primary` `bg-secondary` `bg-secondary-soft` `bg-tertiary` `bg-hover` `bg-card` `bg-sidebar` |
 | 文本 | `text-primary` `text-secondary` `text-tertiary` `text-muted` `text-inverse` `text-brand` |
 | 品牌 | `bg-brand` `bg-brand-hover` `bg-brand-light` `border-brand` |
-| 边框 | `border-theme`（含 1px solid）`border-theme-light` `border-theme-dark` `border-sidebar` |
+| 边框 | `border-theme`（含 1px solid）`border-theme-light` `border-theme-dark` `border-brand` |
+| 单侧边框 | `border-b-theme-light` `border-r-sidebar` `border-l-brand`（显式设定其余边为 0） |
 | 功能 | `text-` / `bg-` + `success` `warning` `danger` `info` |
+| 优先级 | `text-priority-*` / `bg-priority-*` + `low` `medium` `high` |
 | 阴影 | `shadow-theme` `shadow-theme-heavy` |
 | 动效 | `will-change-width` |
 
+`theme.colors` 把 `bg-*` / `text-*` / `border-*` / `brand-*` / 状态色映射到同一批 `--color-*` 变量，避免与 `rules` 两套色值分叉。
+
 ## 3. 常用 shortcuts（只剩布局 / 结构）
 
-2026-11-24 引入 naive-ui 后，`btn-*` / `input-theme` / `chip-*` / `theme-option*` / `title-lg` 等控件 shortcut **已删除**，
-控件外观只改 `styles/naiveTheme.ts`。当前 shortcuts 见 `uno.config.ts`：
+当前 shortcuts 只剩布局 / 结构 / 色值组合，控件外观只改 `styles/naiveTheme.ts`，不要新增 `btn-*` / `input-*` 一类控件 shortcut。当前 shortcuts 见 `uno.config.ts`：
 
 | 快捷类 | 用途 |
 | --- | --- |
 | `flex-center` `flex-col-center` | 布局 |
 | `icon-xs` `icon-sm` `icon-md` `icon-lg` `icon-xl` | 图标尺寸五档 |
-| `card` | 还没有换成 n-card 的容器（1px 边框 + 小圆角，无投影） |
+| `card` | 还没有换成 n-card 的容器（1px 边框 + 10px 圆角，无投影） |
 | `titlebar` | 标题栏 |
-| `sidebar` `sidebar-header` `logo-icon` `logo-text` `sidebar-nav-top` `sidebar-nav-bottom` | 侧边栏外壳（**导航项本身是 naive 的 n-menu**，外观在 `naiveTheme.ts` 的 `Menu` 段） |
+| `sidebar` `sidebar-nav-top` `sidebar-nav-bottom` | 侧边栏外壳（**导航项本身是 naive 的 n-menu**，外观在 `naiveTheme.ts` 的 `Menu` 段；品牌区样式在 `components/layout/SidebarBrand.vue`） |
 | `filter-bar` `filter-group` `filter-label` | 筛选栏骨架（横向排列 + 横向滚动） |
 | `todo-desc-block` | TODO 描述块 |
 | `settings-page` `settings-title` `settings-container` `settings-item` `item-info` `item-label` `item-description` `item-control` | 设置页 |
 
-完整定义见 `uno.config.ts` rules :14-66、shortcuts :68-161。
+完整定义见 `frontend/uno.config.ts` 的 `rules` 与 `shortcuts`。
 
-### 3.1 全局共享类与统一控件（2026-12-19 整理）
+### 3.1 全局共享类与统一控件
 
 跨组件共用的样式放 `styles/global.css`（拆成子组件后 scoped 样式无法命中子组件内部元素）：
 
@@ -127,7 +130,7 @@
 ## 6. 响应式：容器查询，不用 @media
 
 项目统一用容器查询（`@container`）而不是 `@media`：本机 DPR 1.25，`@media` 量的是视口；侧栏折叠（72↔250）改内容区宽度 178px，`@media` 看不见。
-现有命名容器：`lib-body`（LibraryPage `.lib-body`）、`workpage`（WorksPage `.work-scroll`）、`stats-body`（StatsPage `.stats-body`）、`wpstats`（WorkPlayStats 根）、`stats-pie-row` 等。
+现有命名容器：`lib-body`（LibraryPage `.lib-body`）、`workpage`（WorksPage `.work-scroll`）、`stats-body`（StatsPage `.stats-body`）、`wpstats`（WorkPlayStats 根）、`workhero`（WorkHero 根）。
 新增页面/组件时：祖先元素设置 `container-type: inline-size; container-name: xxx;`，子组件（含拆分后的组件）在各自 CSS 里直接用 `@container xxx (…)` 即可。
 
 ## 4. 用法示例
@@ -144,22 +147,11 @@
 ### 优先写进 shortcuts
 
 **可重复使用的样式组合必须加到 `uno.config.ts` 的 `shortcuts` 中**，不要在各组件模板里重复那一长串类名。
-单值映射（如 `border-sidebar` → `border-color: var(--sidebar-border)`）写进 `rules`。
+单值映射（如 `border-r-sidebar` → `border-right: 2px solid var(--sidebar-border)`）写进 `rules`；边框规则必须自带 width + style + color。
 
-### `will-change` 不支持方括号任意值 ⚠️
+### `will-change` / 方括号写法
 
-`presetUno`（`preset-mini/rules.mjs`）的规则是 `/^will-change-(.+)/`，捕获组拿到的是**带方括号的字面量**，
-生成的选择器 `.will-change-\[width\]` 永远不等于 token `will-change-[width]`，于是被判为 unmatched **静默丢弃**，
-只在构建时输出一行 `[unocss] unmatched utility` 警告，**不会报错**。
-
-| 写法 | 结果 |
-| --- | --- |
-| `will-change-width` | ✅ `will-change:width` |
-| `will-change-transform` | ✅ `will-change:transform` |
-| `will-change-[width]` | ❌ 失效（unmatched），**错误根源是 preset 规则，不是本项目配置** |
-
-> 对比：`transition-[width]`、`ease-[cubic-bezier(...)]`、`shadow-[1px_0_16px_var(...)]` 都正常——
-> 它们走的是 preset 中会先剥离方括号的正则。**方括号写法只对部分属性有效，不能想当然套用。**
+`uno.config.ts` 提供 `will-change-width` 规则；在 `presetWind4` 下 `will-change-[width]` 等方括号任意值也能生成。方括号写法统一使用项目已有规则或确认构建产物里确实生成了对应 CSS。
 
 排查方法：构建日志出现 `[unocss] unmatched utility` 时，用以下脚本确认某个类是否被识别：
 
@@ -175,14 +167,12 @@ console.log(await uno.parseToken('will-change-width'))  // undefined = 未识别
 **组件模板里写错的工具类不会报错、不会警告，只是那条 CSS 不生成，样式悄悄丢失。**
 （只有 `uno.config.ts` 的 shortcuts 内部写了无效类才会打印 `unmatched utility`。）
 
-已确认**不存在**的写法（都曾在本项目里实际使用并导致 bug）：
+已确认**不存在**的写法：
 
 | 写的 | 结果 | 正确写法 |
 | --- | --- | --- |
-| `top-50%` | ❌ 不生成（`%` 不能用在 `top-` 后） | `top-1/2` 或 `top-[50%]` |
-| `right-2` | ❌ 不生成（本项目 preset 无此间距刻度） | `right-2` 改成具体值或用 flex 排布 |
 | `bg-secondary/50` | ❌ 不生成（自定义 rule 是精确匹配） | `bg-secondary-soft` |
-| `will-change-[width]` | ❌ 不生成（preset 正则缺陷） | `will-change-width` |
+| `text-primary/70` / `border-theme/50` | ❌ 不生成（自定义 rule 是精确匹配） | 新增 rule + 对应 CSS 变量 |
 
 **排查方法**：怀疑某个类没生效时，直接查产物 CSS 里有没有它。
 
@@ -198,8 +188,8 @@ Select-String -Path .\dist\assets\*.css -Pattern 'top-1\\/2' -SimpleMatch
 
 ### 滚动条：全局隐藏 + 局部恢复
 
-`global.css:106` 用 `::-webkit-scrollbar { display: none !important }` **全局隐藏了滚动条**。
-需要滚动条的容器加类名 `scrollbar-theme`（定义在 `global.css:122`，非 UnoCSS）即可恢复：
+`global.css` 用 `::-webkit-scrollbar { display: none !important }` **全局隐藏了滚动条**。
+需要滚动条的容器加类名 `scrollbar-theme`（定义在 `global.css` 的滚动条段，非 UnoCSS）即可恢复：
 
 ```vue
 <div class="card p-2 flex-1 min-h-[120px] overflow-y-auto scrollbar-theme"> ... </div>
@@ -227,6 +217,6 @@ Select-String -Path .\dist\assets\*.css -Pattern 'top-1\\/2' -SimpleMatch
 ### 其他
 
 - `bg-primary` 是**背景**、`text-primary` 是**文字色**，二者都映射 `--color-*` 变量，但语义不同（`--color-bg-primary` vs `--color-text-primary`）。
-- 组件内 `<style scoped>` 中的硬编码颜色（如 `ThemeToggle.vue`）不随主题变量走，改主题时需一并检查。
+- 组件内 `<style scoped>` 中的硬编码颜色不随主题变量走，改主题时需一并检查。
 - 覆盖样式用 `!` 前缀，如 `!bg-card`、`!h-[calc(100vh-30px)]`。
-- `border-r-2` 只设**宽度**、不设颜色；颜色需另加 `border-sidebar` 等，两者缺一都会看不见边框。
+- `border-r-2` 只设**宽度**、不设颜色；颜色需另加 `border-theme` 等，两者缺一都会看不见边框。

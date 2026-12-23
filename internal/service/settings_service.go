@@ -1,10 +1,10 @@
 // internal/service/settings_service.go
 //
-// 应用设置服务（2026-12-20 新增，#62 / #67）：
+// 应用设置服务：
 //   - 通用设置读写：app_settings 表（SQLite），主题配置等整份 JSON 存 value；
-//   - 数据源配置：启用 / 是否作为补源 / 补源顺序，存在 app_settings 的
-//     sources.config 键里；读的时候与后端注册表（getMeta.ListSources）合并，
-//     保证将来新增数据源自动出现在设置界面里。
+//   - 数据源配置：启用 / 是否作为补源 / 补源顺序，存在 app_settings 的 sources.config 键；
+//     读取时与后端注册表（getMeta.ListSources）合并，新增数据源自动出现在设置界面。
+
 package service
 
 import (
@@ -75,7 +75,7 @@ type storedSourceSetting struct {
 	Order      *int   `json:"order,omitempty"`
 }
 
-// sourceAuthMeta 是各来源的登录 / 认证说明（2026-12-20 查过官方文档）：
+// sourceAuthMeta 是各来源的登录 / 认证说明：
 //   - DLsite：公开网页解析，无需登录；
 //   - Steam：商店公开接口（appdetails / storesearch / GetItems），无需登录；
 //   - VNDB：Kana API 公开读取，无需登录；个人列表管理才需要 Authorization: Token

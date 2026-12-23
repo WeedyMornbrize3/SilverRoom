@@ -1,18 +1,6 @@
 // frontend/src/utils/toast.ts
-// 全局「一次性操作反馈」的唯一入口（2026-11-24 从 vue-sonner 迁到 naive-ui 的 message）。
-//
-// 为什么再包一层而不是各组件直接 import { message }：
-//   - 组件/store 只描述"发生了什么"，停留多久、描述文字怎么截断、用哪个类型在这里统一；
-//   - 换组件库或改外观时，只需改这里（naive 的外观在 styles/naiveTheme.ts 的 Message 段），
-//     调用点不动；
-//   - 提示文案与图标一一对应（success/warning/error/info），不会各写各的。
-//
-// 边界（2026-11-25 更新）：页面里不再有常驻的 MetaMessage 提示条 —— 用户要求
-// "MetaMessage 全部调整为 toast"。所以 store 里的 error/status 现在也统一走这里。
-//
-// 2026-11-25：每条 toast 顶端加一条 n-progress 进度条：
-//   - 结果类提示：进度条按停留时长从左到右消退（剩余时间可视化）；
-//   - loading 提示：进度条走 naive 的 processing 条纹，不自动消失。
+// 全局「一次性操作反馈」的唯一入口（基于 naive-ui 的 message）：统一停留时长、描述截断与类型图标。
+// 每条 toast 顶端带 n-progress 进度条（结果类倒计时、loading 走 processing）；样式在 frontend/src/styles/global.css 的 .app-toast*。
 import { h } from 'vue'
 import { NProgress, type MessageReactive } from 'naive-ui'
 import { message } from '../styles/naive'
@@ -46,7 +34,7 @@ function clampDescription(text?: string): string | undefined {
 /**
  * 把「顶栏进度 + 标题 + 描述」渲染成两行。
  * naive 的 message 内容支持 render 函数，所以不必为了进度条/第二行去改全局 DOM 结构；
- * 样式在 global.css 的 `.app-toast*`（进度条倒计时靠 --toast-duration 传时长）。
+ * 样式在 frontend/src/styles/global.css 的 `.app-toast*`（进度条倒计时靠 --toast-duration 传时长）。
  */
 function renderContent(title: string, description?: string, duration = SUCCESS_DURATION) {
   const loading = duration <= 0
@@ -100,9 +88,9 @@ export function toastInfo(title: string, options: NotifyOptions = {}) {
 /**
  * 正在进行的动作（转圈、不自动消失）。
  *
- * ⚠️ 用法与之前一致：结束时先 `dismissToast(id)` 关掉它，再另弹一条新的
+ * 注意：用法：结束时先 `dismissToast(id)` 关掉它，再另弹一条新的
  *   toastSuccess / toastError。**不要**指望它自己消失（duration 0 = 常驻），
- *   也**不要**试图把这条原地改成结果 —— 类型与计时器都不会跟着变。
+ *   也**不要**试图把这条原地变成结果 —— 类型与计时器都不会跟着变。
  */
 export function toastLoading(title: string, options: NotifyOptions = {}) {
   return message.loading(renderContent(title, clampDescription(options.description), 0), {

@@ -1,11 +1,9 @@
 // internal/service/library_supplement.go
 //
-// 多源补缺（#67 / 2026-12-20 用户口径）：
-//   - 主源优先、只补空值；
-//   - 入库时与手动刷新时自动按「设置里启用的补源顺序」去其它源按名称搜索，
-//     自动取最佳匹配直接补；补上的字段记 raw_json.filledFrom；
-//   - 编辑页「手动补全缺失字段」走 ApplySupplement（先看候选/由用户确认再补）；
-//   - 用户在编辑页手动改过 / 清空过的字段记在 raw_json.userEdited，补缺时跳过。
+// 多源补缺：主源优先、只补空值，跳过手动编辑过的字段（userEdited）。
+// 入库/刷新时按设置的补源顺序自动补（各源并发 + 单源限时）；编辑页手动补全走 ApplySupplement/PreviewSupplement。
+// 补上的字段记 raw_json.filledFrom。
+
 package service
 
 import (
@@ -81,7 +79,7 @@ func stringSetOf(value any) map[string]bool {
 }
 
 // markUserEditedFields 把这次编辑页提交过的字段记进 raw_json.userEdited。
-// 用户清空某个字段也会留下记录（换数据源时不会又被新源填回来）。
+// 清空的字段也记录，换数据源时不会被新源填回。
 func markUserEditedFields(work map[string]any, fields map[string]any) {
 	if work == nil || len(fields) == 0 {
 		return
@@ -135,11 +133,8 @@ func (s *LibraryService) loadSupplementWork(ctx context.Context, source, workID 
 	return adapter.Fetch(ctx, s.ensureMeta(), workID)
 }
 
-// supplementPlanItem 是一条补源计划：要么会写进主记录（WillFill=true），
-// 要么因为主记录已有值 / 用户手动改过而跳过（WillFill=false + Reason）。
-//
-// 「应用」和「预览」共用同一份计划（2026-12-21 #73：编辑页候选详情预览），
-// 保证预览里列出的「将补上」与真正应用时写进去的字段完全一致。
+// supplementPlanItem 是补源计划项：会写入主记录（WillFill=true），或因主记录已有值/用户改过而跳过（带 Reason）。
+// 「应用」与「预览」共用同一份计划，保证预览列出的将补字段与实际写入一致。
 type supplementPlanItem struct {
 	Field    string
 	Value    any
@@ -182,8 +177,7 @@ func planSupplementWork(source string, work, supWork map[string]any) []supplemen
 		}
 	}
 
-	// 附加区块（VNDB 的角色/发行版本；Hikarinagi 的角色/制作人员/关联作品/开发商/发行商）：
-	// 主记录本身不是该来源时，只要补缺来源是它也把这些区块补进 raw_json（只补空）。
+	// 附加区块（VNDB / Hikarinagi 的角色、发行、制作人员等）：补缺来源带有的区块一并补进 raw_json（只补空）。
 	if extras := sourceExtraFields(source); len(extras) > 0 {
 		for _, field := range extras {
 			value, has := supWork[field]
@@ -207,8 +201,7 @@ func planSupplementWork(source string, work, supWork map[string]any) []supplemen
 	return plan
 }
 
-// applySupplementWork 把 supWork 里主记录缺失的字段补进 work（只补空值、跳过用户改过的字段）。
-// 与原 fillMissingFromSupplements 的口径完全一致（主源优先、filledFrom 记来源）。
+// applySupplementWork 把 supWork 中主记录缺失的字段补进 work（只补空值、跳过用户改过的字段），并记录 filledFrom。
 func applySupplementWork(source string, work, supWork map[string]any, filled map[string]any) {
 	if work == nil || supWork == nil || source == "" {
 		return
@@ -227,8 +220,7 @@ func applySupplementWork(source string, work, supWork map[string]any, filled map
 	}
 }
 
-// 自动补源每个来源的限时（搜不到/网慢到超过就跳过这一个来源，不拖住整次操作）。
-// 2026-12-23 实测 Bangumi 单源搜索+详情要 17.5s，是入库长时间等待的主因。
+// 自动补源每来源的限时（搜索 + 详情共用）；超时跳过该来源，不拖住整次操作。
 const autoSupplementSourceTimeout = 5 * time.Second
 
 // 后台自动补源整次任务的上限（各源并发 + 限时，通常几秒内结束）。
@@ -245,11 +237,7 @@ type AutoSupplementEvent struct {
 }
 
 // fillMissingFromAutoSources 按设置里启用的补源顺序，自动按名称搜索并补缺。
-//
-// 2026-12-23 改为「各源并发搜索 + 单源 5s 超时，结果仍按设置顺序合并」：
-//   - 搜索/抓详情是网络 IO，串行时一个慢源（Bangumi）就能把总耗时拉到 20s+；
-//   - 并发后总耗时 ≈ 最慢的一个源（且被 5s 上限截断）；
-//   - 合并阶段仍按设置顺序处理（先补上的来源优先），保持原有「主源优先/补源顺序」语义。
+// 各源并发搜索，每源独立限时；合并阶段按设置顺序处理（先补上的来源优先）。
 func (s *LibraryService) fillMissingFromAutoSources(ctx context.Context, primarySource, primaryID string, work map[string]any) {
 	if work == nil || s.DB == nil || countMissingSupplementFields(work) == 0 {
 		return
@@ -344,11 +332,9 @@ func (s *LibraryService) fillMissingFromAutoSources(ctx context.Context, primary
 	}
 }
 
-// startAutoSupplementBackground 把自动补源放到后台执行（入库不再等它）：
-//   - 入库（Store）先把主源写库、封面、存档扫完并快速返回，补源在后台按并发 + 限时跑；
-//   - 后台拿着刚写库的记录 → 补缺 → 只把仍然空着的字段写回 raw_json（尊重用户编辑）；
-//   - 若补到了 coverUrl 而本地没有封面，顺手按 ensureSourceCover 下载；
-//   - 完成发 library-auto-supplement 事件，前端可据此把补上的字段同步到当前页。
+// startAutoSupplementBackground 把自动补源放到后台执行（入库不等待）：
+// 主源先写库返回；后台补缺后把仍为空的字段写回 raw_json（尊重用户编辑），
+// 补到 coverUrl 时下载封面，完成后发 library-auto-supplement 事件。
 func (s *LibraryService) startAutoSupplementBackground(source, workID string) {
 	if s == nil || s.DB == nil {
 		return
@@ -468,11 +454,8 @@ type SupplementPreviewField struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// SupplementPreview 是编辑页点候选「详情」时返回的预览数据（#73，2026-12-21）：
-//   - Work 是补源候选抓到的完整详情，供用户核对；
-//   - WillFill 是点「应用补全」后真正会写进主记录的字段；
-//   - Skipped 是候选里有值、但主记录已有值或用户改过而不会被覆盖的字段（带原因）。
-//
+// SupplementPreview 是编辑页查看补源候选详情时返回的预览数据：
+// Work 为候选完整详情；WillFill 为应用后会写入主记录的字段；Skipped 为不会覆盖的字段（带原因）。
 // 只读：不写库、不应用任何字段。
 type SupplementPreview struct {
 	WorkID           string                   `json:"workId"`
@@ -549,8 +532,7 @@ func (s *LibraryService) PreviewSupplement(ctx context.Context, req ApplySupplem
 	return preview, nil
 }
 
-// ApplySupplement 把用户选定的某个来源候选补进已入库作品（只补空字段）。
-// 对应 #67 的「先给候选让我确认再补」：前端列出候选，用户确认后调这个方法落库。
+// ApplySupplement 把用户选定的候选来源补进已入库作品（只补空字段）。
 func (s *LibraryService) ApplySupplement(ctx context.Context, req ApplySupplementRequest) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -598,9 +580,8 @@ func (s *LibraryService) ApplySupplement(ctx context.Context, req ApplySupplemen
 	if err := s.DB.UpsertLibraryWork(ctx, &next); err != nil {
 		return nil, fmt.Errorf("保存补全结果失败: %w", err)
 	}
-	// 2026-12-23：补源可能刚把 coverUrl 补进来（主记录原本没有封面 URL）。光写 raw_json
-	// 不够 —— 作品页的封面读的是 covers/ 里的本地文件，这里按现有 ensureSourceCover
-	// 链路把图下载下来并回读新的封面指针；失败不阻断补全结果（库页下次还会自动补）。
+	// 补源可能把 coverUrl 补进主记录而本地还没有封面：按 ensureSourceCover 下载并回读封面指针；
+	// 失败不阻断补全结果，库页下次仍会自动补。
 	if strings.TrimSpace(row.CoverAbsPath) == "" && strings.TrimSpace(strOf(work["coverUrl"])) != "" {
 		if cerr := s.ensureSourceCover(ctx, source, workID, work); cerr != nil {
 			fmt.Printf("补源补到封面但下载失败（可稍后重试）: %v\n", cerr)

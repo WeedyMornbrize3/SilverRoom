@@ -1,12 +1,6 @@
 <!-- frontend/src/components/layout/TitleBar.vue
-     自定义无边框标题栏：左侧拖拽区 + 右侧最小化 / 最大化 / 关闭。
-
-     关闭按钮（2026-12-15 改版）：按 appStore.closeAction 行为：
-       - ask   → 窗口中央弹出**与窗口等宽的长条** + 全窗口模糊遮罩，询问「最小化到托盘 / 退出程序」，
-                 附「下次不再询问」勾选框与「确定」按钮；弹出后自动把系统鼠标指针移到「确定」上。
-       - hide  → 直接隐藏到系统托盘
-       - close → 直接退出程序
-     设置页的「点击关闭时」选项与这里的「下次不再询问」共用同一份 appStore.closeAction。 -->
+     自定义无边框标题栏：左侧拖拽区 + 右侧最小化/最大化/关闭；关闭按 appStore.closeAction（ask / hide / close）。
+     ask 时弹窗口等宽确认条 + 模糊遮罩，默认「退出程序」并把系统鼠标移到「确定」；关联：frontend/src/stores/App.ts。 -->
 <template>
   <header
     class="titlebar"
@@ -122,14 +116,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { NButton, NCheckbox } from 'naive-ui'
-import {
-  MinimizeWindow,
-  HideWindow,
-  ToggleMaximizeWindow,
-  CloseWindow,
-  IsWindowMaximised,
-  MoveCursorToWindowPoint
-} from '../../../bindings/SilverRoom/internal/service/windowservice'
+import { windowApi } from '../../services/windowService'
 import { useAppStore, type CloseAction } from '../../stores/App'
 
 const appStore = useAppStore()
@@ -147,7 +134,7 @@ const confirmBtnRef = ref<any>(null)
 
 const minimize = async () => {
   try {
-    await MinimizeWindow()
+    await windowApi.minimize()
   } catch (e) {
     console.error('最小化失败', e)
   }
@@ -155,8 +142,8 @@ const minimize = async () => {
 
 const toggleMaximize = async () => {
   try {
-    await ToggleMaximizeWindow()
-    isMaximised.value = await IsWindowMaximised()
+    await windowApi.toggleMaximize()
+    isMaximised.value = await windowApi.isMaximised()
   } catch (e) {
     console.error('切换最大化失败', e)
   }
@@ -164,7 +151,7 @@ const toggleMaximize = async () => {
 
 const quit = async () => {
   try {
-    await CloseWindow()
+    await windowApi.close()
   } catch (e) {
     console.error('关闭失败', e)
   }
@@ -173,7 +160,7 @@ const quit = async () => {
 /** 隐藏到系统托盘：窗口完全不可见，靠托盘图标左键唤回 */
 const hideToTray = async () => {
   try {
-    await HideWindow()
+    await windowApi.hide()
   } catch (e) {
     console.error('隐藏失败', e)
   }
@@ -190,8 +177,7 @@ const runAction = (action: Exclude<CloseAction, 'ask'>) => {
 }
 
 /**
- * 把系统鼠标指针**平滑**移到「确定」按钮中心（用户 2026-12-15 最新口径：
- * 默认选中「退出程序」，鼠标平滑移动到确定上）。
+ * 把系统鼠标指针**平滑**移到「确定」按钮中心（默认选中「退出程序」）。
  * 后端按窗口客户区物理尺寸映射坐标，并用 easeOutCubic 分步 SetCursorPos。
  */
 async function moveCursorToConfirm() {
@@ -205,7 +191,7 @@ async function moveCursorToConfirm() {
     const viewportW = window.innerWidth
     const viewportH = window.innerHeight
     const scale = window.devicePixelRatio || 1
-    void MoveCursorToWindowPoint(x, y, viewportW, viewportH, scale).catch((err) => {
+    void windowApi.moveCursorToPoint(x, y, viewportW, viewportH, scale).catch((err) => {
       console.error('移动鼠标到确定按钮失败', err)
     })
   })
@@ -259,7 +245,7 @@ const onKeydown = (e: KeyboardEvent) => {
 
 onMounted(async () => {
   try {
-    isMaximised.value = await IsWindowMaximised()
+    isMaximised.value = await windowApi.isMaximised()
   } catch (e) {
     console.error('获取窗口状态失败', e)
   }
@@ -283,7 +269,7 @@ onBeforeUnmount(() => {
   --n-color: var(--color-danger);
 }
 
-/* ===== 退出确认遮罩 + 全宽长条（2026-12-15 按参考图重排） ===== */
+/* ===== 退出确认遮罩 + 全宽长条 ===== */
 .exit-overlay {
   position: fixed;
   inset: 0;

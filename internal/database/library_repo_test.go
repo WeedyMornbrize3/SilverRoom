@@ -1,13 +1,13 @@
 // internal/database/library_repo_test.go
 //
-// 游戏库仓储层的测试。为什么这些用例不可省：表是**惰性创建**的（启动时不建，
-// 第一次读写才建），意味着「表还不存在」是一个经常出现的正常状态。用户明确提醒过
-// 「使用表时可能会导致数据库异常」，所以这里重点覆盖：
+// 游戏库仓储层的测试：表是**惰性创建**的（启动时不建，第一次读写才建），
+// 「表还不存在」是一个经常出现的正常状态，重点覆盖：
 //
 //  1. 全新库里先**读**、先**删**（表尚不存在）不能报错；
 //  2. 多个 goroutine 同时首次使用（并发 CREATE TABLE IF NOT EXISTS）不能炸；
 //  3. 重复入库不会产生重复行，且不会把已下载的封面指针覆盖掉；
 //  4. 来源（source）隔离：同一个编号在不同来源下是两条独立记录。
+
 package database
 
 import (
@@ -429,7 +429,7 @@ func TestEnsureLibraryColumns_MigratesOldTable(t *testing.T) {
 	s := newTestService(t)
 	ctx := context.Background()
 
-	// 手工建一张旧版结构的表（除 game_path 外的列都在，模拟 2026-11 之前的库文件）
+	// 手工建一张旧结构的表（缺 game_path / launch_mode 等新列）
 	oldSchema := `CREATE TABLE library_works (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		source TEXT NOT NULL DEFAULT 'dlsite',
@@ -475,7 +475,7 @@ func TestEnsureLibraryColumns_MigratesOldTable(t *testing.T) {
 		t.Fatalf("旧库迁移后位置不对，实际 %q", got)
 	}
 
-	// 启动方式是 2026-11-23 新增的列：旧库同样要在读写前补上
+	// launch_mode 是后补的列：旧库同样要在读写前补上
 	if err := s.SetLaunchMode(ctx, SourceDLsite, work.WorkID, LaunchModeSteam); err != nil {
 		t.Fatalf("旧库写启动方式失败（迁移没生效？）: %v", err)
 	}
@@ -546,9 +546,9 @@ func TestSetLaunchMode_RequiresLibraryWork(t *testing.T) {
 	}
 }
 
-// ===== 游玩状态（library_works.play_status，2026-12-03） =====
+// ===== 游玩状态（library_works.play_status） =====
 
-// 默认值：入库时不指定状态就是「想玩」（用户要求「必须选一个」）。
+// 默认值：入库时不指定状态就是「想玩」（状态必须选一个）。
 func TestPlayStatus_DefaultsToWishlist(t *testing.T) {
 	s := newTestService(t)
 	ctx := context.Background()
@@ -657,7 +657,7 @@ func TestEnsureLibraryColumns_MigratesPlayStatus(t *testing.T) {
 	s := newTestService(t)
 	ctx := context.Background()
 
-	// 旧版结构：除 play_status 外的列都在（模拟 2026-12-03 之前的库文件）
+	// 旧结构：缺 play_status 等新列
 	oldSchema := `CREATE TABLE library_works (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		source TEXT NOT NULL DEFAULT 'dlsite',
@@ -717,22 +717,20 @@ func TestEnsureLibraryColumns_MigratesPlayStatus(t *testing.T) {
 
 // ===== 网上评分的本地自然日节流列（library_works.web_rating_checked_day）=====
 //
-// 这一列是 2026-12-10 为保证「Steam 好评率同一自然日只成功查一次」而加的：
-// 存「上次成功查到好评率的本地日期」。
+// 这一列为保证「Steam 好评率同一自然日只成功查一次」而存在：存上次成功查到好评率的本地日期。
 //
 // 为什么两件事都要测：
-//  1. 旧库迁移 —— 老库文件里根本没有这一列，而 ensureLibraryTables 只在读写前
-//     补列一次；补不出来就等于节流对老用户完全失效（每次刷新都打 GetItems）。
+//  1. 旧库迁移 —— 老库没有这一列，ensureLibraryTables 只在读写前补列一次；
+//     补不出来就等于节流对老库完全失效（每次刷新都打 GetItems）。
 //  2. Upsert 的覆盖语义 —— web_rating 有「只有新值 > 0 才覆盖」的 CASE 保护，
-//     新列必须沿用同一条思路（空日期不能把库里的日期冲掉），否则一次用旧
-//     raw_json 的重新入库就把「今天已经查过」抹掉了。
+//     新列必须沿用同一条思路（空日期不能把库里的日期冲掉），否则一次用旧 raw_json 的重新入库就把「今天已经查过」抹掉了。
 
 // 旧库（还没有 web_rating_checked_day）要先能补列，补完能写能读。
 func TestEnsureLibraryColumns_MigratesWebRatingCheckedDay(t *testing.T) {
 	s := newTestService(t)
 	ctx := context.Background()
 
-	// 旧版结构：有评分三列、但没有 web_rating_checked_day（模拟 2026-12-10 之前的库）
+	// 旧结构：有评分三列、但没有 web_rating_checked_day
 	oldSchema := `CREATE TABLE library_works (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		source TEXT NOT NULL DEFAULT 'dlsite',

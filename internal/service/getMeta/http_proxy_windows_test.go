@@ -1,5 +1,8 @@
 //go:build windows
 
+// internal/service/getMeta/http_proxy_windows_test.go
+// Windows 系统代理解析测试：ProxyServer 按协议选择、ProxyOverride 匹配规则。
+
 package getmeta
 
 import (

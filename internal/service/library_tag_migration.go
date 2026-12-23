@@ -1,11 +1,10 @@
 // internal/service/library_tag_migration.go
 //
-// #60 历史数据迁移（2026-12-20）：
-//
-//	· VNDB 作品：raw_json.tags / raw_json.vndb.tags 的英文标签统一翻成中文并去重；
-//	· Steam 作品：raw_json.tags 里过滤掉控制器支持 / Steam 云 / 成就等商店功能标签。
-//
+// 历史标签迁移：
+//   - VNDB 作品：raw_json.tags / raw_json.vndb.tags 的英文标签统一翻成中文并去重；
+//   - Steam 作品：raw_json.tags 里过滤掉控制器支持 / Steam 云 / 成就等商店功能标签。
 // 新入库的作品在抓取阶段就按同一口径处理，这里只处理升级前已经在库里的记录。
+
 package service
 
 import (
@@ -19,8 +18,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// ServiceStartup 在数据库服务之后启动（main.go 的注册顺序），此时连接已打开：
-// 做一次历史标签迁移（#60）。失败只打日志，不阻断应用启动。
+// ServiceStartup 在数据库服务之后启动（main.go 的注册顺序），此时数据库连接已打开：
+// 做一次历史标签迁移；失败只打日志，不阻断应用启动。
 func (s *LibraryService) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
 	if err := s.MigrateLegacyTags(ctx); err != nil {
 		log.Printf("迁移历史标签失败（不影响使用）: %v", err)

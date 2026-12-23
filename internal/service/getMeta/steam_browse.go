@@ -1,19 +1,9 @@
 // internal/service/getMeta/steam_browse.go
 //
-// Steam 的「第二套接口」（2026-11-22 接入，接口清单见 doc/steam-api.md）：
-//
-//   - IStoreBrowseService/GetItems：一次拿一批 appid 的**用户标签**（tagid + 权重）与
-//     **评价汇总**。appdetails 的 genres/categories 只是商店分类，不是玩家打的标签，
-//     所以 Steam 的 tags 改由这里出（用户要求「tag 的获取尝试使用别的接口」）。
-//   - IStoreService/GetMostPopularTags：tagid → 中文名（GetItems 只给 id）。进程内缓存 24h。
-//   - store.steampowered.com/api/storesearch：按名字搜 appid。两条用途：
-//     ① 游戏库「手动搜索」可以切到 Steam 来源；
-//     ② 扫描「按文件夹名」时，先拿文件夹名来猜 appid（Steam 源原本只能靠 appmanifest，
-//     即"必须已安装"才能识别）。
-//   - ISteamNews / ISteamUserStats：/works 的「Steam 动态」（公告 + 在线人数）。
-//
-// 这几个接口都有"会变"的风险（GetItems 的 key 文档写必填、匿名实际可用），
-// 所以每个调用都允许单独失败：拿不到就退回原来的行为，绝不因此让整条抓取链失败。
+// Steam 辅助接口：GetItems（玩家标签 + 评价汇总）、GetMostPopularTags（标签中文名）、
+// storesearch（按名字搜 appid）、Steam 动态（公告 + 在线人数）；接口清单见 doc/steam-api.md。
+// 注意：各接口独立失败只降级，不影响主抓取链。
+
 package getmeta
 
 import (
@@ -35,7 +25,7 @@ import (
 const (
 	// steamTagCacheTTL 标签字典的有效期：内容是"最热门标签"的名字表，一天足够了。
 	steamTagCacheTTL = 24 * time.Hour
-	// steamBrowseBatch GetItems 批量上限。实测 100 个 id 能一次拿完，按 100 切批。
+	// steamBrowseBatch GetItems 批量上限：100 个 id 可一次取回，按 100 切批。
 	steamBrowseBatch = 100
 	// steamSearchLimit storesearch 单次最多返回 10 条（服务端硬限制，没有分页参数）。
 	steamSearchLimit = 10
@@ -262,7 +252,7 @@ func mergeSteamTags(primary, base []string) []string {
 }
 
 // enrichSteamWork 用 GetItems 补两样东西：真实的玩家标签、评价汇总。
-// **任何一步失败都只是"少一点信息"**，不返回错误 —— 详情已经抓到了，不该因此报错。
+// 任何一步失败都只是"少一点信息"，不返回错误。
 func (s *MetaService) enrichSteamWork(ctx context.Context, appID string, work map[string]any) {
 	items, err := s.fetchSteamBrowse(ctx, []string{appID})
 	if err != nil || len(items) == 0 {
@@ -271,7 +261,7 @@ func (s *MetaService) enrichSteamWork(ctx context.Context, appID string, work ma
 	}
 	item := items[0]
 
-	// ① 标签：玩家标签在前，原来的「分类/类型/开发商/发行商」在后
+	// ① 标签：玩家标签在前，「分类/类型/开发商/发行商」在后
 	if userTags := steamUserTags(item, s.steamTagNames(ctx)); len(userTags) > 0 {
 		base := stringSlice(work["tags"])
 		work["tags"] = mergeSteamTags(userTags, base)
@@ -298,7 +288,7 @@ func (s *MetaService) enrichSteamWork(ctx context.Context, appID string, work ma
 		}
 	}
 
-	// ③ 原始 GetItems 数据留一份：作品界面以后要展示截图/价格等，不用重抓
+	// ③ 原始 GetItems 数据留一份：作品界面展示截图/价格等无需重抓
 	rawMap := map[string]any{}
 	if blob, err := json.Marshal(item); err == nil {
 		_ = json.Unmarshal(blob, &rawMap)
@@ -386,13 +376,9 @@ func formatSteamPrice(currency string, cents int64) string {
 	return symbol + text
 }
 
-// MatchSteamApp 用**文件夹名**去 Steam 商店猜一个 appid（扫描「按文件夹名」用）。
-//
-// 为什么要猜：Steam 源原本只能靠 appmanifest（= 必须已安装）识别；用户拿来的
-// 游戏文件夹往往叫「黑神话悟空」「ULTRAKILL v1.0」，和商店名不完全一样。
-//
+// MatchSteamApp 用文件夹名去 Steam 商店猜一个 appid（扫描「按文件夹名」用）。
 // 做法：清洗文件夹名 → 商店搜索 → 按"归一化后完全一致 > 编辑距离相似度"打分。
-// 搜索词太长时逐级截短重试（Steam 的搜索是按词的："黑神话悟空" 0 条、"黑神话" 9 条）。
+// 搜索词太长时逐级截短重试（Steam 搜索按词匹配）。
 func (s *MetaService) MatchSteamApp(ctx context.Context, folderName string) (*steamSearchItem, error) {
 	cleaned := steamFolderQuery(folderName)
 	if cleaned == "" {
@@ -538,12 +524,9 @@ func pickSteamCandidate(folderNorm string, items []steamSearchItem) (*steamSearc
 	return best, bestScore
 }
 
-// steamNameScore 完全一致给 2 分；否则按**编辑距离相似度**给 0~1。
+// steamNameScore 完全一致给 2 分；否则按编辑距离相似度给 0~1。
 // 相似度 = 1 - 编辑距离 / 较长串长度；低于 steamNameFloor 的算"不像"，返回 0。
-//
-// 为什么不只比公共前缀（2026-11-23 改）：文件夹名和商店名常常差一两个字母 ——
-// 「demon root」vs「Demons Roots」、「黑神话悟」vs「黑神话：悟空」这类明明就是同一个游戏，
-// 按前缀占比却会判成 0，于是扫描「按文件夹名」时永远猜不到 Steam 源。
+// 注意：文件夹名与商店名常差一两个字母，只比公共前缀会把同一游戏判成 0 分。
 func steamNameScore(folderNorm, candidateNorm string) float64 {
 	if folderNorm == "" || candidateNorm == "" {
 		return 0
@@ -753,8 +736,7 @@ func stringSlice(value any) []string {
 
 // ===== 暴露给前端的包装（MetaApiService）=====
 
-// SearchSteamWorks 按名字搜索 Steam 商店，返回最多 10 个候选。
-// 游戏库「手动搜索」切到 Steam 来源时用（原来只能按 appid 取详情）。
+// SearchSteamWorks 按名字搜索 Steam 商店，返回最多 10 个候选；游戏库「手动搜索」切到 Steam 来源时用。
 func (s *MetaApiService) SearchSteamWorks(ctx context.Context, term string) (map[string]any, error) {
 	term = strings.TrimSpace(term)
 	if term == "" {
@@ -798,13 +780,9 @@ func (s *MetaApiService) FetchSteamStats(ctx context.Context, appID string) (map
 	return s.ensure().FetchSteamStats(ctx, appID)
 }
 
-// FetchSteamReviewSummary 只取「好评率 + 评测条数」（2026-12-03 入库时给游戏库
-// 缓存网上评分用）。只是 fetchSteamBrowse 的一层薄封装：
-// 入库 / 重新抓取时多这一次请求，把好评率存进 library_works.web_rating，
-// 这样列表页与详情页不用再联网也有分可显示。
-//
-// 拿不到（网络失败 / 该条目没有评价）时返回 ok=false，**不报错** —— 入库不该
-// 因为一个可选的评分字段失败。
+// FetchSteamReviewSummary 只取「好评率 + 评测条数」，供入库时缓存网上评分：
+// 好评率写入 library_works.web_rating，列表页与详情页不联网也有分可显示。
+// 拿不到（网络失败 / 该条目没有评价）时返回 ok=false，不报错：入库不因可选评分字段失败。
 func (s *MetaApiService) FetchSteamReviewSummary(ctx context.Context, appID string) (percent int, count int64, ok bool) {
 	appID = NormalizeSteamAppID(appID)
 	if appID == "" {

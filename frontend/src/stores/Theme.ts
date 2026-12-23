@@ -1,4 +1,5 @@
-// src/stores/Theme.ts
+// frontend/src/stores/Theme.ts
+// 主题状态：明暗模式、内置/自定义四色主题、命名主题与持久化（SQLite app_settings 为权威，localStorage 做启动缓存）。
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { ThemePalette, ThemePreset } from '../styles/themePresets'
@@ -20,7 +21,7 @@ export type ThemeMode = 'light' | 'dark' | 'system'
 /** 四色的四个槽位（与 ThemePalette 的字段一一对应） */
 export type PaletteKey = keyof ThemePalette
 
-/** 用户命名保存的一套自定义主题（明暗各一套四色，#62） */
+/** 用户命名保存的一套自定义主题（明暗各一套四色） */
 export interface CustomTheme extends CustomThemePalette {
   id: string
   name: string
@@ -38,7 +39,7 @@ const SETTINGS_KEY = 'ui.theme'
 
 /**
  * 把任意存下来的东西收敛成一套合法的四色。
- * 用户可能在 DevTools 里改坏了 localStorage / 数据库里是旧版本 —— 缺哪个槽位就用
+ * 用户可能在 DevTools 里改坏了 localStorage / 数据库里版本不一致 —— 缺哪个槽位就用
  * fallback 里同名的那个补上，绝不让半套颜色进到 theme.ts 的对比度计算里。
  */
 function sanitizePalette(raw: unknown, fallback: ThemePalette): ThemePalette {
@@ -119,7 +120,7 @@ export const useThemeStore = defineStore('theme', () => {
   const themeId = ref(getThemePreset(null).id)
   /** 当前自定义主题的四色（明暗各一套；与内置主题互不影响） */
   const customPalette = ref<CustomThemePalette>(readCustomPalette())
-  /** 用户命名保存的自定义主题列表（#62，进主题下拉框） */
+  /** 用户命名保存的自定义主题列表（进主题下拉框） */
   const customThemes = ref<CustomTheme[]>(readCustomThemes())
   /**
    * 系统偏好是否深色。
@@ -179,7 +180,7 @@ export const useThemeStore = defineStore('theme', () => {
     return `${effectiveTheme.value}:${themeId.value}:${p.bgPrimary}${p.bgSecondary}${p.bgTertiary}${p.brand}`
   })
 
-  // ===== 持久化（#62：SQLite app_settings 为权威，localStorage 做启动缓存）=====
+  // ===== 持久化（SQLite app_settings 为权威，localStorage 做启动缓存）=====
   let saveTimer: ReturnType<typeof setTimeout> | undefined
 
   function snapshot(): string {
@@ -248,11 +249,10 @@ export const useThemeStore = defineStore('theme', () => {
   /**
    * 改自定义四色里的某一个槽位（当前明暗那一套）。
    *
-   * 用户 2026-11-28：「主题配色由四色选择改为四色圆盘显示四种颜色，并提供自定义 rgb 选色」。
-   * 所以点开任一圆盘调色即进入自定义主题：先把当前生效的四色**整份抄成底板**
-   * （否则一调色就会从内置主题跳到一份过期/默认的自定义配色，观感很突兀），再改那一个槽位。
+   * 点开任一圆盘调色即进入自定义主题：先把当前生效的四色整份抄成底板
+   * （否则一调色就会从内置主题跳到一份过期/默认的自定义配色），再改那一个槽位。
    * 颜色非法（null / 半截输入）直接忽略，保持原值。
-   * 若当前是已保存的命名自定义主题，则直接改这套主题并持久化（#62）。
+   * 当前是已保存的命名自定义主题时直接改这套主题并持久化。
    */
   const setCustomColor = (key: PaletteKey, value: string | null) => {
     const normalized = normalizeHex(value)
@@ -324,7 +324,7 @@ export const useThemeStore = defineStore('theme', () => {
   }
 
   /**
-   * 把当前自定义四色保存成一套命名主题（#62 用户口径：「同时支持命名 加进下拉框」）。
+   * 把当前自定义四色保存成一套命名主题。
    * 保存后自动选中这套主题；空名字用「自定义主题 N」兜底。
    */
   const saveCustomTheme = (name: string): string => {
@@ -390,8 +390,8 @@ export const useThemeStore = defineStore('theme', () => {
   }
 
   /**
-   * 从数据库（app_settings.ui.theme）同步主题配置（#62）。
-   *   · 数据库还没有记录（升级首启）：把当前 localStorage 里的旧配置迁移进数据库；
+   * 从数据库（app_settings.ui.theme）同步主题配置。
+   *   · 数据库还没有记录（升级首启）：把当前 localStorage 里的配置迁移进数据库；
    *   · 有记录：以数据库为权威覆盖内存 + 回写 localStorage 缓存。
    */
   const syncFromDb = async () => {

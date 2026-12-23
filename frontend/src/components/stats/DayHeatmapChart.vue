@@ -1,41 +1,6 @@
 <!-- frontend/src/components/stats/DayHeatmapChart.vue
-     「单日运行时长」的热力图视图（2026-11-28 用户要求：
-     「单日运行时长界面 通过selector(在单日运行时长界面卡片内)可切换柱状图还是热力图
-     Heatmap naive ui」）。
-
-     与 DayDurationChart（柱状图）是同一份数据（stats.days）的两种视图：
-       · 柱状图看「哪天玩得久」，一眼比高低；
-       · 热力图看「这一段时间哪几天有玩、强度如何」，像 GitHub 贡献图，适合看连续性和空白。
-
-     为什么用 naive 的 n-heatmap 而不是 echarts 的热力图：
-       · 用户明确点名「Heatmap naive ui」—— 用 naive 内置组件，与全站控件观感一致，
-         滚动条、tooltip、配色都跟着 naive 主题走，不另起一套；
-       · n-heatmap 就是日历热力图（按天铺格），正好匹配「单日」这个粒度。
-
-     数据格式：n-heatmap 要 { timestamp: number, value?: number }（timestamp 是毫秒）；
-     后端给的是 { day: 'YYYY-MM-DD', seconds }。这里把 day 转成本地 0 点的 Date。
-
-     ===== 2026-12-05 用户口径：「数据统计热力图 没有数据记录的天保持显示
-           使用灰色方框 mix 属性与背景融合」+ 逐条确认的实现方案 =====
-       ① 铺格范围：**区间内每一天都有一格**（没记录的那天 value = 0，不再是"空缺"），
-          首周之前 / 末周之后的对齐空位也铺同一块灰，网格不留透明洞，像一张完整日历；
-       ② 灰色：**跟随主题的中性灰**（由 --color-text-tertiary 掺透明度得到，四色主题
-          与明暗切换自动适配，不写死灰值）；
-       ③ 融合：**半透明灰 + 混合模式**——浅色主题 multiply（在卡底上压暗一点）、
-          深色主题 screen（在卡底上提亮一点），保证两种明暗下都只是"比底色多一点"；
-       ④ 图例：**只显示 4 档强度，不含灰**（灰是"没有记录"，不属于强度色阶）。
-
-     为什么灰格用 minimumColor="var(--heatmap-zero)" 这个写法：
-       n-heatmap 里「value <= 0」的格子取 colors[0]（即 minimumColor），与有数据的格子
-       共用同一个 .n-heatmap-rect 类 —— 想只给灰格加 mix-blend-mode，只能靠"认出它"。
-       把颜色写成 `var(--heatmap-zero)` 后，内联样式就是稳定的
-       `--n-rect-color: var(--heatmap-zero)`，于是可以用属性选择器
-       `[style*="heatmap-zero"]` 精确命中灰格，而不会碰到品牌色格。
-       顺带的好处：灰值本身留在 CSS 变量里，换主题时不用 JS 重算。
-
-     配色：热力图表示「强度」，用品牌色阶（浅→深），随四色主题切换；
-     与饼图/名次榜那套独立的 5 色**不是一回事**（那是分类色，这是顺序色）。
--->
+     单日运行时长热力图：naive 的 n-heatmap 日历铺格，区间内每天一格，无记录天用主题灰格 + mix-blend 融进卡底。
+     关联：frontend/src/components/stats/DayDurationChart.vue（同数据的柱状视图）、frontend/src/components/stats/StatsDayDurationCard.vue 的视图切换；灰格选择器与配色见下方样式段。 -->
 <template>
   <div class="day-heatmap">
     <n-heatmap
@@ -50,7 +15,7 @@
       <template #tooltip="{ value, timestamp }">
         <span>{{ tooltipText(value, timestamp) }}</span>
       </template>
-      <!-- 图例（用户 2026-12-05：「图例只显示强度档，不含灰」）：
+      <!-- 图例（只显示强度档，不含灰）：
            自己排一遍，只放 4 档品牌色；naive 的默认图例会连最小档（=灰）一起列出来。
            复用 naive 的类名，尺寸/间距/文字色直接跟着 Heatmap 主题走，不再手写一套。 -->
       <template #indicator>
@@ -114,9 +79,8 @@ function timestampToDay(ts: number): string {
 /**
  * n-heatmap 的 data：**区间内每一天一格**。
  *
- * 2026-12-05 之前这里只喂「有时长」的天，于是没玩的日子整块消失，日历会断成一节一节；
- * naive 的 completeDataGaps 只会补「首条~末条之间」的洞，末尾之后的日子照样没有格子。
- * 现在逐天铺满，value 用秒（没记录就是 0），tooltip 里再格式化成"x 小时 x 分"。
+ * 逐天铺满，value 用秒（没记录就是 0），tooltip 里再格式化成"x 小时 x 分"。
+ * naive 的 completeDataGaps 只会补「首条~末条之间」的洞，末尾之后的日子需要这里补齐。
  *
  * 注意 naive 对 value === 0 的格子取最小色（= 我们给的灰），所以这里的 0 就是"没玩"，
  * 不是"有点玩但显示不出来"。
@@ -211,7 +175,7 @@ function tooltipText(value: number | null | undefined, timestamp: number): strin
   mix-blend-mode: multiply;
 }
 
-/* 深色主题：卡底本身就深，multiply 会把灰格压成"黑洞"；换成 screen 提亮一点点，
+/* 深色主题：卡底本身就深，multiply 会把灰格压成"黑洞"；用 screen 提亮一点点，
    语义一致（比底色多一点），明暗两边的观感才对称。 */
 [data-theme='dark'] .day-heatmap :deep(.n-heatmap-rect[style*='heatmap-zero']),
 [data-theme='dark'] .day-heatmap :deep(.n-heatmap__empty-cell) {

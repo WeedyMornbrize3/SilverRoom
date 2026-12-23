@@ -1,17 +1,9 @@
 // internal/service/scan/steam_resolve.go
 //
-// 「按 appid 找本机 Steam 游戏的安装文件夹」与「按英文游戏名匹配 common 下的文件夹」。
-//
-// Steam 没有 Web API 能给出本机安装目录：Steamworks SDK 的
-// ISteamApps::GetAppInstallDir 只能在自己的 Steam 游戏进程里调，不适合本应用。
-// 通用做法与 scan 包已有扫描逻辑一致：
-//  1. 注册表找 Steam 安装目录（steam_windows.go）；
-//  2. 顺着 libraryfolders.vdf 拿到所有库根；
-//  3. 读 `<库>\steamapps\appmanifest_<appid>.acf` 里的 `installdir`，
-//     拼成 `<库>\steamapps\common\<installdir>`。
-//
-// 兜底：有些条目 manifest 读不到/目录名与商店名不同，调用方可以先用 Steam 商店
-// 接口拿英文名，再用 FindSteamCommonFolderByName 在所有 common 目录里匹配。
+// 按 appid 找本机 Steam 游戏安装目录，或按英文名匹配 common 下的文件夹。
+// 流程：注册表找 Steam（steam_windows.go）→ 所有库根 → appmanifest 的 installdir；
+// 找不到时调用方可用 Steam 商店英文名走 FindSteamCommonFolderByName 兜底。
+
 package scan
 
 import (
@@ -22,9 +14,7 @@ import (
 )
 
 // ResolveSteamAppFolder 按 appid 找本机已安装的 Steam 游戏安装目录（绝对路径）。
-//
-// 只返回**真实存在**的目录；appid 非法 / 没装 Steam / 找不到 manifest / 目录不在都
-// 返回 false（不是错误 —— 调用方据此走英文名匹配或提示用户）。
+// 只返回真实存在的目录；appid 非法 / 没装 Steam / 找不到 manifest / 目录不在都返回 false。
 func ResolveSteamAppFolder(appID string) (string, bool) {
 	appID = strings.TrimSpace(appID)
 	if appID == "" || !isDigits(appID) {
@@ -46,12 +36,11 @@ func ResolveSteamAppFolder(appID string) (string, bool) {
 }
 
 // FindSteamCommonFolderByName 按游戏名（通常是 Steam 商店接口拿到的英文名）
-// 在全部 Steam 库的 `steamapps\common` 下匹配一级文件夹。
+// 在全部 Steam 库的 steamapps\\common 下匹配一级文件夹。
 //
 // 匹配顺序：
 //  1. 去空白后完全相等（忽略大小写）；
-//  2. 归一化后相等（只保留字母/数字并转小写）——例如商店英文名 "R.E.P.O." 对应
-//     common 下的 "REPO"，或带标点的名字与文件夹名对不上符号。
+//  2. 归一化后相等（只保留字母/数字并转小写），例如 "R.E.P.O." 对应 "REPO"。
 //
 // 只匹配真实存在的目录；没有命中返回 false。
 func FindSteamCommonFolderByName(name string) (string, bool) {

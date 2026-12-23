@@ -1,12 +1,6 @@
 // frontend/src/utils/dropdownMenu.ts
-// 统一下拉浮层的富行渲染（2026-12-15 用户要求：所有下拉浮层样式统一为
-// 图标 + 标题 + 说明双行，容器 ~300px 圆角卡片、跟随应用主题）。
-//
-// naive 的 DropdownOption 没有 description / menuIcon 这些业务字段，所以用
-// RichDropdownMeta 附加元数据，再由 renderRichDropdownRow 渲染 label 区域：
-//   - 外层 .n-dropdown-option-body / onClick 仍由 naive 负责（不碰 render-option，
-//     否则会替换掉承载点击逻辑的节点）；
-//   - 样式统一写在 styles/global.css 的 .app-dd-* 与 .n-dropdown-menu 覆盖里。
+// 统一下拉浮层的富行渲染：图标 + 标题 + 说明双行（约 300px 圆角卡片、跟随主题）。
+// 外层点击/容器由 naive 负责（不碰 render-option）；样式在 frontend/src/styles/global.css 的 .app-dd-* 与 .n-dropdown-menu。
 import { h, type VNodeChild } from 'vue'
 import type { DropdownOption } from 'naive-ui'
 

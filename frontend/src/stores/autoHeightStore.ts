@@ -1,27 +1,11 @@
 // frontend/src/stores/autoHeightStore.ts
-//
-// 高度自适应的展开/收起过渡（原 composables/useAutoHeight.ts，按项目约定搬进 stores）。
-//
-// 为什么放在 store 而不是 composables：
-// 本项目用 Pinia 管状态，约定「composables 目录不承载这类共享逻辑」，统一从 stores 取。
-// 这里没有业务状态，所以 store 只提供 duration（读 global.css 的 --motion-slow）
-// 与四个 <Transition> 钩子；它们被多处复用，写成一个 store 就只解析一次全局时长。
-//
-// CSS 无法过渡到 `height: auto`，所以必须在进入/离开时把高度显式测出来再动画。
-// 用法（配 Vue 内置 <Transition>）：
-//
-//   <Transition name="collapse" @enter="collapse.enter" @after-enter="collapse.afterEnter"
-//               @leave="collapse.leave" @after-leave="collapse.afterLeave">
-//     <div v-show="open">...</div>
-//   </Transition>
-//
-// 无障碍：`prefers-reduced-motion: reduce` 时由 global.css 把过渡时长压到 0.01ms，
-// 这里不做额外分支 —— 测出的高度在无过渡时也会被正确清除。
+// 高度自适应展开/收起过渡：提供 duration（读 global.css 的 --motion-slow）与四个 <Transition> 钩子。
+// CSS 无法过渡到 height: auto，进入/离开时显式测出高度再动画。
 
 import { defineStore } from 'pinia'
 import type { CSSProperties } from 'vue'
 
-/** 读全局动效时长；读不到时退回 280ms（不在这里写死第二个数字之外的值） */
+/** 读全局动效时长；读不到时退回 280ms */
 function readCollapseDuration(): number {
   if (typeof window === 'undefined') return 280
   const raw = getComputedStyle(document.documentElement).getPropertyValue('--motion-slow').trim()

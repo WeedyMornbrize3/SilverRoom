@@ -1,10 +1,6 @@
 // frontend/src/composables/useWorkPalette.ts
-// 作品详情页的动态配色（2026-12-19 从 views/WorksPage.vue 抽出，用户口径：
-// 「work去除玻璃反色 改用hikarinagi的动态配色 遮罩使用现有主题色统一色调」）。
-//
-// 流程：WorkHero 从 hero 图取平均色 → applyWorkPalette(rgb) → dynamicStyle 算出：
-//   --work-dyn-base / --work-dyn-bg / --work-dyn-card / --work-dyn-border
-// 页面底色 / 卡片底色 / 边框由动态主色与**当前主题色**混出，换明暗/四色主题时仍跟主题走。
+// 作品详情页的动态配色：WorkHero 取 hero 图平均色 → applyWorkPalette(rgb) → dynamicStyle 算 CSS 变量。
+// 页面底色 / 卡片底色 / 边框由动态主色与当前主题色混出，换明暗/四色主题时仍跟主题走。
 import { computed, ref } from 'vue'
 
 export interface WorkPaletteRgb {

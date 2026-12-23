@@ -1,27 +1,6 @@
 <!-- frontend/src/components/library/LibraryHeroCarousel.vue
-     游戏库顶部的「最近游玩」hero 轮播（2026-12-10 用户要求：
-       「library界面 header使用最近游玩的游戏 队列排序 显示队列顶部游戏
-         容量为5 header使用hero 圆角边框 左下角开始游戏
-         运行新游戏使用渐变更换hero图样 整体样式可以用轮播图 但不自动轮播」）。
-
-     问清后逐条落实的口径：
-       · 队列成员 = **按 last_launch_at 降序取前 5，没启动过的不进队列**（见 libraryStore.recentQueue）；
-       · 一次只显示一张（队列顶部那张），不是五张平铺；
-       · 手动切：左右箭头 + 底部小圆点，**不自动轮播**（没有任何计时器）；
-       · 「渐变换 hero」= 切换时用**渐变过渡**（crossfade），没有额外特效；
-         这里用 Vue 的 <Transition> 做 opacity 交叉淡入，并刻意不用左右位移 ——
-         位移会在宽幅 hero 上露出黑边，而渐隐渐现始终是满幅的。
-
-     为什么不用 naive 的 n-carousel：它自带 autoplay（用户明确不要）、
-     且要按住箭头/圆点样式去覆盖一大套内部结构。这里只有"一张图 + 两个箭头 + 几个点"，
-     十几个元素自己写反而更短、更好控（也不违反「优先用现有组件库」——
-     用户对轮播的唯一样式要求是"不自动 + 手切"，n-carousel 关掉 autoplay 后
-     仍要改它的箭头与指示器配色，收益为负）。
-
-     ⚠️ 圆角边框（用户要求「圆角边框」）：这里跟 /works 的 hero 是**相反**的口径 ——
-        /works 是满幅全屏 hero（用户明确要去掉 border 与圆角），
-        这里是游戏库里的一张卡片，圆角让它与下方网格里的小卡片同族。
--->
+     游戏库顶部「最近游玩」hero 轮播：按 last_launch_at 降序取前 5（见 libraryStore.recentQueue），一次只显示队列顶部一张，
+     左右箭头 + 圆点手动切换、不自动轮播；用 <Transition> 做 opacity 交叉淡入（不用位移，避免宽幅露黑边）；卡片圆角边框，与 /works 满幅 hero 相反。 -->
 <template>
   <section class="lib-hero">
     <!-- 队列为空（一次都没启动过游戏）：不画空轮播，直接说明白为什么没有 -->
@@ -49,13 +28,12 @@
           />
           <div v-else class="lib-hero-fallback" aria-hidden="true" />
 
-          <!-- 轻量主题色遮罩（2026-12-20 用户「为library界面hero添加遮罩 参考work界面hero遮罩」+ 选「只压左侧文字区」）：
-               只取 WorkHero.vue .work-hero-shade 的横向渐变（左侧压向主题页面底色 --color-bg-primary），
-               右侧图片区域保持原样；文字用 --color-text-on-hero 随主题反转（浅色主题深字、深色主题浅字）。 -->
+          <!-- 轻量主题色遮罩：只取 WorkHero.vue .work-hero-shade 的横向渐变（左侧压向 --color-bg-primary），
+               只压左侧文字区，右侧图片保持原样；文字用 --color-text-on-hero 随主题反转。 -->
           <div class="lib-hero-shade" aria-hidden="true" />
         </div>
 
-        <!-- 左下角：作品名 + 一行元信息 + 开始游戏（用户：「左下角开始游戏」） -->
+        <!-- 左下角：作品名 + 一行元信息 + 开始游戏 -->
         <div class="lib-hero-body">
           <p class="lib-hero-kicker">
             <SourceIcon :source="current.source" :size="13" />
@@ -79,16 +57,11 @@
           </n-button>
         </div>
 
-        <!-- 2026-12-19 Hikarinagi 风格适配：右侧 2:3 竖版封面（浮在 hero 上，16px 圆角） -->
+        <!-- 右侧 2:3 竖版封面（浮在 hero 上，16px 圆角） -->
         <div v-if="currentCover" class="lib-hero-cover">
           <img :src="currentCover" alt="" draggable="false" referrerpolicy="no-referrer" />
         </div>
 
-        <!-- 右上角那颗「最近第 N 个」胶囊**已删**（2026-12-13 用户要求
-             「library界面 hero右上角胶囊图标及其内容删去」）。
-             序号这件事没有被丢掉：左下角的小字里还有「上次启动 …」，
-             底部圆点也仍然表达"第几个"，所以删掉它只是少了一层压在画面上、
-             还遮住 hero 右上的装饰，不影响用户判断自己看的是队列里哪一张。 -->
       </div>
     </Transition>
 
@@ -140,15 +113,12 @@ const index = ref(0)
 const launching = ref(false)
 
 /**
- * 当前这张的运行状态（2026-12-10 用户：「library hero的开始游戏检查游戏运行状态
- * 可以复用work界面开始游戏btn逻辑」）。
- *
- * 复用的是什么：WorkDownloadButton 里那三条判据 ——
- *   · running         → 按钮显示「运行中」并禁用（防重复启动）；
- *   · launchBlocked   → exe 方式且记录了路径、但文件已不在 → 禁用并提示换位置；
- *   · !gamePath       → 不拦（第一次点会弹选择框）。
- * 这里不直接复用组件（那是"入库/启动"复合按钮，还带入库态与启动方式下拉），
- * 只把它的判断口径搬过来，服务状态来自 gameApi.status（与 /works 同一个后端方法）。
+ * 当前这张的运行状态，判据与 WorkDownloadButton 一致：
+ *   - running → 按钮显示「运行中」并禁用（防重复启动）；
+ *   - launchBlocked → exe 方式记录了路径但文件已不在 → 禁用并提示换位置；
+ *   - !gamePath → 不拦（第一次点会弹选择框）。
+ * 不直接复用组件（那是入库/启动复合按钮，还带入库态与启动方式下拉），只复用判断口径；
+ * 状态来自 gameApi.status（与 /works 同一个后端方法）。
  */
 const status = ref<GameStatus | null>(null)
 /** 状态查询进行中（切换轮播时的那一瞬；不铺 loading，避免按钮闪成转圈） */
@@ -186,7 +156,7 @@ const launchText = computed(() =>
   launching.value ? '启动中…' : running.value ? '运行中' : '开始游戏',
 )
 
-/** 按钮图标：运行中换成"活动"图标（与 WorkDownloadButton 同一口径） */
+/** 按钮图标：运行中显示"活动"图标（与 WorkDownloadButton 同一口径） */
 const launchIcon = computed(() => (running.value ? 'i-lucide-activity' : 'i-lucide-play'))
 
 /** 悬停提示：告诉用户这次点下去会用哪个程序 / 为什么点不了 */
@@ -217,7 +187,7 @@ async function refreshStatus() {
   statusLoading.value = true
   try {
     const next = await gameApi.status(work.workId, work.source as LibrarySource)
-    // 异步回来时用户可能已经切到下一张了：只认还停在原来那张的结果
+    // 异步回来时用户可能已经切到下一张了：只认还停在同一张的结果
     if (`${current.value.source}:${current.value.workId}` === target) status.value = next
   } catch {
     status.value = null
@@ -283,7 +253,7 @@ function formatLaunchTime(raw?: string): string {
   return `${mo}-${dd} ${hh}:${mm}`
 }
 
-/** 右侧竖版封面（游戏库卡片同一张 cover；2026-12-19 Hikarinagi 风格适配） */
+/** 右侧竖版封面（游戏库卡片同一张 cover） */
 const currentCover = computed(() => {
   const work = current.value
   if (!work) return ''
@@ -305,9 +275,8 @@ function next() {
 }
 
 /**
- * 队列变了（启动了新游戏 / 删了某款 / 换库）时把下标收回 0：
- * 用户要的是「显示队列顶部游戏」，所以任何时候队列刷新都应回到顶部，
- * 而不是停在一个可能已经不在队列里的位置。
+ * 队列变了（启动了新游戏 / 删了某款 / 换库）时把下标收回 0：任何时候队列刷新都应
+ * 显示队列顶部游戏，而不是停在一个可能已经不在队列里的位置。
  */
 watch(
   () => queue.value.map((item) => `${item.source}:${item.workId}`).join('|'),
@@ -328,16 +297,9 @@ watch(index, () => {
 })
 
 /**
- * 运行状态轮询（2026-12-13 修用户报的 bug：启动后按钮不变成「启动中/运行中」，
- * 只有切换 router 重新挂载才更新）。
- *
- * 原来这里只有「队列变 / 换张 / 启动完」三个时刻各查一次，之后无人再问 ——
- * 而游戏进程真正跑起来要几秒（Steam 方式还要等客户端拉起），那一次查询回来说没在跑，
- * 按钮就永远停在「开始游戏」。现在与 /works 共用同一个 composable：
- * 5 秒轮询 + 窗口 focus 刷新 + 启动后 800ms/2.5s/5s 三次补查。
- *
- * 队列为空（一次都没启动过）时 enabled 返回 false：那 5 秒一次的请求没有对象可查，
- * 纯白耗 IPC。
+ * 运行状态轮询：与 /works 共用 useGameStatusPolling（5 秒轮询 + 窗口 focus 刷新 +
+ * 启动后 800ms/2.5s/5s 三次补查），否则启动后按钮不会变成「启动中 / 运行中」。
+ * 队列为空时 enabled 返回 false，避免没有对象可查的请求空耗 IPC。
  */
 const polling = useGameStatusPolling(() => refreshStatus(), {
   enabled: () => Boolean(current.value),
@@ -399,8 +361,8 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-/* ===== 最近游玩轮播（2026-12-19 适配 Hikarinagi 参考风格）=====
-   全幅横幅（高度随窗口/内容区自适应）+ 左侧叠层信息（来源/上次启动/标题/开始游戏）+
+/* ===== 最近游玩轮播 =====
+   全幅横幅（高度随窗口 / 内容区自适应）+ 左侧叠层信息（来源 / 上次启动 / 标题 / 开始游戏）+
    右侧 2:3 竖版封面；左侧轻量主题色遮罩（.lib-hero-shade，只压文字区，公式取自 work hero 横向渐变）；
    hero 文字用 --color-text-on-hero 随主题反转。
    圆角 16px、胶囊主按钮（与全局 naiveTheme 的 16px 卡片 / 999px 按钮一致）。 */
@@ -442,8 +404,8 @@ onMounted(async () => {
   background: linear-gradient(160deg, var(--color-bg-secondary), var(--color-bg-tertiary));
 }
 
-/* 轻量遮罩：只保留 WorkHero.vue .work-hero-shade 的横向渐变（左 84%→52%→12%→透明），
-   只压左侧文字区，右侧图片不被压暗；不使用纵向渐变，hero 卡片底部保持原样。
+/* 轻量遮罩：取 WorkHero.vue .work-hero-shade 的横向渐变（左 84%→52%→12%→透明），
+   只压左侧文字区，右侧图片不被压暗；不使用纵向渐变。
    z-index 1：压在图片（0）之上、信息/封面/箭头/圆点（2/3）之下。 */
 .lib-hero-shade {
   position: absolute;

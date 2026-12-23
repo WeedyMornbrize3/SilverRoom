@@ -1,3 +1,7 @@
+// internal/service/screenshot/thumb_test.go
+//
+// 缩略图测试：等比缩放、JPEG data URL 输出、按 mtime/size 变化的缓存失效。
+
 package screenshot
 
 import (

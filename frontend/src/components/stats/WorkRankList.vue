@@ -1,14 +1,6 @@
 <!-- frontend/src/components/stats/WorkRankList.vue
-     「名次统计」：按时长降序的作品榜（2026-11-28 用户要求「名次统计」）。
-
-     为什么不用 n-data-table：
-       · 这里只有 4 列、10 行，且要做"名次徽章 + 时长占比条"这种定制单元格；
-         n-data-table 的列渲染函数反而更长，还得处理它自己的加载态与空态。
-       · 全站骨架/空态统一走 n-skeleton / n-empty，自己排一遍更容易与其它卡片一致。
-
-     名次前三名给金/银/铜的强调色，其余用普通序号 —— 只用文字颜色区分，
-     不加背景块（用户 2026-11-28 的视觉口径：破坏性之外不铺色块，靠文字与线区分层级）。
--->
+     名次统计：按时长降序的作品榜，前三名金银铜强调（只用文字颜色区分，不铺背景块），行可点击跳详情。
+     刷新（loading true→false）时逐条错峰入场；关联：frontend/src/components/stats/WorkSharePieChart.vue、frontend/src/stores/libraryStore.ts（封面缓存）。 -->
 <template>
   <div class="flex flex-col">
     <!-- 加载中：铺行骨架（与真实行同高，避免加载完页面跳一下） -->
@@ -34,8 +26,7 @@
         <!-- 名次徽章：1-3 名给金/银/铜，其余是灰色序号 -->
         <span class="rank-badge" :class="rankClass(index)" aria-hidden="true">{{ index + 1 }}</span>
 
-        <!-- 2:3 小封面：从吸顶 tab 条左侧移到排名行（2026-12-19 用户要求），
-             数据复用游戏库本地封面缓存；拿不到就显示占位图标。 -->
+        <!-- 2:3 小封面：数据复用游戏库本地封面缓存；拿不到就显示占位图标。 -->
         <span class="rank-cover" aria-hidden="true">
           <img
             v-if="coverOf(item)"
@@ -75,7 +66,7 @@
       </button>
     </template>
 
-    <!-- 空态：只在**加载完成后**才出现（用户口径） -->
+    <!-- 空态：只在**加载完成后**才出现 -->
     <p v-else class="m-0 py-6 text-center text-xs text-tertiary">这段时间还没有游玩记录。</p>
   </div>
 </template>
@@ -108,7 +99,7 @@ const emit = defineEmits<{
 }>()
 
 /**
- * 刷新动画（#92）：每次「加载结束」（loading true→false）自增一次，
+ * 刷新动画：每次「加载结束」（loading true→false）自增一次，
  * 用作排名行的 key 与入场类——行会重新挂载并逐条淡入上移（30ms/行，封顶 9 行延迟）。
  * 首次挂载时若已有数据也播一次；reduced-motion 由 CSS 关闭动画。
  */
@@ -167,7 +158,7 @@ function lastPlayedText(raw: string): string {
 </script>
 
 <style scoped>
-/* 一行名次：与 TODO 行同一套紧凑口径（py-2 + 行间 1px 分隔线） */
+/* 一行名次：与待办行同一套紧凑口径（py-2 + 行间 1px 分隔线） */
 .rank-row {
   display: flex;
   align-items: center;
@@ -231,7 +222,7 @@ function lastPlayedText(raw: string): string {
   border-top: 1px solid var(--color-border-light);
 }
 
-/* 2:3 小封面（约 40×60）：与吸顶 tab 条原来的迷你封面同一口径，圆角 6px */
+/* 2:3 小封面（约 40×60）：圆角 6px */
 .rank-cover {
   display: flex;
   align-items: center;

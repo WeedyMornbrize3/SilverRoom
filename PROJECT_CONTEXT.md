@@ -2,7 +2,8 @@
 
 > 用途：给**另一个工作区 / 另一个 agent 会话**快速加载本项目现状，避免重新通读源码。
 > 只记「现在是什么样 + 关键口径 + 踩过的坑」；逐函数行号速查见 `doc/`（部分旧文档可能略滞后，以源码为准）。
-> `doc/` 其他文件：`backend.md`、`frontend.md`、`styles.md`、`conventions.md`、`steam-api.md`。
+> `doc/` 其他文件：`backend.md`、`frontend.md`、`styles.md`、`conventions.md`、`steam-api.md`、`code-standards.md`。
+> 代码规范（注释 / 结构 / 命名 / 声明与实现）以 `doc/code-standards.md` 为准。
 > 本文件在 2026-12-19 做了一轮大整理后重写（旧的长版 §0.x 决策日志已合并精炼）。
 
 ---
@@ -35,19 +36,23 @@ Wails v3 (Go) + Vue 3 + Pinia + UnoCSS + naive-ui + 本地 SQLite 的 Windows �
 
 ```
 SilverRoom/
-├── main.go                  入口：注册 Window/Todo/SQLite/MetaApi/Library/Scan/Dialog/Game/Stats 服务、embed frontend/dist
+├── main.go                  入口：注册 Window/Todo/SQLite/MetaApi/Library/Scan/Dialog/Game/Screenshot/Stats/Save/Settings 服务、embed frontend/dist
 ├── Taskfile.yml / build/    构建任务与资源（只保留 Windows；build/darwin 仅 .gitkeep 占位）
 ├── internal/
-│   ├── model/               todo.go、library.go、play_stats.go
-│   ├── database/            sql_service.go（Todo/统计/通用 SQLite）、library_repo.go、stats_repo.go（含各自测试）
+│   ├── model/               todo.go、library.go、play_stats.go、save_path.go
+│   ├── database/            sql_service.go（Todo/统计/通用 SQLite）、library_repo.go、stats_repo.go、save_repo.go、settings_repo.go（含各自测试）
 │   └── service/
+│       ├── *_api.go         各 Wails 服务的对外接口声明 + 编译期断言（如 library_api.go、todo_api.go）
+│       ├── errors.go        ErrNotImplemented 等 sentinel error
 │       ├── todo_service.go / window_service.go / dialog_service.go
 │       ├── library_service.go（Fetch 只读缓存优先 / Store 唯一写库 / UpdateMeta 补丁 / Supplements 多源补缺 / EnsureWorkImages 自动补封面 / GetFavorite·SetFavorite 占位）
 │       ├── cover_backfill.go / cover_fallback.go / hero_image.go / work_image.go / image_file_names.go
-│       ├── getMeta/         sources.go（SourceAdapter 注册表）+ getFromDlsite.go / getFromSteam.go / vndb.go / steam_browse.go / cover_store.go
+│       ├── getMeta/         sources.go（SourceAdapter 注册表）+ getFromDlsite.go / getFromSteam.go / vndb.go / bangumi.go / hikarinagi.go / steam_browse.go / cover_store.go / source_auth.go + http_proxy*.go
 │       ├── scan/            scan.go / scan_depth.go（一级/按层 N/无限递归）/ steam*.go
 │       ├── game/            game_service.go / play_time.go / launch* / process* / open_folder*
-│       └── stats/           stats_service.go（日桶 + 会话统计）
+│       ├── stats/           stats_service.go（日桶 + 会话统计）
+│       ├── save/            detect.go / save_service.go
+│       └── screenshot/      service.go / capture_logic.go / files.go / hotkey_windows.go / thumb.go / tracking.go
 ├── frontend/
 │   ├── src/                 见下
 │   ├── bindings/            Wails 自动生成，勿手改（gitignore）
@@ -70,8 +75,9 @@ views/                          页面只排布：
   HomePage / TodoPage / SettingPage / LibraryPage / WorksPage / StatsPage
 stores/                         Pinia 唯一状态层：App / Sidebar / Theme / autoHeightStore /
                                 todoStore / metaStore / libraryStore / scanStore / statsStore / workPlayStatsStore
-services/                       唯一 Wails 入口：todoService / metaService / libraryService /
-                                scanService / gameService / statsService；sources.ts = LIBRARY_SOURCES + sourceMeta/sourceLabelOf
+services/                       唯一 Wails 入口：<domain>Service.ts 声明（类型 + XxxApi 接口 + 再导出）
+                                + <domain>Service.impl.ts 实现（todo / meta / library / scan / game / stats / save /
+                                screenshot / settings / windowService）；sources.ts = LIBRARY_SOURCES + sourceMeta/sourceLabelOf
 composables/                    useLibraryFilter（筛选状态+算法+localStorage）、useLibrarySearch（1.5s 防抖/回车/清空同步）、
                                 useGameStatusPolling（5s 轮询）、useResizeObserver、useWorkPalette、useWorkHeroImage、useWorkInfo
 components/

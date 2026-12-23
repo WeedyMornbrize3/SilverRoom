@@ -1,26 +1,6 @@
 <!-- frontend/src/views/LibraryPage.vue
-     游戏库（/library）：把"抓过的作品"当成一个可浏览的收藏夹。
-     交互（用户明确要求）：
-       - 封面横向排列成网格；
-       - 名称平时不占地方，鼠标悬停时用半透明面板从下往上淡入；
-       - 点封面进入「作品库」详情页（/works，复用原页面，点谁就加载谁）；
-       - **卡片上没有任何操作按钮**（用户 2026-11-23 要求）：删除等操作只在
-         「批量操作」模式下的操作栏里出现；
-       - **「添加游戏」入口在顶部工具条**（2026-12-14 起原「游戏库」标题卡片整张删掉），
-         点它弹出「添加游戏」窗（扫描添加 / 手动搜索）。
-     数据全来自本地库（stores/libraryStore.ts → libraryApi.list），列表本身不发网络请求，
-     断网也能看；封面是后端读文件转成的 base64 data URL（WebView 里一定显示得出来）。
-
-     2026-12-19 拆分：本页只负责排布与状态编排，以下是拆出去的部件：
-       · components/library/LibraryToolbar.vue      顶部工具条（搜索 / 数量 / 刷新 / 批量 / 筛选 / 添加游戏）
-       · components/library/LibraryGrid.vue         封面网格 + 骨架屏 + 两种空态
-       · components/library/LibraryCard.vue         单张封面卡片（水纹 / 批量勾选）
-       · components/library/LibraryBatchBar.vue     右侧批量操作长条（Teleport 到 body，自己定位）
-       · components/library/LibraryAddGameModal.vue 添加游戏弹窗（扫描 / 手动搜索）
-       · components/library/LibraryContextMenu.vue  封面右键菜单
-       · components/library/LibraryFilterDrawer.vue 筛选抽屉
-       · composables/useLibrarySearch.ts            库内搜索框的防抖 / 同步
-       · composables/useLibraryFilter.ts            筛选/排序条件与算法 -->
+     游戏库页面（/library）：编排顶部工具条、封面网格、批量操作、右键菜单与筛选抽屉，数据来自本地库（断网可看）。
+     子组件与 composable 见 frontend/src/components/library/ 与 frontend/src/composables/useLibraryFilter.ts、useLibrarySearch.ts。 -->
 <template>
   <div
     v-scroll-fade
@@ -28,14 +8,14 @@
     class="lib-page scroll-fade w-full mx-auto h-full min-h-0 overflow-y-auto scrollbar-theme select-text"
   >
     <div class="lib-body flex flex-col gap-4 pb-2 pr-2">
-      <!-- ── 最近游玩队列（2026-12-10 用户要求：「library界面 header使用最近游玩的游戏
-           队列排序 显示队列顶部游戏 容量为5 header使用hero 圆角边框 左下角开始游戏」）。
-           hero 图像在游戏库最顶部，是整页的 header。队列为空时组件自己显示说明。 -->
+      <!-- ── 最近游玩队列：hero 作为游戏库顶部 header，按队列排序显示队列顶部游戏，容量为 5，
+           左下角开始游戏；队列为空时组件自己显示说明。 -->
       <LibraryHeroCarousel />
 
-      <!-- ── 顶部工具条（2026-12-14 重构）────────────────────────────────────────
+      <!-- ── 顶部工具条 ────────────────────────────────────────────────────────
            左侧：搜索框 + 数量小字；右侧：刷新 / 批量操作 / 筛选 / 「添加游戏」下拉。
-           进入批量模式后，数量小字换成「已选 N 款」，「批量操作」换成「退出批量」。 -->
+           进入批量模式后，数量小字换成「已选 N 款」，「批量操作」换成「退出批量」。
+           「添加游戏」入口在顶部工具条，点它弹出添加游戏窗（扫描添加 / 手动搜索）。 -->
       <LibraryToolbar
         v-model:search-text="searchText"
         :visible-count="visibleWorks.length"
@@ -54,11 +34,10 @@
         @add-game="handleAddGameMenuSelect"
       />
 
-      <!-- ── 网格（整页滚动改造后，网格不再自己开滚动，跟着外层容器一起滚） ──
-           2026-12-13：这一行加 ref，供批量操作长条测量「内容区右边缘到视口右侧还剩多少」。
-           **不再因为批量条而改这一行的任何样式**（曾用 padding-right 让位，
-           结果批量模式一出现封面就轻微重排，用户明确要求改掉）。
-           批量条是 fixed 浮层，不参与这层布局。 -->
+      <!-- ── 网格（不再自己开滚动，跟随外层容器滚动） ──
+           这一行带 ref，供批量操作长条测量「内容区右边缘到视口右侧还剩多少」。
+           注意：不能因为批量条改变这一行的任何样式（批量条是 fixed 浮层，不参与这层布局），
+           否则批量模式一出现封面会轻微重排。 -->
       <div ref="gridRowEl" class="flex gap-4">
         <LibraryGrid
           :works="visibleWorks"
@@ -90,10 +69,9 @@
       <!-- ── 添加游戏弹窗（扫描添加 / 手动搜索）：n-modal，点遮罩不关闭 ──────── -->
       <LibraryAddGameModal v-model:show="searchOpen" :mode="addMode" />
 
-      <!-- ── 封面右键菜单（2026-12-10 用户要求：「cover 添加定位 naive ui 下拉菜单
-           选项包括开始游戏 游戏状态调整」，定位方式选定「鼠标右键在 cover 区域时出现下拉菜单」）。
-           ⚠️ 挂在网格容器**外面**、整个页面根部：n-dropdown 的浮层是 teleport 到 body 的，
-               但坐标 x/y 是相对视口的，与它挂在哪一层 DOM 无关。 -->
+      <!-- ── 封面右键菜单：鼠标右键在 cover 区域时出现 naive 下拉菜单，选项包括开始游戏、游戏状态调整。
+           挂在网格容器外面、整个页面根部：n-dropdown 的浮层 teleport 到 body，
+           但坐标 x/y 相对视口，与挂在哪一层 DOM 无关。 -->
       <LibraryContextMenu
         v-model:show="ctxMenu.show"
         :work="ctxMenu.work"
@@ -102,9 +80,9 @@
         @changed="handleContextChanged"
       />
 
-      <!-- ── 筛选抽屉（2026-12-14 新增，右侧 n-drawer）────────────────────────
+      <!-- ── 筛选抽屉（右侧 n-drawer）────────────────────────────────────────
            草稿条件（draft）直接传进去改，点「应用」才拷到已应用（applied）上。
-           抽屉自己会把 show 变化 emit 回来：关闭时交给 closeDrawer 清掉草稿里的改动。 -->
+           关闭时 show 变化 emit 回来，交给 closeDrawer 清掉草稿里的改动。 -->
       <LibraryFilterDrawer
         v-model:show="filterDrawerOpen"
         :draft="filterDraft"
@@ -139,7 +117,7 @@ import LibraryGrid from '../components/library/LibraryGrid.vue'
 import LibraryHeroCarousel from '../components/library/LibraryHeroCarousel.vue'
 import LibraryToolbar from '../components/library/LibraryToolbar.vue'
 
-/** 「添加游戏」弹窗的两种方式：扫描添加（默认）/ 手动搜索（原搜索流程）；由下拉菜单锁定 */
+/** 「添加游戏」弹窗的两种方式：扫描添加（默认）/ 手动搜索；由下拉菜单锁定 */
 type AddMode = 'scan' | 'manual'
 
 const library = useLibraryStore()
@@ -147,13 +125,11 @@ const meta = useMetaStore()
 const scan = useScanStore()
 const router = useRouter()
 
-// ===== 库内搜索 / 筛选 / 排序（2026-12-14 新增）=====
-//
-// 状态与算法在 composables/useLibraryFilter.ts（含 localStorage 持久化）。
-//
-// ⚠️ 必须**解构到顶层**而不是 `const filter = useLibraryFilter()` 后用 filter.xxx：
-//    setup 的返回对象会被 proxyRefs 包一层，只有**顶层绑定**的 ref 才会在模板里
-//    自动解包、并且 v-model 能正常写回。
+// ===== 库内搜索 / 筛选 / 排序 =====
+// 状态与算法在 frontend/src/composables/useLibraryFilter.ts（含 localStorage 持久化）。
+// 注意：必须解构到顶层，而不是 `const filter = useLibraryFilter()` 后用 filter.xxx：
+// setup 的返回对象会被 proxyRefs 包一层，只有顶层绑定的 ref 才会在模板里
+// 自动解包，并且 v-model 能正常写回。
 const {
   applied: filterApplied,
   draft: filterDraft,
@@ -166,12 +142,12 @@ const {
   setQuery: filterSetQuery,
 } = useLibraryFilter()
 
-// 搜索框输入值 / 1.5s 防抖提交 / 与已应用条件双向同步（composables/useLibrarySearch.ts）
+// 搜索框输入值 / 1.5s 防抖提交 / 与已应用条件双向同步（frontend/src/composables/useLibrarySearch.ts）
 const { searchText, submitSearch: submitLibrarySearch } = useLibrarySearch(filterApplied, filterSetQuery)
 
 /**
  * 网格真正渲染的列表：搜索 + 各维筛选 + 排序之后的结果。
- * 批量模式的「全选」「已选 N」也跟着它走 —— 用户看到几张就该能全选几张。
+ * 批量模式的全选与已选计数也基于它，只对当前可见项生效。
  */
 const visibleWorks = computed(() => applyLibraryFilter(library.works, filterApplied))
 
@@ -187,7 +163,7 @@ function handleApplyFilter() {
   searchText.value = filterApplied.query
 }
 
-/** 抽屉「清除全部」：立刻生效（用户点这个按钮就是要恢复全量），草稿也一起清 */
+/** 抽屉「清除全部」：立刻生效并清空草稿 */
 function handleResetFilter() {
   filterResetAll()
   searchText.value = ''
@@ -195,7 +171,7 @@ function handleResetFilter() {
 
 /**
  * 空态里的「清除搜索与筛选」：搜索框与所有条件一起清空，并退出批量模式。
- * 批量模式要一起退出：那时网格是空的，留在批量模式下用户只能点"退出批量"。
+ * 批量模式下网格为空，留在批量模式无法操作。
  */
 function clearAllConditions() {
   if (batchMode.value) exitBatch()
@@ -234,8 +210,8 @@ function handleAddGameMenuSelect(key: 'manual' | 'folder' | 'steam') {
 
 /**
  * 打开「添加游戏」弹窗：清掉上一次的搜索结果/错误/状态，并清空输入框。
- * mode=manual 时默认 DLsite；mode=scan 时沿用下拉菜单刚设置的扫描来源。
- * 扫描结果保留（scanStore 独立于弹窗），重新打开还能接着点上次扫到的名字。
+ * mode=manual 时默认 DLsite；mode=scan 时沿用下拉菜单设置的扫描来源。
+ * 扫描结果保留（scanStore 独立于弹窗），重新打开还能接着选上次扫到的名字。
  */
 function openAddGame(mode: AddMode = 'manual') {
   meta.clearResult()
@@ -246,9 +222,10 @@ function openAddGame(mode: AddMode = 'manual') {
   searchOpen.value = true
 }
 
-// ===== 批量操作（用户 2026-11-23）=====
+// ===== 批量操作 =====
 // 点顶栏的「批量操作」才进入选卡模式，右侧浮出批量操作长条（LibraryBatchBar）。
-/** 是否在批量模式：进入后点卡片 = 选中 / 取消选中，不再进详情 */
+// 卡片上没有任何操作按钮；删除等操作只在批量操作模式下的操作栏里出现。
+/** 是否在批量模式：进入后点卡片 = 选中 / 取消选中，不进入详情 */
 const batchMode = ref(false)
 /** 已选中的卡片 key（`source:workId`，来源不同的同编号是两条记录） */
 const selectedKeys = ref<string[]>([])
@@ -258,11 +235,8 @@ const gridRowEl = ref<HTMLElement | null>(null)
 
 /**
  * 当前选中的库记录（删除时交给 store）。
- *
- * **按 visibleWorks 过滤**（2026-12-14 改，原来是 library.works）：
- * 批量模式与筛选是叠加的 —— 用户开了筛选、进了批量模式，屏幕上只看到 5 张，
- * 这时"全选"如果选的是库里全部 40 张，一删就是 40 张。任何涉及"用户看得到什么"的
- * 操作都必须以 visibleWorks 为准。同时它天然保证刷新后不会带上已不存在的 key。
+ * 按 visibleWorks 过滤：批量模式与筛选叠加，全选和删除只作用于当前看得到的记录，
+ * 同时保证刷新后不会残留已不存在的 key。
  */
 const selectedWorks = computed(() =>
   visibleWorks.value.filter((item) => selectedKeys.value.includes(itemKey(item))),
@@ -271,7 +245,7 @@ const selectedCount = computed(() => selectedWorks.value.length)
 
 /**
  * 当前可见的列表是否已经全选（空列表不算全选）。
- * 口径是"可见项"而不是"全库"：与 selectedWorks 一致。
+ * 判定范围是可见项而不是全库，与 selectedWorks 一致。
  */
 const allSelected = computed(
   () => visibleWorks.value.length > 0 && selectedWorks.value.length === visibleWorks.value.length,
@@ -297,9 +271,9 @@ function toggleSelect(item: LibraryWork) {
 }
 
 /**
- * 全选 / 取消全选：只作用在**当前可见**的作品上（与 selectedWorks 同口径）。
- * 不做"条件变了就自动清空选中"那套：selectedWorks 会过滤掉已不可见的选中项，
- * 删除时永远只删看得见的那些。
+ * 全选 / 取消全选：只作用在当前可见的作品上，与 selectedWorks 同范围。
+ * 条件变化时不自动清空选中，selectedWorks 会过滤掉已不可见的选中项，
+ * 删除时只删看得见的那些。
  */
 function toggleSelectAll() {
   selectedKeys.value = allSelected.value ? [] : visibleWorks.value.map((item) => itemKey(item))
@@ -314,9 +288,9 @@ function handleCardClick(item: LibraryWork) {
   void openWork(item)
 }
 
-// ===== 封面右键菜单（2026-12-10）=====
-// 状态放在页面而不是菜单组件里：菜单需要"弹在哪、指向谁"，这是页面才知道的信息；
-// 菜单组件只负责"显示三个动作 + 干活"。
+// ===== 封面右键菜单 =====
+// 状态放在页面而不是菜单组件里：菜单需要知道"弹在哪、指向谁"，这是页面才知道的信息；
+// 菜单组件只负责"显示三个动作 + 执行动作"。
 const ctxMenu = ref<{
   show: boolean
   work: LibraryWork | null
@@ -336,8 +310,8 @@ function handleCardContextMenu(item: LibraryWork, event: MouseEvent) {
 }
 
 /**
- * 菜单里干完活（启动过 / 改了状态 / 删掉了）后让页面跟上。
- * 统一重读一次最省心 —— 库里就几十条，一次 list + 封面是本地 IPC，秒回。
+ * 菜单操作（启动过 / 改了状态 / 删掉了）完成后让页面跟上：统一重读一次库，
+ * 本地 IPC 开销可接受。
  */
 async function handleContextChanged() {
   await library.refresh()
@@ -362,18 +336,16 @@ async function handleBatchDelete() {
     toastSuccess(removed > 1 ? `已移除 ${removed} 款游戏` : '已移除 1 款游戏', {
       description: '封面文件也一并删除了',
     })
-    // 部分失败时 libraryStore 已弹「有游戏没能删除」的 toast，这里不再重复
+    // 部分失败时 libraryStore 已弹「有游戏没能删除」的 toast，这里不重复提示
   }
 
-  // 全删光了就没有"选卡"的意义了，自动退回普通浏览。
-  // 判据是 **visibleWorks**（不是 library.works）：开着筛选时删完可见的那几张，
-  // 当前视图已经一张都没有了 —— 继续待在批量模式下用户会盯着空网格无从下手。
+  // 全删光后自动退回普通浏览。判据是 visibleWorks（不是 library.works）：
+  // 开启筛选时删完可见项，当前视图已无内容，继续留在批量模式无法操作。
   if (removed > 0 && !visibleWorks.value.length) exitBatch()
 }
 
 /**
- * 点封面进入作品库详情：
- * **先把作品取回来、再切路由**（用户 2026-11-27：打开作品页会短暂闪「游戏库还是空的」）。
+ * 点封面进入作品库详情：先把作品取回来、再切路由，避免详情页先闪一下空态。
  * 必须把卡片的来源一并带过去：同一个编号在 dlsite / steam 里是两条记录。
  */
 async function openWork(item: LibraryWork) {
@@ -382,7 +354,7 @@ async function openWork(item: LibraryWork) {
 }
 
 /**
- * 拖入 exe 文件（2026-12-17 用户第 4 条）：
+ * 拖入 exe 文件：
  * 只接受 .exe；文件名去扩展名并把 `_` `.` 换成空格作搜索词（scanStore.loadDroppedExes）。
  * 流程复用扫描多源：打开添加游戏弹窗（扫描模式）→ 选主数据源/查询源 → 多源匹配 → 入库时记录 exe 路径。
  */
@@ -417,36 +389,22 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* ===== 页面内容宽度（2026-12-14 改）=====
-   原来是模板里的 `max-w-5xl`（= 1024px）钉死。问题不是"居中不好看"，而是
-   **大窗口下白放着空间不用**：1600px 窗口里内容区 1024，左右各空 324/252；
-   1920px 里空 484/412。封面网格因此永远是 5 列 × 181px，窗口再宽也不变 ——
-   用户本次要求「让内容随着窗口大小变化而变化」。
-
-   改成 1280px（80rem）上限：
-   · 1600 / 1920 → 都是 7 列 × 163px（比原来 5 列 × 181px 每行多放两张）；
-   · 1200 → 6 列；1000 → 5 列；900 → 4 列；600 → 2 列。
-   没做成"完全铺满"：1920 会变成 11 列 × 152px，一行 11 张竖版封面太碎，
-   而且与 /stats（6xl）、/todo（3xl）的居中口径差得更远。
-
-   ⚠️ max-width 必须写在页面自己的类上、而不是模板里：外层 router-view 会把
-   `flex-1 min-w-0 ... bg-primary p-6` 这些类**合并到页面根元素**上，
-   模板里再写 `max-w-*` 是拼在同一批工具类里，改断点时会跟外层那串混在一起难分辨。 */
+/* ===== 页面内容宽度 =====
+   上限 1280px（80rem），封面列数随内容区宽度变化（1600 / 1920 为 7 列，1200 为 6 列，
+   1000 为 5 列，900 为 4 列，600 为 2 列）。不做完全铺满，避免大窗口下列数过多。
+   注意：max-width 必须写在页面自己的类上，而不是模板里：外层 router-view 会把
+   `flex-1 min-w-0 ... bg-primary p-6` 这些类合并到页面根元素上，模板再写 `max-w-*`
+   会和外层工具类混在一起。 */
 .lib-page {
   max-width: 1280px;
 }
 
-/* ===== 内容区的容器查询宿主（2026-12-14）=====
-   用户本次要求「让内容随着窗口大小变化而变化」，所以 hero 这类固定像素的东西
-   也要跟着内容区宽度走。断点用**容器查询**而不是 @media —— 项目既有规则
-   （见 SilverRoom 项目记忆）：本机 dpr=1.25，@media 量的是视口，
-   窗口"看起来还很宽"时就已经塌了；而且侧栏折叠 72 ↔ 展开 250 会改内容区宽度 178px，
-   @media 完全看不见。容器查询量的就是这一列的真实宽度，三种变化同一条判据。
-
-   ⚠️ container-type 会造出 containing block —— 实测**不影响**里面那颗
-   `position: fixed` 的批量胶囊（它仍然贴视口右边，坐标完全不变），
-   因为 fixed 的包含块只被 transform / filter / will-change / contain:paint 打断，
-   而 inline-size 的尺寸遏制不属于这几类。 */
+/* ===== 内容区的容器查询宿主 =====
+   断点用容器查询而不是 @media：@media 量的是视口，dpr 与侧栏折叠 / 展开会改变内容区宽度，
+   容器查询量的是这一列的真实宽度，变化共用同一条判据。
+   container-type 会生成 containing block，但不影响里面那颗 position: fixed 的批量胶囊
+   （仍贴视口右边，坐标不变）：fixed 的包含块只被 transform / filter / will-change /
+   contain:paint 打断，inline-size 的尺寸遏制不属于这几类。 */
 .lib-body {
   container-type: inline-size;
   container-name: lib-body;

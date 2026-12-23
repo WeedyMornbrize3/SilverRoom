@@ -1,22 +1,9 @@
 // internal/service/save/detect.go
 //
-// 存档位置自动探测（2026-12-21 用户 TODO #79 #80 #81 #83 #84 #85 #86 #87 #89 #90）。
-//
-// 规则来自用户逐条写的 TODO，按「越确定越靠前」排出优先级：
-//
-//	#80 本地优先：游戏目录下 `<游戏名>_Data` 内找 .sav / saveData 文件或 save 文件夹；
-//	#81 找到名为 save/saves/savedata 的文件夹（或明确的存档文件）就直接用它；
-//	#79 Unity：游戏文件夹有 unity 特征 / *_Data\app.info（第一行公司、第二行游戏名）
-//	        → 去 AppData\LocalLow\<公司>\<游戏名> 找；
-//	#84 Godot：AppData\Roaming\Godot\app_userdata\<游戏名>\saves（及其上级）；
-//	#90/#89/#85 通用候选：Documents\<游戏名>、Documents\My Games\<游戏名>、
-//	        Documents\公司名\游戏名、AppData 三个根下的 <游戏名> / <公司名>\<游戏名>、
-//	        以及 save/saves 子目录；
-//	#83 AppData 目录名搜索：先按开发商名匹配目录，再按游戏名（英文/别名）匹配；
-//	#86 少数游戏把 .db / .sqlite 当存档：在候选目录里发现这类文件也算命中；
-//	#87 自研引擎找不到 → 返回空，由前端提醒用户手动选择（不硬猜）。
-//
-// 这里只做纯探测（可单测：路径全部由 DetectEnv 注入）；落库/默认项在 save_service.go。
+// 存档位置自动探测：按本地优先（游戏安装目录内 save 文件夹 / .sav 文件）→ Unity LocalLow →
+// Godot app_userdata → Documents / AppData 通用候选 → AppData 目录名匹配的顺序收集候选，
+// 去重排序返回，找不到时返回空列表。只做纯探测（根目录由 DetectEnv 注入）；落库在 save_service.go。
+
 package save
 
 import (
@@ -40,7 +27,7 @@ const (
 	KindDocuments = "documents" // Documents\<游戏名> 或 Documents\<公司名>\<游戏名>
 	KindMyGames   = "mygames"   // Documents\My Games\<游戏名>
 	KindAppData   = "appdata"   // AppData 各根目录（含目录名搜索结果）
-	KindManual    = "manual"    // 用户手动添加
+	KindManual    = "manual"    // 手动添加
 )
 
 // 单个作品最多保留的候选数（防止匹配到一堆近似目录时列表失控）。
@@ -166,7 +153,7 @@ func Detect(ctx context.Context, input DetectInput, env DetectEnv) []Candidate {
 		}
 	}
 
-	// ===== 4. 通用候选路径（#90 #89 #85）=====
+	// ===== 4. 通用候选路径（Documents / AppData）=====
 	for _, docRoot := range env.Documents {
 		docRoot = strings.TrimSpace(docRoot)
 		if docRoot == "" {
@@ -209,7 +196,7 @@ func Detect(ctx context.Context, input DetectInput, env DetectEnv) []Candidate {
 		}
 	}
 
-	// ===== 5. AppData 目录名搜索（#83：先开发商名，再游戏名）=====
+	// ===== 5. AppData 目录名搜索（先开发商名，再游戏名）=====
 	for _, root := range appDataRoots {
 		if strings.TrimSpace(root.dir) == "" {
 			continue
@@ -424,7 +411,7 @@ func inspectGameFolder(ctx context.Context, gameFolder string, add func(Candidat
 				product = info.product
 			}
 		}
-		// #80 / #81：_Data 内有没有 .sav 文件 / saveData 文件 / save 文件夹
+		// _Data 内有 .sav 文件 / saveData 文件 / save 文件夹时作为本地候选
 		if sub, ok := saveSubdirIn(dataDir); ok {
 			add(Candidate{
 				Path:     sub,
@@ -442,9 +429,8 @@ func inspectGameFolder(ctx context.Context, gameFolder string, add func(Candidat
 		}
 	}
 
-	// 2026-12-21 追加：优先在游戏本地文件夹内**递归**找 save/saves/savedata/存档
-	// 相关字样的文件夹与 .sav 文件所在目录（例如 Tsukiniyorisou 根目录的 SaveData
-	// 与 官方中文版适配全CG存档\SaveData 都要列出来，让用户自己选）。
+	// 游戏本地文件夹内递归找 save/saves/savedata/存档 相关文件夹与 .sav 文件所在目录，
+	// 多个候选全部列出。
 	scanLocalSaveLocations(ctx, gameFolder, add)
 
 	// 根目录直接有存档文件（.sav/.save/saveData）时，游戏根目录就是存档所在目录。
@@ -520,14 +506,12 @@ var excludedLocalSaveDirs = map[string]struct{}{
 	"pdb":                  {},
 }
 
-// scanLocalSaveLocations 在游戏安装目录内递归找两类别存档候选：
+// scanLocalSaveLocations 在游戏安装目录内递归找两类本地存档候选：
 //  1. 名字含 save / saves / savedata / saved / 存档 等字样的文件夹（不区分大小写）；
-//     如果这个文件夹里面还有一层同类文件夹（例如 `官方中文版适配全CG存档\SaveData`），
-//     直接指向里面那层真正的 SaveData（#81「找到 save 文件夹就直接用」）；
+//     里面还有一层同类文件夹时直接指向里层 SaveData；
 //  2. 任意位置出现 .sav 文件时，它所在的文件夹本身也是一个候选。
 //
-// 本地候选优先级统一高于 LocalLow / AppData / Documents（优先级 2~6），
-// 同一目录只加一次；多个候选全部返回给前端列表让用户自己选。
+// 本地候选优先级高于 LocalLow / AppData / Documents；同一目录只加一次。
 func scanLocalSaveLocations(ctx context.Context, gameFolder string, add func(Candidate)) {
 	type dirTask struct {
 		dir   string
@@ -635,8 +619,8 @@ func isSaveKeywordDirName(name string) bool {
 	return strings.Contains(lower, "存档") || strings.Contains(lower, "存檔")
 }
 
-// resolveLocalSaveDir 命中存档字样文件夹时，如果它直接一层里还有同类的 SaveData 子文件夹
-// （典型：`官方中文版适配全CG存档\SaveData` 这种外层是说明/分类目录），指向里面那层。
+// resolveLocalSaveDir 命中存档字样文件夹时，如果它直接一层里还有同类的 SaveData 子文件夹，
+// 指向里面那层。
 func resolveLocalSaveDir(dir string) string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -671,7 +655,7 @@ type unityAppInfo struct {
 	product string
 }
 
-// readUnityAppInfo 解析 Unity 的 *_Data\app.info：第一行公司名，第二行游戏名（用户口径）。
+// readUnityAppInfo 解析 Unity 的 *_Data\\app.info：第一行公司名，第二行游戏名。
 func readUnityAppInfo(path string) *unityAppInfo {
 	data, err := os.ReadFile(path)
 	if err != nil || len(data) == 0 {
@@ -709,8 +693,8 @@ func addIfDir(add func(Candidate), dir, kind, label string, priority int) {
 }
 
 // candidateForDir 把一个肯定存在的候选目录转成 Candidate：
-//   - 里面有名为 save/saves/savedata 的子文件夹 → 直接指向那个子文件夹（#81，优先级更高）；
-//   - 里面有存档类文件（.sav/.save/.db/.sqlite 等）→ 指向目录本身（#86）；
+//   - 里面有名为 save/saves/savedata 的子文件夹 → 直接指向那个子文件夹（优先级更高）；
+//   - 里面有存档类文件（.sav/.save/.db/.sqlite 等）→ 指向目录本身；
 //   - 否则目录本身作为候选（只有目录存在这一条弱证据，优先级降一档）。
 func candidateForDir(dir, kind, label string, priority int) (Candidate, bool) {
 	dir = strings.TrimSpace(dir)
@@ -751,7 +735,7 @@ var saveLikeDirNames = map[string]struct{}{
 	"存档":         {},
 }
 
-// 存档类文件后缀（#80 .sav / #86 .db 及相关数据库后缀）。
+// 存档类文件后缀（.sav / .db 及相关数据库后缀）。
 var saveLikeFileSuffixes = map[string]struct{}{
 	".sav":     {},
 	".save":    {},
@@ -819,7 +803,7 @@ func containsSaveLikeFile(dir string) bool {
 	return false
 }
 
-// isEntryDir 判断目录项是否是目录（跟随 junction/符号链接，与 scan 包同口径）。
+// isEntryDir 判断目录项是否是目录（跟随 junction/符号链接，与 internal/service/scan 的目录判定同口径）。
 func isEntryDir(parent string, entry os.DirEntry) bool {
 	if entry.IsDir() {
 		return true
@@ -958,7 +942,7 @@ func asStringSlice(v any) []string {
 	return out
 }
 
-// dedupeAndSort 按规范化路径去重（保留优先级最高/标签最具体的一条）并按优先级排序。
+// dedupeAndSort 按规范化路径去重（保留优先级最高/标签最具体的一条）并按优先级排序，超过 maxSaveCandidates 截断。
 func dedupeAndSort(items []Candidate) []Candidate {
 	best := make(map[string]Candidate, len(items))
 	for _, item := range items {

@@ -1,11 +1,6 @@
 <!-- frontend/src/components/stats/StatsDayDurationCard.vue
-     「单日运行时长」卡片（2026-12-19 整理）：
-     StatsPage 与 WorkPlayStats 共用的单日图卡片 —— 右上角有柱状图 / 热力图切换（用户 2026-11-28
-     「通过selector(在单日运行时长界面卡片内)可切换柱状图还是热力图 Heatmap naive ui」），
-     body 里按视图渲染 DayDurationChart / DayHeatmapChart。
-       · fill：作品统计页塞在 split 右栏里，卡片与图表撑满剩余高度；
-         StatsPage 是固定 240px 图表的普通卡片，不传即可；
-       · 空态/错误文案、右上角摘要由调用方按自己的口径传入。 -->
+     单日运行时长卡片（StatsPage 与 WorkPlayStats 共用）：右上角柱状图/热力图切换，body 按视图渲染对应图表。
+     关联：frontend/src/components/stats/DayDurationChart.vue、frontend/src/components/stats/DayHeatmapChart.vue、frontend/src/components/stats/StatsCard.vue；空态/错误文案由调用方传入。 -->
 <template>
   <StatsCard icon="i-lucide-calendar-days" title="单日运行时长" :fill="fill">
     <template #actions>

@@ -1,11 +1,6 @@
-<!-- frontend/src/components/todo/TodoList.vue -->
-<!-- 排版取向（Minimalism & Swiss）：统一间距节奏、去掉多余装饰（无投影/渐变）、
-     只保留必要元素；筛选默认收起，批量操作只在有选中时才出现（渐进披露）。
-
-     批量操作模型：
-       行的左侧选择框负责「选中哪些」，工具栏右侧的「删除所选」
-       对选中集合执行删除，确认走 naive 的 n-popconfirm 气泡。
-       （「完成全部 / 取消完成」已随完成功能一起移除，2026-11-23。） -->
+<!-- frontend/src/components/todo/TodoList.vue
+     TODO 列表区：输入、筛选、批量删除与整卡拖拽排序；筛选默认收起，批量操作只在有选中时出现。
+     关联：frontend/src/stores/todoStore.ts、frontend/src/components/todo/TodoInput.vue、frontend/src/components/todo/TodoItem.vue、frontend/src/components/todo/TodoStats.vue、frontend/src/components/todo/FilterBar.vue、frontend/src/stores/autoHeightStore.ts。 -->
 <template>
   <div class="todo-container select-none h-full min-h-0 flex flex-col gap-3">
     <!-- 页头 -->
@@ -14,7 +9,7 @@
       <h2 class="text-xl font-semibold text-primary m-0">TODO 列表</h2>
     </header>
 
-    <!-- 统计（有数据时才出现）；新建优先级 2026-12-19 随优先级功能移除 -->
+    <!-- 统计（有数据时才出现） -->
     <Transition name="fade-rise">
       <div v-if="hasTodos" class="flex items-center gap-3 flex-shrink-0">
         <TodoStats :todos="todoStore.filteredTodos" class="flex-1 min-w-0" />
@@ -103,7 +98,7 @@
       </Transition>
     </div>
 
-    <!-- 操作反馈走全局浮层（styles/naive.ts 的 n-message，入口 utils/toast.ts）：不在本页占位，
+    <!-- 操作反馈走全局浮层（frontend/src/styles/naive.ts 的 n-message，入口 frontend/src/utils/toast.ts）：不在本页占位，
          出现/消失都不会把下面的列表卡片往下推。 -->
 
     <!-- 列表卡片：flex-1 吃掉剩余高度并内部滚动；上下边缘按滚动位置渐隐（v-scroll-fade） -->
@@ -150,8 +145,8 @@
         </n-button>
       </div>
 
-      <!-- TODO 列表：用 TransitionGroup 做进出场，删除/新增不再生硬跳变 -->
-      <!-- TODO 行之间保留 8px 间隔（用户 2026-11-25 要求）：行本身已是方形，
+      <!-- TODO 列表：用 TransitionGroup 做进出场 -->
+      <!-- TODO 行之间保留 8px 间隔：行本身已是方形，
            但列表行需要可点的呼吸感，不做「只靠 1px 边框」的贴边堆叠。 -->
       <TransitionGroup v-else name="list" tag="div" class="relative flex flex-col gap-2">
         <TodoItem
@@ -188,7 +183,7 @@ import TodoStats from './TodoStats.vue'
 import FilterBar from './FilterBar.vue'
 
 const todoStore = useTodoStore()
-// 展开/收起过渡钩子（原 composables/useAutoHeight，按项目约定搬进 stores）
+// 展开/收起过渡钩子（frontend/src/stores/autoHeightStore.ts）
 const collapse = useAutoHeightStore()
 
 const hasTodos = computed(() => todoStore.todos.length > 0)
@@ -246,8 +241,7 @@ const clearSelection = () => {
 }
 
 // ===== 批量删除 =====
-// 确认交给 n-popconfirm（2026-11-24 从「连点两下 + 移开撤销」换过来），
-// 因此不再需要 armed / disarm 这套本地状态。
+// 确认交给 n-popconfirm（弹层由元素自身渲染），本地不维护确认状态。
 const deleting = ref(false)
 
 // 切换筛选时清空所有选择。
@@ -278,7 +272,7 @@ async function deleteSelected() {
 }
 
 // ===== 处理中的条目 =====
-// ⚠️ 每次变更都整体换一个新 Set：ref 内部的 Set 原地 add/delete 不会触发模板更新。
+// 注意：每次变更都整体换一个新 Set：ref 内部的 Set 原地 add/delete 不会触发模板更新。
 const busyIds = ref<Set<number>>(new Set())
 
 function setBusy(id: number, busy: boolean) {
@@ -290,7 +284,7 @@ function setBusy(id: number, busy: boolean) {
 
 // ===== 一次性反馈 =====
 // 只显示「已删除」「已复制」这类一次性结果，长时间停留的错误统一由 store.error 渲染在列表区。
-// 反馈条本身是 utils/toast.ts → naive 的 n-message（fixed 浮层），这里只负责说什么。
+// 反馈条本身是 frontend/src/utils/toast.ts → naive 的 n-message（fixed 浮层），这里只负责说什么。
 
 /** 行内动作的通用壳：置忙 → 执行 → 成功/失败提示 → 解除置忙 */
 async function runWithBusy(
@@ -319,9 +313,7 @@ const handleDelete = (id: number) => {
   runWithBusy(id, () => todoStore.deleteTodo(id), { message: '已删除', description: title })
 }
 
-// 点击卡片复制「标题 + 描述」。
-// 2026-11-25 用户明确要求「TODO 复制成功后添加土司提醒」——
-// 这是四类保留提示之外的一个显式例外；失败仍报错。
+// 点击卡片复制「标题 + 描述」，复制成功后弹一次 toast；失败报错。
 async function handleCopy(text: string) {
   try {
     await copyText(text)
@@ -483,7 +475,7 @@ function startDrag(pending: PendingDrag, e: PointerEvent) {
 
   // fixed 跟随指针用「克隆体」挂在 body 下：列表滚动容器同时有 overflow-y-auto 与
   // mask-image（scroll-fade 边缘渐隐），容器内部 position:fixed 的后代会被裁到容器边界内
-  // （见 LibraryPage.vue 里批量胶囊 Teleport 到 body 的同类问题），挂到 body 才不被裁。
+  // （见 frontend/src/views/LibraryPage.vue 里批量胶囊 Teleport 到 body 的同类问题），挂到 body 才不被裁。
   // 克隆体保留 data-v scope 属性，所以 TodoItem 的 .todo-row.dragging 样式照常命中。
   const clone = card.cloneNode(true) as HTMLElement
   clone.classList.add('dragging')
@@ -742,7 +734,7 @@ onMounted(() => {
 <style scoped>
 /* ===== 筛选面板展开/收起 =====
    高度由 useAutoHeight 的 hooks 用 JS 测量（CSS 无法过渡到 height:auto），
-   这里只补透明度，让显现更柔和。时长/缓动统一走 global.css 的动效 token。 */
+   这里只补透明度，让显现更柔和。时长/缓动统一走 frontend/src/styles/global.css 的动效 token。 */
 .collapse-enter-from,
 .collapse-leave-to {
   opacity: 0;
@@ -797,13 +789,11 @@ onMounted(() => {
 }
 
 /* ===== 一次性反馈 =====
-   已改为全局浮层（utils/toast.ts → naive 的 n-message），本文件不再需要反馈条样式：
-   旧实现是列表容器里的一个 flex 子项，弹出/消失会把下面的列表卡片上下推动，
-   而且只有一种字号、没有图标层次。 */
+   反馈统一走全局浮层（frontend/src/utils/toast.ts → naive 的 n-message），本文件不承载反馈条样式。 */
 
 /* ===== 批量删除的数量徽标 =====
    按钮本体是 naive 的 n-button（type=error，实心危险色），确认交给 n-popconfirm 气泡；
-   确认态**不额外加外描边强调**（用户明确要求，勿改）。
+   确认态**不额外加外描边强调**。
    徽标只用 currentColor 派生底色，随按钮文字色自动反转。 */
 .bulk-count {
   padding: 0 0.375rem;
@@ -813,7 +803,6 @@ onMounted(() => {
   background-color: color-mix(in srgb, currentColor 22%, transparent);
 }
 
-/* 数量徽标：用 currentColor 派生，随按钮文字色自动反转（按钮本体是 n-button） */
 /* ===== 拖拽排序占位 =====
    占位节点由拖拽逻辑动态创建（不是模板渲染），所以用 :deep 命中；
    高度由 JS 按被拖卡片的 getBoundingClientRect().height 设成同高。

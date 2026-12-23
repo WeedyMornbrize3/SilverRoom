@@ -1,10 +1,6 @@
 <!-- frontend/src/components/library/LibraryCard.vue
-     游戏库单张封面卡片（2026-12-19 从 views/LibraryPage.vue 拆出）：
-       · 一张卡片 = 一个封面按钮（卡片上没有任何操作按钮），封面 2:3 等比裁切；
-       · hover：上浮 + 轻微放大 + 高光斜扫 + 底部名称浮层（Steam 库卡片风格）；
-       · 点击：从指针落点扩散一圈水纹（.lib-ripple），点击结果由父组件决定；
-       · 批量模式：左上角方形勾选框、未选中压暗去饱和、选中用品牌色边框 + 遮罩。
-     父组件通过 batchMode / selected 控制状态，@click / @contextmenu 决定去向。 -->
+     游戏库单张封面卡片：封面 2:3 裁切，hover 上浮 / 放大 / 高光斜扫 / 名称浮层，点击水纹扩散；
+     批量模式显示勾选框与选中遮罩。状态由父组件传入，@click / @contextmenu 决定去向。 -->
 <template>
   <div class="group relative">
     <button
@@ -43,8 +39,8 @@
         <span v-if="selected" class="i-lucide-check icon-xs" />
       </span>
 
-      <!-- 选中遮罩：品牌色半透明铺满封面 + 居中勾选（与品牌色边框一起表达"已选中"）。
-           ⚠️ 类名不能叫 lib-mask：搜索弹窗的全屏遮罩已经是这个名字。 -->
+      <!-- 选中遮罩：品牌色半透明铺满封面 + 居中勾选，与品牌色边框一起表达"已选中"。
+           注意：类名不能叫 lib-mask，搜索弹窗的全屏遮罩已经用了这个名字。 -->
       <span class="lib-select-mask" aria-hidden="true">
         <span class="i-lucide-check icon-lg" />
       </span>
@@ -72,10 +68,9 @@ const emit = defineEmits<{
 }>()
 
 /**
- * 点击水纹：从指针落点扩散一个圆再淡出（用户 2026-11-25 要求「cover 添加点击水纹扩散动画」）。
- * 为什么用命令式 DOM 而不是 v-for 状态数组：水纹是一次性的装饰，动画结束即销毁；
- * 放进响应式状态会让整张网格跟着重渲染，而卡片本身不需要知道有几个水纹。
- * 圆用「卡片对角线 × 2」当直径，保证从任意落点扩散都能盖满整张封面。
+ * 点击水纹：从指针落点扩散一个圆再淡出。
+ * 用命令式 DOM 而非 v-for 状态数组：水纹是一次性装饰，进响应式状态会让整张网格跟着重渲染。
+ * 圆直径取「卡片对角线 × 2」，保证从任意落点扩散都能盖满封面。
  */
 function spawnRipple(card: HTMLElement, event: MouseEvent) {
   const rect = card.getBoundingClientRect()
@@ -101,14 +96,13 @@ function onClick(event: MouseEvent) {
 </script>
 
 <style scoped>
-/* ===== 封面卡片（仿 Steam 库卡片，2026-11-25；hover 效果 2026-12-14 换成参考 CSS）=====
+/* ===== 封面卡片（Steam 库卡片风格）=====
    · hover：上浮 + 放大 + 阴影加深 + 封面轻微放大 + 一道高光斜扫 + 底部名称浮层淡入；
    · 点击：从指针落点扩散一圈水纹（.lib-ripple）；
    · 批量模式：未选中压暗去饱和、左上角常驻方形勾选框（见 .lib-batch-mode）。
    位移只用 transform，不参与网格布局 —— 相邻卡片不会被挤走。 */
 .lib-card {
-  /* 2026-12-19 用户：「library界面cover与work界面cover同圆角数值 变为圆角」：
-     与 .work-hero-cover 同值 16px（覆盖此前 library 卡片容器的方角口径）。 */
+  /* 与 .work-hero-cover 同圆角值 16px。 */
   border-radius: 16px;
   border: 1px solid var(--color-border);
   box-shadow: var(--color-shadow);
@@ -124,7 +118,7 @@ function onClick(event: MouseEvent) {
 
 .lib-card:hover {
   z-index: 2;
-  /* 2026-12-19 改参考风格：去掉 3D 后仰，改为干净的上浮 + 轻微放大 */
+  /* hover：干净的上浮 + 轻微放大，不做 3D 后仰 */
   transform: translateY(-4px) scale(1.03);
   box-shadow: var(--color-shadow-heavy);
 }
@@ -233,7 +227,7 @@ function onClick(event: MouseEvent) {
 }
 
 /* ===== 批量模式 =====
-   卡片样式变化本身就是「现在点封面是选择」的提示：
+   卡片样式变化本身就是「点封面是选择」的提示：
    未选中的压暗 + 去饱和，hover 恢复；左上角常驻方形勾选框（选中填品牌色）。 */
 .lib-batch-mode .lib-card:not(.lib-selected) {
   opacity: 0.6;

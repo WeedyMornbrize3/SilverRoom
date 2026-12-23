@@ -1,28 +1,6 @@
 <!-- frontend/src/views/WorksPage.vue
-     作品库（/works）：只展示「一个作品的信息」。
-     入口：游戏库（/library）里点封面（点谁就 loadById 谁，走缓存优先）；侧栏没有入口。
-     搜索不在这页 —— 入口在游戏库顶栏的「添加游戏」（居中弹窗，见 LibraryPage.vue）。
-
-     排版（2026-11-24 按 Steam 页面截图重排；2026-12-02 再去掉外层容器与两侧 Split）：
-       ┌ hero 大背景图（本机 Steam librarycache 的 hero 图 / DLsite 第二张预览图）
-       │   左下：源·社团·发售日·形式·评分 + 作品名 + 标签；右下：竖版封面
-       ├ 动作栏（WorkTopBar）：入库/启动 + 启动方式 + 库状态/入库时间/启动方式/上次启动时间/运行总时长 + 右侧图标
-       ├ 下划线 tab：作品信息 / 游戏统计 / 编辑
-       │   2026-12-02 用户「启动配置 评价去除」：那两个 tab 已删，
-       │   评分/评价数并进「游戏统计」，启动方式仍由动作栏的「游戏启动」下拉切换。
-       └ 各 tab 面板（左元数据+Outline / 右上简介+右下短评｜评分+统计｜元数据表单+标签）
-
-     2026-12-19 拆分：本页只负责排布、tab 切换与动作编排，以下是拆出去的部件：
-       · components/works/WorkHero.vue          全幅 hero（背景、封面、评分、右键菜单入口）
-       · components/works/WorkTopBar.vue        动作栏（入库 / 启动 / 启动方式 / 状态 / 图标按钮）
-       · components/works/WorkSubnav.vue        吸顶子导航（三个下划线 tab）
-       · components/works/WorkInfoSidebar.vue   左窄栏（作品信息 / 库与游玩 / 标签 / 同社团 / 制作信息）
-       · components/works/WorkInfoPanel.vue     作品信息 tab 右主栏（简介评分 / 信息表 / 短评 / 出场角色）
-       · components/works/WorkPlayStats.vue     游戏统计 tab
-       · components/works/WorkEditorForm.vue    编辑 tab 表单
-       · composables/useWorkPalette.ts          hero 动态配色
-       · composables/useWorkHeroImage.ts        hero 图像右键菜单 / 更换 / 裁剪
-       · composables/useWorkInfo.ts             信息栏与作品信息 tab 的派生数据、格式化 -->
+     作品详情页（/works）：入口为游戏库（/library）点击封面，搜索入口在游戏库顶栏的「添加游戏」；编排 hero、动作栏、吸顶子导航与各 tab 面板。
+     子组件与 composable 见 frontend/src/components/works/ 与 frontend/src/composables/useWorkPalette.ts、useWorkHeroImage.ts、useWorkInfo.ts。 -->
 <template>
   <div class="works-page w-full h-full min-h-0 flex flex-col" :style="dynamicStyle">
     <div
@@ -74,8 +52,7 @@
                 @open-folder="handleOpenGameFolder"
                 @open-save="handleOpenSave"
               />
-              <!-- 收藏占位按钮（2026-12-19 用户「收藏功能未来会加 留下 api 空接口 未来实现」）：
-                   后端 LibraryService.GetFavorite / SetFavorite 空方法已留；这里先 toast 提示。 -->
+              <!-- 收藏占位按钮：后端 LibraryService.GetFavorite / SetFavorite 空方法已预留；这里先 toast 提示开发中。 -->
               <n-tooltip trigger="hover">
                 <template #trigger>
                   <n-button
@@ -103,7 +80,7 @@
           <WorkSubnav :active-tab="activeTab" @select="switchTab" />
 
           <div class="work-below" :class="{ 'work-below--info': activeTab === 'info' }">
-            <!-- 左窄栏：只在「作品信息」tab 显示（2026-12-19 用户：左侧作品信息栏只保留在作品信息 tab 内） -->
+            <!-- 左窄栏：只在「作品信息」tab 显示 -->
             <WorkInfoSidebar v-if="activeTab === 'info'" @edit="switchTab('edit')" />
 
             <!-- 右主栏：当前 tab 的内容卡片 -->
@@ -118,10 +95,10 @@
 
               <!-- ③ 编辑：元数据表单 + 标签（都先改草稿，点各自的「保存」才写库） -->
               <div v-else-if="activeTab === 'edit'" class="work-panel" role="tabpanel" aria-label="编辑">
-                <!-- #58 / #67：数据源卡片（来源+编号、更换数据源重抓、手动补全缺失字段） -->
+                <!-- 数据源卡片：来源+编号、更换数据源重抓、手动补全缺失字段 -->
                 <WorkDataSourceCard />
-                <!-- #57：元数据表单已按类别拆成多张卡片（基本信息 / 发售与价格 / 内容与链接 / 图像），
-                     顶部一条全局保存/还原；这里不再套外层 n-card。 -->
+                <!-- 元数据表单按类别拆成多张卡片（基本信息 / 发售与价格 / 内容与链接 / 图像），
+                     顶部一条全局保存/还原；外层不套 n-card。 -->
                 <WorkEditorForm />
                 <n-card size="small">
                   <MetaTagEditor />
@@ -133,7 +110,7 @@
                 </p>
               </div>
 
-              <!-- ④ 截图（2026-12-22 用户 #76 / #56）：F11 截取的本地截图列表 + 灯箱 -->
+              <!-- ④ 截图：F11 截取的本地截图列表 + 灯箱 -->
               <div v-else class="work-panel" role="tabpanel" aria-label="截图">
                 <WorkScreenshots :work-id="meta.work.id" :source="meta.source" />
               </div>
@@ -178,7 +155,7 @@
       @confirm="applyHeroImageChange"
     />
 
-    <!-- 裁剪 hero 大图（2026-12-19 需求③）：右键菜单入口，复用共享裁剪弹窗 -->
+    <!-- 裁剪 hero 大图：右键菜单入口，复用共享裁剪弹窗 -->
     <WorkImageCropModal
       v-model:show="heroCropOpen"
       kind="hero"
@@ -188,7 +165,7 @@
       @confirm="applyHeroCrop"
     />
 
-    <!-- 2026-12-21 存档管理弹窗：作品顶部栏「打开存档」没有可用存档时弹出 -->
+    <!-- 存档管理弹窗：作品顶部栏「打开存档」没有可用存档时弹出 -->
     <SaveManagerModal
       v-model:show="saveManagerOpen"
       :work-id="meta.work?.id ?? ''"
@@ -233,8 +210,8 @@ const meta = useMetaStore()
 const library = useLibraryStore()
 
 /**
- * 当前选中的 tab（仿截图二的下划线切换）。
- * 默认落在「作品信息」而不是「游戏统计」：从游戏库点封面进来时，第一眼想看的是简介与元数据。
+ * 当前选中的 tab。
+ * 默认「作品信息」而不是「游戏统计」：从游戏库点封面进来时先看简介与元数据。
  */
 const activeTab = ref<WorkTab>('info')
 
@@ -245,12 +222,9 @@ const saveManagerOpen = ref(false)
 const scrollEl = ref<HTMLElement | null>(null)
 
 /**
- * 切换 tab：保持当前滚动位置（2026-12-19 用户「切换游戏数据tab时 z轴会强制拉到最高」）。
- *
- * 实测：从作品信息切到游戏统计/编辑时，.work-scroll 的 scrollTop 会从 300 被重置为 0。
- * 原因是旧面板卸载、新面板的子树在挂载阶段（尚未插入文档时）有组件读取布局，
- * 浏览器按「只剩 hero + tab 条」的塌缩高度把 scrollTop 夹回 0，随后新面板插入也回不去。
- * 所以切 tab 前先记住位置，DOM 更新后写回去（rAF 再兜一次，避免首帧又被布局夹掉）。
+ * 切换 tab：保持当前滚动位置。
+ * 面板卸载时子树塌缩，浏览器会把 .work-scroll 的 scrollTop 夹回 0，新面板插入后也回不去，
+ * 所以切 tab 前先记住位置，DOM 更新后写回去，并在 rAF 再兜一次。
  */
 function switchTab(next: WorkTab) {
   if (activeTab.value === next) return
@@ -268,10 +242,10 @@ function switchTab(next: WorkTab) {
   })
 }
 
-/** Hikarinagi 式动态配色（hero 平均色 → --work-dyn-*，见 composables/useWorkPalette.ts） */
+/** Hikarinagi 式动态配色（hero 平均色 → --work-dyn-*，见 frontend/src/composables/useWorkPalette.ts） */
 const { dynamicStyle, applyWorkPalette, resetWorkPalette } = useWorkPalette()
 
-/** 信息栏与作品信息 tab 的派生数据（见 composables/useWorkInfo.ts） */
+/** 信息栏与作品信息 tab 的派生数据（见 frontend/src/composables/useWorkInfo.ts） */
 const {
   sourceLabel,
   coverSrc,
@@ -283,7 +257,7 @@ const {
   playTimeText,
 } = useWorkInfo()
 
-/** hero 图像右键菜单 / 更换 / 裁剪（见 composables/useWorkHeroImage.ts） */
+/** hero 图像右键菜单 / 更换 / 裁剪（见 frontend/src/composables/useWorkHeroImage.ts） */
 const {
   heroMenu,
   heroMenuOptions,
@@ -303,9 +277,9 @@ const {
 } = useWorkHeroImage()
 
 /**
- * hero 左上角「返回」：回游戏库（用户 2026-11-28）。
- * 用 push('/library') 而不是 router.back()：这页可能来自添加游戏弹窗、也可能直接从
- * hash 进来，back 会退到不确定的位置；游戏库是这一页唯一的"上一级"。
+ * hero 左上角「返回」：回游戏库。
+ * 用 push('/library') 而不是 router.back()：本页可能来自添加游戏弹窗或直接通过
+ * hash 进入，back 会退到不确定的位置；游戏库是本页唯一的"上一级"。
  */
 function goLibrary() {
   void router.push('/library')
@@ -342,11 +316,11 @@ async function handleOpenGameFolder() {
   }
 }
 
-// ===== 打开游戏存档（2026-12-21 B 组）=====
+// ===== 打开游戏存档 =====
 /**
- * 顶部栏「打开存档」（2026-12-21 用户追加口径）：
+ * 顶部栏「打开存档」：
  *   - 只有一个可用存档 → 直接打开那个文件夹；
- *   - 找到多个可用存档 → 打开「存档管理」列表，让用户自己选打开哪一个 / 设为默认；
+ *   - 找到多个可用存档 → 打开「存档管理」列表，供选择打开哪一个 / 设为默认；
  *   - 没有可用存档 → 同样打开存档管理，重新搜索或手动选择。
  */
 async function handleOpenSave() {
@@ -376,10 +350,7 @@ async function handleOpenSave() {
 
 /**
  * 重新抓取元数据：跳过本地库缓存，强制联网再解析一次。
- *
- * 2026-12-13 用户要求「刷新成功土司提醒去除」：成功后不再弹「刷新完成」。
- * 这次抓取的结果本身就会把整页内容刷一遍，看得见的更新比一条 toast 更能说明"成功了"；
- * 失败仍由 store（metaStore.fail）弹错误提示，所以出问题时不会被吞掉。
+ * 成功后静默刷新页面内容，不额外弹提示；失败由 store（metaStore.fail）统一弹错误提示。
  */
 async function refetch() {
   const work = meta.work
@@ -390,7 +361,7 @@ async function refetch() {
 /**
  * 游戏运行状态轮询：每 5 秒问一次，游戏启动/退出后按钮能在几秒内从
  * 「游戏启动」切成「运行中」再切回来；窗口重新获得焦点时立刻刷新一次。
- * 轮询本身在 composables/useGameStatusPolling.ts（library hero 轮播也共用）。
+ * 轮询本身在 frontend/src/composables/useGameStatusPolling.ts（library hero 轮播也共用）。
  */
 const statusPolling = useGameStatusPolling(() => meta.refreshGameStatus(), {
   enabled: () => meta.stored,
@@ -414,13 +385,12 @@ async function handleLaunch() {
 async function handleStoreIn() {
   if (meta.stored) return
   await meta.storeIn()
-  // 成功/失败提示由 store 统一弹 toast（见 stores/metaStore.ts 的 done/fail）
+  // 成功/失败提示由 store 统一弹 toast（见 frontend/src/stores/metaStore.ts 的 done/fail）
   if (meta.stored) await library.load(true)
 }
 
 /**
- * 收藏占位按钮（2026-12-19 用户「收藏功能未来会加 留下 api 空接口 未来实现」）：
- * 后端 LibraryService.GetFavorite / SetFavorite 空方法 + bindings 已留；点击先 toast 提示。
+ * 收藏占位按钮：后端 LibraryService.GetFavorite / SetFavorite 空方法与 bindings 已预留，点击先 toast 提示。
  */
 function handleFavoritePlaceholder() {
   toastWarning('收藏功能开发中', { description: '收藏接口已预留，后续版本开放' })
@@ -446,9 +416,9 @@ onMounted(() => {
 </script>
 
 <style scoped>
-/* ===== 页面底色：Hikarinagi 式动态配色（2026-12-19 用户：「work去除玻璃反色 改用hikarinagi的动态配色」）=====
-   去掉玻璃效果（不再渲染 .work-page-ambient 模糊底、不再有半透明卡片）；
-   底色 / 卡片 / 边框由 hero 图取出的动态主色与当前主题色混出（见 useWorkPalette）。 */
+/* ===== 页面底色：Hikarinagi 式动态配色 =====
+   底色 / 卡片 / 边框由 hero 图取出的动态主色与当前主题色混出（见 frontend/src/composables/useWorkPalette.ts），
+   页面上不渲染 .work-page-ambient 模糊底，卡片保持不透明。 */
 .works-page {
   position: relative;
   isolation: isolate;
@@ -456,8 +426,7 @@ onMounted(() => {
 }
 
 /* ===== 整页滚动容器 =====
-   2026-12-19 改版：由「固定高度内部滚」改成整页滚动（overflow-y-auto），
-   滚动条隐藏（scrollbar-width:none）与旧口径一致；同时作为容器查询的宿主，
+   整页滚动（overflow-y-auto），滚动条隐藏（scrollbar-width:none）；同时作为容器查询的宿主，
    下方断点按内容区真实宽度判断（DPR 1.25 / 侧栏开合都不会算错）。 */
 .work-scroll {
   position: relative;
@@ -478,7 +447,7 @@ onMounted(() => {
   flex-shrink: 0;
 }
 
-/* hero 里动作栏改透明铺开（不再是一张实色卡片） */
+/* hero 里的动作栏透明铺开，不画实色卡片背景 */
 .work-glass :deep(.work-topbar) {
   background: transparent;
   border: 0;
@@ -510,9 +479,9 @@ onMounted(() => {
 }
 
 /* 次要按钮（更换位置 / 图标按钮）的文字/图标跟主题文字色走。
-   ⚠️ 必须排除 primary 类型（启动 / 入库按钮）：它的文字色由 naiveTheme 的
-   textColorPrimary = --color-text-on-brand 决定，与 library hero 的启动按钮同一口径；
-   若一刀切改成主题主文字色，就回到「两处启动按钮文字色调不一致」的老问题。 */
+   注意：必须排除 primary 类型（启动 / 入库按钮）：它的文字色由 naiveTheme 的
+   textColorPrimary = --color-text-on-brand 决定，与 library hero 的启动按钮保持同一规则；
+   若统一设为主题主文字色，两处启动按钮的文字色调会不一致。 */
 .work-hero :deep(.work-topbar .n-button:not(.n-button--primary-type)) {
   --n-text-color: var(--color-text-on-hero) !important;
   --n-text-color-hover: var(--color-text-on-hero) !important;
@@ -557,7 +526,7 @@ onMounted(() => {
   box-sizing: border-box;
 }
 
-/* 只有「作品信息」tab 才显示左侧信息栏（2026-12-19 用户：左侧作品信息栏只保留在作品信息 tab 内） */
+/* 只有「作品信息」tab 才显示左侧信息栏 */
 .work-below--info {
   grid-template-columns: 300px minmax(0, 1fr);
 }

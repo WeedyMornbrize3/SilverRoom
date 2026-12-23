@@ -2,8 +2,8 @@
 
 // internal/service/game/process_windows_test.go
 //
-// 真实起一个进程来验证「按完整路径认出运行中的游戏」—— 这是运行状态功能的根，
-// 只靠 mock 文件系统验证不到；用系统自带的 cmd.exe 起一个几秒的 ping，查完就杀。
+// 真实起一个进程来验证「按完整路径认出运行中的游戏」：用系统自带的 cmd.exe 起一个几秒的 ping，查完就杀。
+
 package game
 
 import (

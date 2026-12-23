@@ -1,11 +1,6 @@
 <!-- frontend/src/components/ui/SourceIcon.vue
-     数据源图标（Steam / DLsite / VNDB / Bangumi / Hikarinagi）：
-       · 资源来自本地 src/assets/sources/，由 Vite 打包进应用；
-       · mask 模式：用 CSS mask + currentColor 渲染，自动跟随所在文字颜色与明暗主题；
-       · image 模式：官网给出的原色图标（Bangumi / Hikarinagi），用 <img> 原样显示，
-         不改色、不加滤镜（Hikarinagi 品牌规范禁止改色）；
-       · 尺寸默认 14px（与正文小字对齐），可在调用处用 size 调整。
-     来源 → 图标的映射只在 services/sources.ts 维护，这里不写任何来源分支。 -->
+     数据源图标：mask 模式用 CSS mask + currentColor 跟随文字色；image 模式原样显示官方原色图标（不改色）。
+     资源在 src/assets/sources/，映射见 frontend/src/services/sources.ts；默认 14px，size 可调。 -->
 <template>
   <img
     v-if="meta.iconMode === 'image'"

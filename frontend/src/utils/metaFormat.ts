@@ -1,7 +1,6 @@
 // frontend/src/utils/metaFormat.ts
-// 元数据展示用的纯函数：不依赖组件、不发请求，卡片组件与页面都能直接用。
-// 从 MetaApiTestCard.vue 抽出，作品库（/works）与调试页（/testing）共用同一套格式化口径，
-// 避免两个页面各写一份、改了一处忘另一处。
+// 元数据展示纯函数（不依赖组件、不发请求）：错误文案、容量、file:// 链接、作品编号判断与详情摘要行。
+// 作品库（/works）与调试页（/testing）共用；关联：frontend/src/services/metaService.ts 的 WorkMeta。
 import type { WorkMeta } from '../services/metaService'
 
 /** 一行键值：展示层的统一结构，MetaKeyValueList 直接消费 */
@@ -13,7 +12,7 @@ export interface MetaRow {
 /**
  * 把错误对象整成一句可读的话。
  * 注意：Wails 运行时在拿不到后端响应时抛的是 **message 为空字符串的 Error**
- * （实测 `String(e) === "Error"`），原样透传会得到一个空串，
+ * （`String(e) === "Error"`），原样透传会得到一个空串，
  * 于是 `v-if="error"` 判假、界面上什么都不显示 —— 必须在这里兜底。
  */
 export function toMessage(err: unknown): string {
@@ -73,7 +72,7 @@ export function buildSummaryRows(work: WorkMeta): MetaRow[] {
   push('文件容量', work.fileSize)
   push('发售日', work.releaseDate)
   push('价格', work.price ? `${work.price} ${work.currency ?? ''}${work.priceUntil ? `（至 ${work.priceUntil}）` : ''}` : '')
-  // 评分：优先用库里的网上缓存评分（2026-12-03 起统一口径），老数据才回落到 raw 字符串
+  // 评分：优先用库里的网上缓存评分，老数据才回落到 raw 字符串
   const webRating = Number(work.webRating ?? 0)
   if (Number.isFinite(webRating) && webRating > 0) {
     const count = Number(work.webRatingCount ?? 0)

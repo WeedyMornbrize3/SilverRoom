@@ -1,9 +1,7 @@
 // internal/service/game/play_time_test.go
 //
-// 游玩时长只测"不真的启动游戏"就能覆盖的规则：
-//   - 跨午夜按本地日历日切成两个日桶；
-//   - 启动写 quit=启动时间、退出结算总时长；
-//   - 应用重启后（库里的 quit 仍等于 lastLaunchAt）能恢复计时。
+// 游玩时长规则测试：跨午夜按本地日历日切分日桶、启动与退出结算、应用重启后恢复计时。
+
 package game
 
 import (
@@ -14,7 +12,7 @@ import (
 	"SilverRoom/internal/database"
 )
 
-// 23:40 玩到次日 00:20：当天 20 分钟、明天 20 分钟（用户要求"超出当日的记到明天"）。
+// 23:40 玩到次日 00:20：当天 20 分钟、明天 20 分钟。
 func TestSplitPlayDays_CrossMidnight(t *testing.T) {
 	start := time.Date(2026, 11, 26, 23, 40, 0, 0, time.Local)
 	end := time.Date(2026, 11, 27, 0, 20, 0, 0, time.Local)

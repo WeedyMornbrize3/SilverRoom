@@ -1,3 +1,8 @@
+// internal/service/getMeta/meta_cache_test.go
+//
+// 缩略图缓存命名测试：缓存文件名带来源前缀（<来源>_<编号>_cover.<ext>），不同来源同号不串图；
+// DLsite 入口仍按 DLsite 编号归一化处理。
+
 package getmeta
 
 import (
@@ -8,7 +13,7 @@ import (
 	"testing"
 )
 
-// 搜索缩略图缓存 2026-12-23 起按来源区分文件名：<来源>_<编号>_cover.<ext>，
+// 搜索缩略图缓存按来源区分文件名：<来源>_<编号>_cover.<ext>，
 // 不同来源同一个编号不会互相串图；DLsite 仍走编号归一化（RJ… 小写也能命中）。
 func TestCacheCoverSourceScopedNames(t *testing.T) {
 	t.Chdir(t.TempDir())
@@ -42,7 +47,7 @@ func TestCacheCoverSourceScopedNames(t *testing.T) {
 		t.Fatalf("Steam 54 不应命中 Hikarinagi 54 的缓存，got=%q", same)
 	}
 
-	// 旧入口 CacheCover 仍按 DLsite 处理，且编号大小写归一化
+	// 兼容入口 CacheCover 仍按 DLsite 处理，且编号大小写归一化
 	legacy, err := s.CacheCover(ctx, "rj01234567", "")
 	if err != nil {
 		t.Fatalf("读 DLsite 缓存失败: %v", err)

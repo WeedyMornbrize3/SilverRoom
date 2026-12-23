@@ -1,8 +1,8 @@
 // internal/service/getMeta/cover_store_test.go
 //
-// 封面存储相关的两条底线：
-//   - 旧目录 preImg/ 能自动迁移成 covers/（目录 + 数据库路径一起改，幂等）；
-//   - 下载时优先探测同名 .webp，服务器没有就回落到原图。
+// 封面存储测试：旧目录 preImg/ 自动迁移成 covers/（目录 + 数据库路径一起改，幂等）；
+// 下载优先探测同名 .webp，服务器没有就回落原图。
+
 package getmeta
 
 import (

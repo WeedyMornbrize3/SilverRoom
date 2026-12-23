@@ -1,7 +1,6 @@
 // frontend/src/composables/useWorkInfo.ts
-// 作品详情页的信息栏 / 作品信息 tab 用到的派生数据与格式化（2026-12-19 从 views/WorksPage.vue 抽出）。
-// 只做「把 meta.work / library.works 拆成各栏要的形状」，不做任何请求；数据仍全部来自 store。
-// 纯 computed + 纯函数（无内部状态），可在页面与子组件里各自调用。
+// 作品详情页的信息栏 / 作品信息 tab 用到的派生数据与格式化。
+// 只把 meta.work / library.works 拆成各栏要的形状，不做请求；纯 computed + 纯函数，可在页面与子组件各自调用。
 import { computed } from 'vue'
 import { useMetaStore } from '../stores/metaStore'
 import { useLibraryStore } from '../stores/libraryStore'
@@ -23,7 +22,7 @@ export function useWorkInfo() {
   const sourceLabel = computed(() => sourceLabelOf(meta.source))
 
   /**
-   * hero 右侧的竖版小图：优先用游戏库卡片那张本地封面（用户要求）；
+   * hero 右侧的竖版小图：优先用游戏库卡片那张本地封面；
    * 入库前（或本地封面还没准备好）用 metaStore.workCoverSrc —— 那是走后端 cache/ 的
    * 同一张封面（data URL），不会再出现「手动搜索点详情进来封面空白」。
    */
@@ -106,7 +105,7 @@ export function useWorkInfo() {
       rows.push({ label, value: text, source: filled[field] || undefined })
       seen.add(label)
     }
-    // #66：归一化字段统一排版（固定中文标签 / 固定顺序），各来源抓到什么就显示什么
+    // 归一化字段统一排版（固定中文标签 / 固定顺序），各来源抓到什么就显示什么
     push('社团 / 开发商', 'maker', work.maker)
     push('社团编号', 'makerId', work.makerId)
     push('系列', 'series', work.series)
@@ -232,7 +231,7 @@ export function useWorkInfo() {
   /**
    * 0–5 星评分（0.5 粒度），星级显示、排序都用它。
    * 库里的 `webRating`（规范化后的网上缓存评分列）优先；老记录/没入库的作品才回落到 raw rating。
-   * Steam 源若拿到好评率，按 98% / 20 向上取整到 0.5（用户 2026-12-02 口径）。
+   * Steam 源若拿到好评率，按 98% / 20 向上取整到 0.5。
    */
   const ratingStars = computed(() => {
     if (meta.source === 'steam') {
@@ -258,7 +257,7 @@ export function useWorkInfo() {
   })
 
   /**
-   * hero 大图上的评分（2026-12-19 用户：「hero大图评分优先显示本地评分(用户评分) 没有则显示网络评分」）：
+   * hero 大图上的评分：
    *   · 用户评过分（meta.userRating > 0）→ 显示我的评分，文案「我的评分」；
    *   · 没评过（0）→ 回落到网络评分（ratingStars + 评价条数）。
    */

@@ -1,29 +1,14 @@
 <!-- frontend/src/components/stats/StatsChart.vue
-     分析页的**唯一图表出口**：包装 vue-echarts 的 <VChart>，负责三件重复的事 ——
-
-       1. 主题跟随：换四色主题或明暗模式时，--color-* 会被重写，图表必须跟着换色。
-          做法是 watch 主题 store 的 effectiveTheme + themeId，重新算一份 option。
-          （单个图表组件不各自监听，否则 4 个图表 = 4 个 watcher 做同一件事。）
-       2. 高度与自适应：外层给固定高度的盒子，<VChart> 靠 auto-resize 填满；
-          Wails 窗口缩放、侧栏折叠都会改变宽度，图表要自己跟着重排。
-       3. 骨架与空态：数据还没来时铺 n-skeleton（全站统一的加载态），
-          **不要在图表里画"无数据"字样** —— 那是页面的事（用户要求空状态加载完成后才出现）。
-
-     ⚠️ 不做成"通用图表组件 + 一堆 props"：分析页只有柱状和折线两种，
-        把它们分别做成语义化组件（DayDurationChart / HourDistributionChart）更好读，
-        这里只留"装 ECharts 的盒子"这一层机械劳动。
--->
+     分析页唯一图表出口：包装 vue-echarts 的 VChart，负责主题跟随、容器尺寸防抖 resize、加载骨架与刷新重播。
+     空状态由页面负责（图内不画"无数据"）；关联：frontend/src/utils/statsChart.ts、frontend/src/utils/echartsSetup.ts、frontend/src/stores/Theme.ts。 -->
 <template>
   <div ref="hostRef" class="stats-chart" :style="{ height: `${height}px` }">
     <n-skeleton v-if="loading" height="100%" :sharp="true" />
-    <!-- 2026-12-21 用户 #77：不用自带 autoresize（它每帧都跟着 resize，侧栏 300ms
-         动态过渡时会连续触发 ECharts 重排导致卡顿）；改为监听容器尺寸 + 防抖，
-         连续变化合并成动画结束后的一次 resize。
-         （2026-12-22 复查官方文档：vue-echarts 8.3.2 的 autoresize 支持 { throttle }
-         但只有节流、没有防抖，过渡期间仍会 resize 数次，所以保留自写尾防抖。）
-         2026-12-22：支持「刷新时重播入场动画」。
-         2026-12-23：不再用 key 重建实例（重建会让整张饼图先消失再长出来，观感是闪一下）；
-         改为在同一实例上 clear() + 重新 setOption，同样重播入场动画但不会闪。 -->
+    <!-- 不用自带 autoresize（它每帧都跟着 resize，侧栏 300ms 动态过渡时会连续触发 ECharts
+         重排导致卡顿）；这里监听容器尺寸 + 防抖，连续变化合并成动画结束后的一次 resize。
+         vue-echarts 的 autoresize 只有节流、没有防抖，过渡期间仍会 resize 数次，所以自写尾防抖。
+         刷新时重播入场动画：同一实例上 clear() + 重新 setOption（换 key 重建实例会让整张饼图
+         先消失再长出来，视觉上是闪一下）。 -->
     <VChart
       v-else
       ref="chartRef"
@@ -74,21 +59,19 @@ function scheduleResize(delay = 120) {
   }, delay)
 }
 
-// ===== 刷新时重播入场动画（2026-12-22）=====
+// ===== 刷新时重播入场动画 =====
 //
 // 背景：刷新时旧图保留可见，数据更新走的是 ECharts 的 update 过渡动画，
 // 不会重播入场（加载）动画；要重播只能让 ECharts 重新经历一次「首次 setOption」，
-// 做法是在同一实例上 clear() 后重新 setOption（2026-12-23 改：此前是换 key 重建实例，
-// 但重建会让整张饼图先消失再重新长出来，看起来是「闪一下」——clear + setOption 仍会
-// 重播入场动画，但 canvas/DOM 不销毁，不会闪）。
+// 做法是在同一实例上 clear() 后重新 setOption（canvas/DOM 不销毁，不会闪）。
 //
-// 延时触发：用户要求「等容器稳定后延迟约 120ms 再重播」——
+// 延时触发：等容器稳定后延迟约 120ms 再重播 ——
 //   ① 数据到位后先 nextTick 让 DOM 更新完；
 //   ② 如果 resize 防抖还没走完（侧栏/容器还在过渡），等它走完再重新计时；
-//   ③ 稳定后再等 120ms 才换 key，避免过渡期间重建又触发 resize 打断动画。
+//   ③ 稳定后再等 120ms 才重播，避免过渡期间触发 resize 打断动画。
 //
 // 等待期间旧图保持旧 option（renderedOption 不提前更新），否则会先播半截
-// update 过渡动画、120ms 后被重建打断，看起来像卡了一下。
+// update 过渡动画、120ms 后被中断，看起来像卡了一下。
 const replaySource = injectChartReplayKey()
 let replayTimer: ReturnType<typeof setTimeout> | null = null
 let replayPending = false
@@ -183,7 +166,7 @@ const themedOption = computed<StatsChartOption>(() => {
 
 /**
  * 真正交给 <VChart> 的 option。
- * 平时跟随 themedOption；重播排队期间保持旧值，等换 key 那一拍才一起更新
+ * 平时跟随 themedOption；重播排队期间保持旧值，等重播那一拍才一起更新
  * （见上面的 scheduleReplay）。用 shallowRef 是因为 option 每次都是新对象，
  * 不需要深层响应式。
  */

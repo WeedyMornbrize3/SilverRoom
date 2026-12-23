@@ -1,7 +1,6 @@
 // frontend/src/utils/statsFormat.ts
-// 游玩统计的公共口径与总览格子数据结构（2026-12-19 整理）：
-// StatsPage（全站视角）与 WorkPlayStats（单作品视角）共用同一套零值/时长展示口径，
-// 原来两处各写一份 splitHoursMinutes / EMPTY_PLAY_TEXT / SUB_MINUTE_TEXT / OverviewCard。
+// 游玩统计的公共口径与总览格子数据结构：
+// StatsPage（全站视角）与 WorkPlayStats（单作品视角）共用同一套零值/时长展示口径。
 
 /** 时长与次数全为零时的统一文案（不画 "0 h 0 min"、也不画「—」） */
 export const EMPTY_PLAY_TEXT = '暂时没有游玩记录'
@@ -15,7 +14,7 @@ export function splitHoursMinutes(seconds: number): { hours: number; minutes: nu
 }
 
 /**
- * 总览一格的形状（StatsStatCell.vue 的入参）。
+ * 总览一格的形状（frontend/src/components/stats/StatsStatCell.vue 的入参）。
  * 刻意把 split / animationValue / format 都**始终存在**（不用的那一套填空值），
  * 这样模板里不必依赖"可选属性"的窄化，vue-tsc 也就不用做额外断言。
  */

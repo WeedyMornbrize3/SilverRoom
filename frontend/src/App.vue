@@ -1,3 +1,5 @@
+<!-- 应用根组件：注入 naive-ui 全局主题与中文文案，挂载路由出口，并监听截图保存与后台补源事件。
+     关联：frontend/src/router/index.ts、frontend/src/stores/Theme.ts、frontend/src/stores/metaStore.ts。 -->
 <script setup lang="ts">
 import { onMounted, onUnmounted, watch } from 'vue'
 import { NConfigProvider } from 'naive-ui'
@@ -10,18 +12,18 @@ import { toastError, toastSuccess } from './utils/toast'
 
 const themeStore = useThemeStore()
 
-// 主题切换（明暗模式 或 四色主题）→ 重新读 token → 更新 naive 主题。
+// 主题切换（明暗模式或四色主题）后重新读取 token 并同步 naive 主题。
 // flush: 'post' 保证 store 的 applyTheme() 已经把新的 --color-* 写到 <html> 上，
-// 否则会读到上一套主题的变量（换肤后控件颜色不跟着变）。
+// 否则会读到上一套主题的变量。
 // 依赖用 themeSignature 而不是 `${effectiveTheme}:${themeId}`：自定义主题调色时
-// id 不变、只有四色变，只看 id 的话 naive 控件会留在旧配色（见 stores/Theme.ts）。
+// id 不变、只有四色变，只看 id 会读到上一套四色配色（见 frontend/src/stores/Theme.ts）。
 watch(
   () => themeStore.themeSignature,
   () => syncNaiveTheme(themeStore.isDark),
   { immediate: true, flush: 'post' },
 )
 
-// F11 截图结果提示（2026-12-22 #78）：热键由后端全局注册，保存成功后通过事件通知前端。
+// F11 截图结果提示：热键由后端全局注册，保存成功后通过事件通知前端。
 let offShotSaved: (() => void) | null = null
 let offShotError: (() => void) | null = null
 let offAutoSupplement: (() => void) | null = null
@@ -36,7 +38,7 @@ onMounted(() => {
   offShotError = Events.On('screenshot-error', (event: { data?: { message?: string } }) => {
     toastError('截图失败', { description: event?.data?.message || undefined })
   })
-  // 后台自动补源完成（2026-12-23）：把补上的字段合进当前作品页，并提示补了几项。
+  // 后台自动补源完成后，把补上的字段合进当前作品页并提示补了几项。
   offAutoSupplement = Events.On(
     'library-auto-supplement',
     (event: { data?: { source?: string; workId?: string; fields?: string[] } }) => {
@@ -73,10 +75,10 @@ onUnmounted(() => {
     :date-locale="naiveDateLocale"
     class="h-full"
   >
-    <!-- ⚠️ 这里必须是 router-view，不能直接写 <MainLayout />：
-         MainLayout 已经是路由 '/' 的布局组件（见 router/index.ts），直接挂一份会让
-         router-view 再按 '/' 匹配渲染第二份 MainLayout —— DOM 里就会出现两套
-         Sidebar / TitleBar（完全重合看不出来），而页面还被套了两层 padding。 -->
+    <!-- 这里必须是 router-view，不能直接写 <MainLayout />：
+         MainLayout 已经是路由 '/' 的布局组件（见 frontend/src/router/index.ts），直接挂一份会让
+         router-view 再按 '/' 匹配渲染第二份 MainLayout，DOM 里出现两套 Sidebar / TitleBar，
+         页面还会被套两层 padding。 -->
     <router-view />
   </n-config-provider>
 </template>

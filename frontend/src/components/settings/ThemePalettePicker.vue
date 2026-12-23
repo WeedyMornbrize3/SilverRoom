@@ -1,19 +1,6 @@
 <!-- frontend/src/components/settings/ThemePalettePicker.vue
-     设置页「主题配色」（2026-11-28，最终口径，用户原话：
-       「一个圆形 四角显示配色 点击选择配色 自定义以外颜色圆盘不能选中」）
-
-     结构：
-       · 一个圆形，用 conic-gradient 把当前主题的四色显示在四个角（左上主背景 /
-         右上卡片 / 左下控件底 / 右下品牌色）；
-       · 点圆形 → 弹出 naive 的 n-popselect 选择配色（内置主题 + 自定义）；
-       · 只有「自定义」态下，圆的四个象限才各自可点 —— 点哪个象限就用
-         naive 的 n-color-picker 现调那一档颜色（RGB 三个数字框）；
-       · 非自定义态：四个色块是纯显示，不可点，整圆只负责「选配色」。
-
-     为什么用 n-popselect 而不是自绘菜单：naive 的 Popselect 现成、带深色适配，
-     与全站控件观感一致（项目规矩：控件外观唯一来源 naive 主题）。
-     四个象限是无样式的 hit-area（透明 quarter 按钮），它们没有 naive 等价物，
-     所以用原生 button + 全局 focus-visible 兜底焦点。 -->
+     设置页「主题配色」：圆形四象限显示四色，点圆选配色；自定义态下四象限可点，用 n-color-picker 现调那一档。
+     关联：frontend/src/stores/Theme.ts、frontend/src/styles/themePresets.ts、frontend/src/utils/color.ts（paletteToQuadrant）、frontend/src/utils/dropdownMenu.ts。 -->
 <template>
   <div class="palette-root">
     <div class="palette-wrap">
@@ -92,7 +79,7 @@
       </template>
     </div>
 
-    <!-- 自定义态才出现：#62 支持命名保存（进主题下拉框）+ 恢复默认 + 删除命名主题 -->
+    <!-- 自定义态才出现：命名保存（进主题下拉框）+ 恢复默认 + 删除命名主题 -->
     <template v-if="isCustom">
       <n-input
         v-model:value="customThemeName"
@@ -142,12 +129,12 @@ const isCustom = computed(() => themeStore.isCustom)
 /** 当前明暗下正在生效的四色（圆盘四象限 + 取色面板都基于它） */
 const palette = computed(() => themeStore.activePalette)
 
-/** 四色 → 四象限圆的背景（见 utils/color.ts 的 paletteToQuadrant） */
+/** 四色 → 四象限圆的背景（见 frontend/src/utils/color.ts 的 paletteToQuadrant） */
 const quadrantBg = computed(() => paletteToQuadrant(palette.value))
 
 /**
  * 面板里给哪几种输入方式，第一个是打开时的默认模式。
- * 用户要求「自定义 rgb 选色」→ 传进去的值是 rgb() 格式（见 hexToRgbString），
+ * 传进去的值是 rgb() 格式（见 hexToRgbString），
  * 面板默认就落在 RGB 三个数字框上；点模式名还能切到十六进制。
  */
 const COLOR_MODES: Array<'rgb' | 'hex'> = ['rgb', 'hex']
@@ -184,7 +171,7 @@ const presetOptions = computed(() => [
   { label: CUSTOM_THEME_NAME, value: CUSTOM_THEME_ID },
 ])
 
-/** 把当前自定义四色保存成命名主题（自动选中并出现在下拉框） */
+/** 把当前自定义四色保存成命名主题（自动选中并列入下拉框） */
 function saveNamedTheme() {
   const name = customThemeName.value.trim()
   if (!name) return
@@ -284,7 +271,7 @@ function removeNamedTheme() {
   transform: translate(-50%, -50%) scale(0.97);
 }
 
-/* 下拉箭头：展开时旋转 180°（2026-12-17 用户「所有下拉框的箭头添加旋转css」） */
+/* 下拉箭头：展开时旋转 180° */
 .palette-hub-arrow {
   transition: transform var(--motion-base) var(--ease-enter);
 }

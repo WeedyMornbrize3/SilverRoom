@@ -1,8 +1,11 @@
+<!-- frontend/src/components/settings/SettingsSection.vue -->
+<!-- 设置页的卡片外壳：标题行可点，整张卡片随之折叠。
+     关联：frontend/src/components/settings/SettingsPage.vue、frontend/src/components/settings/settingsCollapseSpacer.ts、frontend/src/styles/naiveTheme.ts。 -->
 <template>
-  <!-- 设置页的卡片外壳：#70 用户口径「大卡片内内容折叠」——
+  <!-- 设置页的卡片外壳：
        点卡片标题行（含图标/标题/右侧箭头）即可收起/展开整张卡片的内容；
        默认展开，折叠状态按 sectionId 记在 localStorage（settings-sections）。
-       外观仍用 naive 的 n-card（底色/描边/圆角全部来自 styles/naiveTheme.ts）。 -->
+       外观仍用 naive 的 n-card（底色/描边/圆角全部来自 frontend/src/styles/naiveTheme.ts）。 -->
   <n-card
     ref="cardRef"
     size="small"
@@ -27,10 +30,10 @@
         />
       </button>
     </template>
-    <!-- 2026-12-23：不用 n-collapse-transition（它在折叠时把内容整段卸载，重新展开时
+    <!-- 不用 n-collapse-transition（它在折叠时把内容整段卸载，重新展开时
          数据源面板会重新挂载并异步加载，折叠过渡只量到「加载中」那行字的高度，
-         加载完高度突然跳到完整列表 —— 用户反馈的「源相关折叠位置突变」就是这个）。
-         改为常驻挂载的 CSS grid 0fr↔1fr 折叠：内容不卸载、高度按内容真实高度平滑过渡。 -->
+         加载完高度突然跳到完整列表）。
+         用常驻挂载的 CSS grid 0fr↔1fr 折叠：内容不卸载、高度按内容真实高度平滑过渡。 -->
     <div
       class="settings-section-collapse"
       :class="{ 'settings-section-collapse--open': open }"
@@ -58,7 +61,7 @@ import {
 const props = defineProps<{
   /** 折叠状态的持久化键（每张设置卡唯一） */
   sectionId: string
-  // UnoCSS 图标类名，如 i-lucide-palette（不再传 emoji）
+  // UnoCSS 图标类名，如 i-lucide-palette
   icon: string
   title: string
 }>()
@@ -103,6 +106,11 @@ function toggle() {
 </script>
 
 <style scoped>
+.settings-section-body {
+  container-type: inline-size;
+  container-name: settings-section;
+}
+
 .settings-section-head {
   display: flex;
   align-items: center;
@@ -128,7 +136,7 @@ function toggle() {
   color: var(--color-text-tertiary);
 }
 
-/* 用户口径「对大卡片容器本身折叠」：收起时把 n-card 内容区的上下内边距一起收到 0，
+/* 对外层卡片容器本身折叠：收起时把 n-card 内容区的上下内边距一起收到 0，
    卡片容器高度只剩标题行（而不是留一截空白内容区）。 */
 .settings-section-collapse {
   display: grid;

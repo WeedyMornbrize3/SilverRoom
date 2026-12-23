@@ -1,20 +1,9 @@
 // internal/service/getMeta/vndb.go
 //
-// VNDB 数据源（Kana API v2，https://api.vndb.org/kana）。
-//
-// 与其他来源一样，这一层只负责「联网抓取 → 归一化成作品 map」，不写库：
-//   - SearchVndbByKeyword：标题/别名模糊搜索（每页 10 条，带分页信息）；
-//   - FetchVndbWork：按 vndbid（v17，或纯数字 17）取详情，并顺手抓
-//     releases / characters（staff 已包含在 /vn 返回的 staff 字段里）。
-//
-// 字段口径（用户确认）：
-//   - name = title（罗马字/英文），alttitle 放到 outline 的「原题」；
-//   - webRating = rating / 20（0–5 星），webRatingCount = votecount；
-//   - tags 只取 spoiler=0 且 rating>=1.5 的标签，按权重降序最多 30 个；
-//   - summary = description 去掉 VNDB 格式标记后的纯文本；
-//   - hero 大图优先 screenshots 第一张，没有则用封面 image.url（在 hero_image.go 里消费）。
-//
+// VNDB 数据源（Kana API v2，https://api.vndb.org/kana）：标题模糊搜索、按 vndbid 取详情与发行/角色附加区块。
+// 只负责联网抓取并归一化成作品 map，不写库。
 // 原始数据完整保留在 work["vndb"] / work["vndbReleases"] / work["vndbCharacters"]。
+
 package getmeta
 
 import (
@@ -402,8 +391,7 @@ func (s *MetaService) fetchVndbWork(ctx context.Context, rawID string) (map[stri
 		return nil, fmt.Errorf("VNDB 上找不到编号 %s 的作品", id)
 	}
 	vn := vnResp.Results[0]
-	// 2026-12-19 用户「work界面hero不抓取多余轮播图 取第一张 去除轮播」：
-	// hero 只用第一张截图；多余的截图不再保留到下游（previewImages / raw_json 都只留这一张）。
+	// hero 只用第一张截图；其余截图不保留到下游（previewImages / raw_json 都只留这一张）。
 	if len(vn.Screenshots) > 1 {
 		vn.Screenshots = vn.Screenshots[:1]
 	}
@@ -433,8 +421,11 @@ func (s *MetaService) fetchVndbWork(ctx context.Context, rawID string) (map[stri
 	return buildVndbWork(vn, releases, characters), nil
 }
 
+// buildVndbWork 把 VN 详情归一化成作品 map：name=title（alttitle 放 outline「原题」），
+// webRating=rating/20（0–5 星），webRatingCount=votecount；tags 只取 spoiler=0 且 rating>=1.5 的标签，
+// 按权重降序最多 30 个；summary=description 去掉 VNDB 格式标记后的纯文本。
 func buildVndbWork(vn vndbVn, releases []vndbRelease, characters []vndbCharacter) map[string]any {
-	// #60：VNDB 标签在写库前统一翻成中文（raw 区块与 work["tags"] 都只存中文）
+	// VNDB 标签在写库前统一翻成中文（raw 区块与 work["tags"] 都只存中文）
 	if len(vn.Tags) > 0 {
 		translated := make([]vndbTag, len(vn.Tags))
 		copy(translated, vn.Tags)
@@ -444,7 +435,7 @@ func buildVndbWork(vn vndbVn, releases []vndbRelease, characters []vndbCharacter
 		vn.Tags = translated
 	}
 	work := map[string]any{
-		// 库内编号统一大写（与 DLsite 的 RJ… 口径一致；调用 VNDB API 时再归一化成小写 vndbid）
+		// 库内编号统一大写（与 DLsite 的 RJ… 一致；调用 VNDB API 时再归一化成小写 vndbid）
 		"id":             strings.ToUpper(vn.ID),
 		"name":           strings.TrimSpace(vn.Title),
 		"workType":       "视觉小说",
@@ -522,7 +513,7 @@ func vndbTagNames(tags []vndbTag) []string {
 	seen := make(map[string]struct{}, len(filtered))
 	names := make([]string, 0, vndbTagLimit)
 	for _, tag := range filtered {
-		// #60：标签只存中文（没有译名保留英文原名）
+		// 标签只存中文（没有译名保留英文原名）
 		name := translateVndbTagName(tag.Name)
 		key := strings.ToLower(name)
 		if _, ok := seen[key]; ok {

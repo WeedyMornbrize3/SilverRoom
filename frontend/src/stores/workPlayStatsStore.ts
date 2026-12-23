@@ -1,19 +1,6 @@
 // frontend/src/stores/workPlayStatsStore.ts
-//
-// 作品详情页「游戏统计」tab 的状态层（2026-12-03 用户要求
-// 「游戏统计界面全部内容替换为 游戏运行分析 使用统计数据界面相关表格 复用逻辑
-//   但 work 界面表只显示当前游戏在表上数据 并显示启动天数 启动次数 最长启动时间」）。
-//
-// 为什么**不**复用 statsStore：
-//   那个 store 的语义是「全站视角 + 可切区间」，它的区间/来源是页面级的共享状态；
-//   这里只关心「当前这一个作品、全部历史」，两个 store 如果共用，从作品页改了区间
-//   回头打开 /stats 就会看到被悄悄改过的筛选条件。数据接口是同一套（statsApi），
-//   口径完全复用，只是各自持有自己的查询结果。
-//
-// 口径（与 /stats 页一致，数字能对上）：
-//   · 时长 / 天数：work_play_time 日桶（含老数据）；
-//   · 次数 / 最长一次 / 时段分布：work_play_sessions（2026-11-28 起才有）。
-//   传给后端的 from/to 是**空串**（= 全部历史），WorkID/Source 用来定位这一个作品。
+// 作品详情页「游戏统计」tab 的状态层：当前作品全部历史的总览 / 单日 / 时段统计。
+// 与 statsStore 分开：这里只关心当前一个作品、全部历史，不共享页面级区间与来源过滤。
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { emptyOverview, statsApi } from '../services/statsService'
@@ -54,8 +41,8 @@ export const useWorkPlayStatsStore = defineStore('workPlayStats', () => {
   /**
    * 时段分布能不能用：会话表里一条记录都没有时，24 个小时全是 0，
    * 那不是"你只在 0 点玩"，而是"这个维度还没有数据"。
-   * 后端现在会按 WorkID 过滤 SessionsTotal（见 stats_repo 的 metaFilter），
-   * 所以在作品页问的正是「这个作品有没有会话记录」。
+   * 后端会按 WorkID 过滤 SessionsTotal（见 stats_repo 的 metaFilter），
+   * 因此在作品页问的正是「这个作品有没有会话记录」。
    */
   const hasSessionData = computed(() => overview.value.sessionsTotal > 0)
 
@@ -64,7 +51,7 @@ export const useWorkPlayStatsStore = defineStore('workPlayStats', () => {
     () => loaded.value && !loading.value && overview.value.totalSeconds === 0 && overview.value.sessionCount === 0,
   )
 
-  /** 单日图覆盖的区间文案（"2026-11-20 ~ 2026-12-03 · 共 14 天"），没数据显示空串 */
+  /** 单日图覆盖的区间文案（起止日期 + 共 N 天），没数据显示空串 */
   const daysSpan = computed(() => {
     if (!days.value.length) return ''
     const first = days.value[0]?.day ?? ''

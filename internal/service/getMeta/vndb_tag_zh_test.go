@@ -1,3 +1,7 @@
+// internal/service/getMeta/vndb_tag_zh_test.go
+//
+// 标签中文映射与 Steam 无关标签过滤单测。
+
 package getmeta
 
 import "testing"

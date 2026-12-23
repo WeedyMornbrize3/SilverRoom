@@ -1,9 +1,9 @@
 // internal/database/settings_repo.go
 //
-// 应用设置的 SQLite 存储（2026-12-20 新增）：
-//   - app_settings(key TEXT PRIMARY KEY, value TEXT, updated_at) 通用键值表；
-//   - 主题配置（命名主题等）与数据源配置（启用 / 补源 / 顺序）都落在这里，
-//     整份配置由调用方序列化成 JSON 字符串存进 value。
+// 应用设置的持久化：app_settings(key TEXT PRIMARY KEY, value TEXT, updated_at) 通用键值表。
+// 主题配置（命名主题等）与数据源配置（启用 / 补源 / 顺序）都落在这里，整份配置由调用方序列化成 JSON 字符串存进 value。
+// 关联：internal/service/settings_service.go。
+
 package database
 
 import (
@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-// ensureSettingsTable 惰性建表（幂等）。
+// ensureSettingsTable 惰性创建 app_settings 表（幂等）。
 func (s *SQLiteService) ensureSettingsTable(ctx context.Context) error {
 	if s == nil || s.DB == nil {
 		return fmt.Errorf("数据库未就绪")

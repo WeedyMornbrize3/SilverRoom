@@ -1,16 +1,6 @@
 <!-- frontend/src/components/works/WorkDownloadButton.vue
-     入库 / 启动按钮：只负责「长相 + 状态判断」，真正的请求在 store 里。
-     2026-11-24 起按钮改用 naive 的 n-button；「启动方式」下拉从自绘浮层换成 n-dropdown。
-     两个阶段：
-       - 还没入库：显示「入库」，点击把作品收进游戏库；没有封面 URL 时禁用；
-       - 已经入库：**不再显示「已入库」**，替换成「游戏启动」——
-         点击按库里记录的启动方式启动（stores/metaStore.ts 的 launchGame）。
-     已入库后的状态：
-         · exe 方式下文件不存在（被删除/移走）→ 按钮禁用，由页面提示"游戏已被删除或变更位置"；
-         · 游戏正在运行 → 显示「运行中」并禁用（防止重复启动）；
-         · 没有记录位置 → 可点，第一次点击弹系统文件框选一次 exe。
-     启动方式（Steam 源）：默认走 steam://rungameid/<appid>，不需要本地 exe，
-     方式本身由「游戏启动」右端挂的 n-dropdown 切换（分体按钮，见下方 split-* 类）。 -->
+     入库 / 启动按钮：只负责长相与状态判断，请求在 store 里（stores/metaStore.ts 的 launchGame）；未入库显示「入库」，
+     已入库显示「游戏启动」按库里记录的启动方式启动；exe 方式文件不存在或运行中则禁用；Steam 源的启动方式由右端 n-dropdown 切换。 -->
 <template>
   <div class="flex items-center gap-2 flex-wrap">
     <!-- 已入库：启动游戏（+ 启动方式 + 更换位置） -->
@@ -31,8 +21,7 @@
         </n-button>
 
         <!-- 右段：启动方式下拉（只有 Steam 源才有两种启动方式）。
-             2026-11-24 用户要求「去除游戏启动旁启动方式简称」：按钮上只留一个下拉箭头，
-             当前方式改用 title / aria-label 表达，选项里的勾选仍然标出当前方式。 -->
+             按钮上只留一个下拉箭头，当前方式改用 title / aria-label 表达，选项里的勾选标出当前方式。 -->
         <n-dropdown
           v-if="steamSource"
           v-model:show="modeMenuOpen"
@@ -56,7 +45,7 @@
               padding: '0 8px',
             }"
           >
-            <!-- 箭头：展开时转 180°（用户 2026-11-25 要求） -->
+            <!-- 箭头：展开时转 180° -->
             <span
               class="i-lucide-chevron-down icon-sm launch-mode-chevron"
               :class="{ 'launch-mode-chevron--open': modeMenuOpen }"
@@ -108,7 +97,7 @@ const props = withDefaults(
     loadingText?: string
     loading?: boolean
     disabled?: boolean
-    /** 已入库：按钮改成「游戏启动」 */
+    /** 已入库：按钮显示「游戏启动」 */
     stored?: boolean
     /** 库里记录的游戏程序路径（空 = 还没设置，点击时会先弹选择框） */
     gamePath?: string
@@ -168,10 +157,10 @@ const launchIcon = computed(() =>
   props.running ? 'i-lucide-activity' : 'i-lucide-play',
 )
 
-/** 当前方式的完整说法（只用于 title / aria-label，按钮上不再显示简称） */
+/** 当前方式的完整说法（只用于 title / aria-label，按钮上不显示简称） */
 const modeLabel = computed(() => (props.launchMode === 'steam' ? '通过 Steam' : '本地程序'))
 
-/** 下拉选项：当前方式前面打勾（原来是自绘菜单的勾选标记） */
+/** 下拉选项：当前方式前面打勾 */
 const modeOptions = computed(() => [
   richOption({
     key: 'steam',

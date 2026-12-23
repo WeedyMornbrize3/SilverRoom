@@ -1,12 +1,6 @@
 // frontend/src/composables/useStatsSplit.ts
-// 统计分析页两处可拖 split 的宽度计算与测量（2026-12-19 从 views/StatsPage.vue 抽出）。
-//
-// 结构（2026-12-13 定稿）：
-//   A. 两张饼图之间：横向 split，左「标签分布」/ 右「时长占比」；
-//   B. 下半区：横向 split，左「时间运行分析」/ 右「最长游戏时长排名」。
-// 两处都是 px 口径（用户 2026-12-13「split隔开两卡片一定px」），初始左栏 = 可用宽度的一半
-// （两行共用一个公式，分割条上下对齐）；min/max 写死并叠一层 15%~85% 的窄窗兜底。
-// 不往 localStorage 存：分析页每次进来都该是完整可见的默认布局。
+// 统计分析页两处可拖 split 的宽度计算与测量（运行分析 / 最长游戏时长排名）。
+// 宽度为 px 口径，初始左栏 = 可用宽度的一半，min/max 叠 15%~85% 比例兜底；不写 localStorage。
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useResizeObserver } from './useResizeObserver'
 
@@ -26,7 +20,7 @@ const SPLIT_MIN_RATIO = 0.15
 const SPLIT_MAX_RATIO = 0.85
 
 /**
- * 默认左栏宽度：**可用宽度的一半**（2026-12-13 用户「初始卡片左右排布与上方一致」+「宽度」）。
+ * 默认左栏宽度：可用宽度的一半。
  * `- 1` 是那 1px 分割条本身；量不到宽度时（首帧）退回 460，随后 nextTick 校正。
  */
 function defaultSplitPx(hostWidth: number): number {

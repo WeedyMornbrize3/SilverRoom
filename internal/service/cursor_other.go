@@ -2,6 +2,7 @@
 
 // internal/service/cursor_other.go
 // 非 Windows 平台占位：不支持移动系统鼠标指针。
+
 package service
 
 import "time"

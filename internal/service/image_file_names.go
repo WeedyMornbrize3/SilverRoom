@@ -1,6 +1,7 @@
 // internal/service/image_file_names.go
 //
 // 图片缓存文件名的小工具：来源归一化 + 文件名安全 token。
+
 package service
 
 import (

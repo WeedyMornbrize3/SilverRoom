@@ -1,20 +1,9 @@
 <!-- frontend/src/components/library/ScanPanel.vue
-     「扫描添加」面板（2026-12-17 按用户第 3 / 6 / 8 / 9 条重排）：
-       · 扫描来源（Steam 库 / 本地文件夹）由「添加游戏」下拉菜单决定、弹窗内不再切换
-         （2026-12-17 用户第 3 条）；识别方式（按 exe / 按文件夹名）仍是 2 个固定互斥选项 → 分段滑块；
-       · 支持拖入 exe（用户第 4 条）：scan.dropped 时显示拖入的 exe 列表，直接选主源 → 多源搜索；
-       · 点「扫描」先弹出「选择主数据源」弹窗：列出数据源注册表里的全部来源
-         （主源 = 主要给 work 界面提供信息的来源；其余来源只补缺）；
-         弹窗里用大按钮卡片选主源、用「左侧圆孔胶囊 + 选中品牌色填充」多选查询数据源
-         （默认全部）。以后新增数据源只需在 services/sources.ts 加一条 + 后端注册 adapter；
-       · 扫描结果按来源拆行（每源一行）：每行带来源图标 + 「主源」徽标；
-         默认只勾选主源行；「全部入库」只入主源行，其他来源作为 supplements 交给后端补缺
-         （主源优先、只补空值）；
-       · 所有控件尽量用 naive large 尺寸（按钮 / 输入框 40px），整体贴近 library 工具条风格。
-     数据与批量逻辑都在 stores/scanStore.ts。 -->
+     「扫描添加」面板：来源由「添加游戏」下拉菜单锁定（Steam 库 / 本地文件夹），支持拖入 exe；点「扫描」先选主数据源与查询源，结果按来源拆行，
+     默认只入库主源行、其他来源作为 supplements 补缺（只补空值）；数据与批量逻辑在 stores/scanStore.ts，新数据源在 services/sources.ts 注册。 -->
 <template>
   <div class="scan-panel flex flex-col gap-4">
-    <!-- 拖入的 exe 文件（2026-12-17 用户第 4 条）：条目已就绪，直接选主源 → 多源搜索 -->
+    <!-- 拖入的 exe 文件：条目已就绪，直接选主源 → 多源搜索 -->
     <template v-if="scan.dropped">
       <div class="flex flex-col gap-2">
         <span class="text-sm text-secondary">已拖入的 exe（{{ scan.count }} 个）</span>
@@ -86,9 +75,8 @@
         <p class="m-0 text-xs text-tertiary leading-relaxed">{{ modeHint }}</p>
       </div>
 
-      <!-- 子文件夹级数（2026-12-18 用户要求）：三档用滑块，按层时再填正整数；
-           层数超过目录实际深度后端直接报错，前端 toast 显示，不静默返回空列表。
-           刻意不写 localStorage —— 用户明确「不记住上次值」。 -->
+      <!-- 子文件夹级数：三档用滑块，按层时再填正整数；层数超过目录实际深度由后端报错，
+           前端 toast 显示，不静默返回空列表。不写 localStorage，不记住上次值。 -->
       <div class="flex flex-col gap-3">
         <span class="text-sm text-secondary">扫描级数</span>
         <SegmentedControl
@@ -99,11 +87,10 @@
           :disabled="scan.scanning"
           @update:model-value="onDepthModeChange"
         />
-        <!-- 2026-12-19 用户「按层查找 exe N 中间与周围选项间隔调大」：
-             行内「第 / 步进器 / 层（提示）」间距 20px，步进器内 −、N、+ 之间 8px。 -->
+        <!-- 行内「第 / 步进器 / 层（提示）」间距 20px，步进器内 −、N、+ 之间 8px。 -->
         <div v-if="scan.depthMode === 'level'" class="flex items-center gap-5">
           <span class="text-xs text-tertiary shrink-0">第</span>
-          <!-- 层数选择：左减 / 右加，淡色背景（2026-12-18 用户「N选择左-右+单色背景按钮」） -->
+          <!-- 层数选择：左减 / 右加，淡色背景 -->
           <div class="depth-stepper" role="group" aria-label="扫描层数">
             <n-button
               size="large"
@@ -266,10 +253,8 @@
     <p v-else-if="scan.done && !scan.searching" class="m-0 text-sm text-tertiary">{{ emptyHint }}</p>
 
     <!-- ── 主数据源选择弹窗（扫描前弹出）────────────────────────────────────
-         用户第 6 条：扫描逻辑之前先问「主要使用什么数据源进行 work 界面信息提供」，
-         未来添加数据源时在这个界面新加。列表直接来自 LIBRARY_SOURCES（统一注册表）。
-         用户第 9 条：互斥选项（主源）在界面空旷时用分别一个大按钮 → 大卡片；
-         不互斥选项（查询数据源）用「左侧圆孔胶囊 + 选中品牌色填充」。 -->
+         主数据源是互斥选项，用大卡片按钮；查询数据源不互斥，用「左侧圆孔胶囊 + 选中品牌色填充」。
+         列表直接来自 LIBRARY_SOURCES（统一注册表），加数据源时自动出现。 -->
     <n-modal
       v-model:show="sourceModalOpen"
       preset="card"
@@ -371,7 +356,7 @@ const MODE_OPTIONS = [
   { value: 'folder', label: '按文件夹名' },
 ]
 
-/** 三档级数：一级（原行为）/ 按层（严格第 N 层）/ 无限递归 */
+/** 三档级数：一级 / 按层（严格第 N 层）/ 无限递归 */
 const DEPTH_OPTIONS = [
   { value: 'one', label: '一级' },
   { value: 'level', label: '按层' },
@@ -479,9 +464,8 @@ function openDetail(match: ScanMatch) {
 }
 
 /**
- * 批量入库的收尾提示。
- * 2026-11-25 用户收紧 toast 口径后：**成功不再弹**（行内已有「已入库」状态、
- * 游戏库网格也会多出卡片），只保留失败 —— 失败属于「出现错误」。
+ * 批量入库的收尾提示：成功不弹 toast（行内已有「已入库」状态、游戏库网格也会多出卡片），
+ * 只保留失败、未找到程序、未找到存档位置这类需要用户处理的提示。
  */
 function reportStoreResult(result: ScanStoreResult) {
   if (result.failed > 0) {
@@ -511,7 +495,7 @@ async function storeSelected() {
 </script>
 
 <style scoped>
-/* ===== 层数选择：左减 / 右加 + 淡色单色背景（2026-12-18 用户） ===== */
+/* ===== 层数选择：左减 / 右加 + 淡色单色背景 ===== */
 .depth-stepper {
   display: inline-flex;
   align-items: center;
@@ -569,7 +553,7 @@ async function storeSelected() {
   vertical-align: 1px;
 }
 
-/* ===== 主数据源大卡片（弹窗里「界面空旷 → 分别一个按钮」） ===== */
+/* ===== 主数据源大卡片 ===== */
 .source-card {
   position: relative;
   display: flex;

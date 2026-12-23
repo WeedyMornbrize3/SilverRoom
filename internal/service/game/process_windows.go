@@ -1,13 +1,8 @@
 // internal/service/game/process_windows.go
 //
-// Windows 下的「这个游戏是否在运行」检测。
-//
-// 为什么不用 gopsutil：本项目只跑 Windows，go.mod 里已经有 golang.org/x/sys
-// （Steam 扫描用了 windows/registry），Toolhelp 快照 + QueryFullProcessImageName
-// 就够用，不必为了一个"列进程"再引一个依赖树。
-//
-// 判定用**完整映像路径**而不是进程名：叫 game.exe 的程序可以有好几个，
-// 只看名字会把别人的进程误判成这个游戏；完整路径能精确对应到库里记的那个 exe。
+// Windows 下的「这个游戏是否在运行」检测：Toolhelp 快照 + QueryFullProcessImageName，
+// 按完整映像路径匹配库里记录的 exe（不按进程名），并读取进程创建时间。
+
 package game
 
 import (
@@ -78,10 +73,9 @@ func processHandleMatches(handle windows.Handle, targetKey string) bool {
 	return normalizePathKey(full) == targetKey
 }
 
-// processStartTime 读取进程创建时间（2026-12-21 用户 A 组口径）：
+// processStartTime 读取进程创建时间：
 // 由本应用发起启动后，用系统记录的进程创建时间把会话起点对齐到游戏真正开始的时刻，
-// 而不是把 Steam 客户端拉起游戏的等待时间也算进游玩时长。
-//
+// 而不是把 Steam 客户端拉起游戏的等待时间算进游玩时长。
 // 取不到（权限/进程已退出）返回零值 + false，调用方回落到会话自己的启动请求时间。
 func processStartTime(pid uint32) (time.Time, bool) {
 	if pid == 0 {

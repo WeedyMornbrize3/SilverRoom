@@ -1,3 +1,5 @@
+// frontend/src/main.ts
+// 应用入口：创建 Vue 实例、注册路由 / Pinia / 全局指令，恢复各 store 状态并同步 naive 主题。
 import './styles/global.css'
 import 'uno.css'
 // vue-echarts 的宿主元素样式（x-vue-echarts 要 display:block + 100% 宽高，否则图表高度为 0）
@@ -22,11 +24,11 @@ const app = createApp(App)
 
 app.use(router)
 app.use(pinia)
-// 滚动容器边缘渐隐（参考 shadcn 的 scroll-fade；用法见 utils/scrollFade.ts）
+// 滚动容器边缘渐隐（参考 shadcn 的 scroll-fade；用法见 frontend/src/utils/scrollFade.ts）
 app.directive('scroll-fade', vScrollFade)
-// 全站 n-button 点击波纹（2026-12-17 用户第 4 条；naive 自带扩散光标已在 global.css 移除）
+// 全站 n-button 点击波纹（naive 自带扩散光标已在 frontend/src/styles/global.css 移除）
 installButtonRipple()
-// #68 全站 http(s) 外链交给系统默认浏览器打开（不再用内置 webview）
+// 全站 http(s) 外链交给系统默认浏览器打开。
 installExternalLinkHandler()
 
 const themeStore = useThemeStore()
@@ -43,5 +45,5 @@ themeStore.setupSystemListener()
 syncNaiveTheme(themeStore.isDark)
 
 app.mount('#app')
-// #62：启动后从 SQLite app_settings 同步主题配置（首次启动自动把旧 localStorage 配置迁移进去）
+// 启动后从 SQLite app_settings 同步主题配置（首次启动会同步 localStorage 中的配置）。
 void themeStore.syncFromDb()

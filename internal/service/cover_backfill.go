@@ -1,19 +1,9 @@
 // internal/service/cover_backfill.go
 //
-// 封面缺失自动补 + 右键手动重试（2026-12-18 用户要求）。
-//
-// 背景：V10680 入库时文本先写库、封面下载因图床慢超时失败，Store 直接返回错误；
-// 之后扫描再看它「元数据完整」就当成已入库，永远不会再补封面 —— 卡片一直显示
-// image-off。这里把补封面做成可重复调用的幂等动作：
-//   - 库页加载/刷新时自动补一次（只补缺封面的，不动用户手动换过的图）；
-//   - 右键「重新获取封面」强制联网取一次元数据再补；
-//   - 失败什么都不写，下次进入再试（用户原话「如果因为网络原因没有获取则下次进入从新抓取」）。
-//
-// 补缺顺序（用户原话「优先使用多数据源尝试补全缺失信息」）：
-//   ① 本来源按编号重抓（缓存优先，refresh=true 时联网）；
-//   ② 其他已注册来源用作品名匹配 → 抓详情，只补空字段；
-//   ③ 拿到的 coverUrl 走各来源原本的封面落盘逻辑（Steam 本机 / 其他来源下载）。
-// 实在没有封面 URL 时也不报错：封面显示层会用本地 hero（数据源截图）裁切兜底。
+// 封面缺失自动补：库页加载/刷新时补缺封面的作品，右键可强制联网重抓。
+// 只补缺封面的作品，不覆盖已存在的封面；失败不写库，下次进入再试。
+// 关联：internal/service/cover_fallback.go（显示层兜底）。
+
 package service
 
 import (
@@ -52,7 +42,7 @@ func (s *LibraryService) EnsureWorkImages(ctx context.Context, workID, source st
 		if err != nil {
 			result.Failed++
 			result.Details = append(result.Details, fmt.Sprintf("%s:%s %v", src, workID, err))
-			return result.toMap(), nil // 单条失败不抛给前端（避免右键弹错误框打断）
+			return result.toMap(), nil // 单条失败只记入结果，不向前端返回错误。
 		}
 		result.Checked++
 		if ok {
@@ -178,9 +168,7 @@ func coverFileExists(path string) bool {
 	return err == nil && !info.IsDir() && info.Size() > 0
 }
 
-// mergeMissingFields 只把主记录里空着的字段补上（主源优先，用户原话）。
-// 与 fillMissingFromSupplements 的口径一致，但这里不写 filledFrom —— 补封面是后台自动动作，
-// 编辑页没必要看到这些来源标记。
+// mergeMissingFields 把主记录里空着的字段从 src 补上（只补空值，不记录 filledFrom）。
 func mergeMissingFields(dst, src map[string]any) {
 	if dst == nil || src == nil {
 		return
@@ -195,9 +183,7 @@ func mergeMissingFields(dst, src map[string]any) {
 	}
 }
 
-// missingFieldPatch 对比库里那一行，找出这次新补到的字段（只补不覆盖）。
-// 只列库里有对应列、能明确判断「原来为空」的字段 —— raw_json 里的其它新增内容
-// 已经在 mergeMissingFields 里就地补进 work，随后由 UpdateMeta 整体写回。
+// missingFieldPatch 对比库记录，列出本次新补到的字段（只补不覆盖）。
 func missingFieldPatch(row *model.LibraryWork, work map[string]any) map[string]any {
 	patch := map[string]any{}
 	add := func(key, current string) {

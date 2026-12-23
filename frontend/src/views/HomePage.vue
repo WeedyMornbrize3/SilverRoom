@@ -1,3 +1,5 @@
+<!-- frontend/src/views/HomePage.vue
+     首页：过渡引导到待办列表，路由见 frontend/src/router/index.ts。 -->
 <template>
   <!-- 首页：项目默认落在 /todo，这里只作过渡引导 -->
   <div class="h-full min-h-0 flex-col-center select-none">

@@ -1,24 +1,9 @@
 // internal/service/hero_image.go
 //
-// 详情页 hero 大图的本地缓存。
-//
-// 背景（2026-11-27 用户要求）：
-//
-//	「hero图抖动 → hero图改用缓存，不再使用网络，网络只是兜底。默认不通过联网获取；
-//	  如果本地不存在缓存（hero 保存在 covers 文件夹中）才通过网络获取，
-//	  并且网络获取直接下载到本地 covers 当作以后缓存。将文件夹绝对路径或相对路径存入数据库中。」
-//
-// 抖动是怎么来的：以前前端先渲染远程预览图，Steam 本机 hero 读出来后再把 <img> 的 src
-// 换掉 —— 两次加载、两张不同的图，看起来就是"抖一下"。现在解析与缓存全在后端：
-//
-//  1. 库里记的 hero_abs_path 有文件 → 直接读，**不碰网络**；
-//  2. 盘上按 hero_<来源>_<编号>.<ext> 找得到 → 直接读（未入库的作品也走这条）；
-//  3. 真没有缓存才取图：Steam 先读客户端 librarycache 的本地 hero（仍然不联网），
-//     其余按前端算好的首个候选 / 元数据里的画廊图下载；
-//  4. 取到的图原样写进 covers/，并把目录、相对路径、绝对路径写进 library_works 的
-//     hero_* 列 —— 下次进页面就是纯本地读取，页面也只渲染这一张（不会再换 src）。
-//
-// 文件名只保留一张：换图/换格式时写新文件并把同作品的旧 hero 删掉。
+// 详情页 hero 大图的本地缓存：优先库中指针与 covers/ 缓存，未命中才联网抓取并落盘。
+// 解析顺序：库中 hero_abs_path → 盘上 hero_<来源>_<编号>.<ext> → Steam 本机 librarycache → 网络兜底；
+// 取到的图写进 covers/ 并记回 library_works 的 hero_* 列；同一作品只保留一张，改图入口见 internal/service/work_image.go。
+
 package service
 
 import (
@@ -40,7 +25,7 @@ import (
 // 网络仅在没有缓存时兜底一次并落盘）。
 //
 // fallbackURL 是前端按元数据算出来的首选远程图（DLsite 画廊第二张 / Steam 商店截图）；
-// 本地已经有 hero 时**完全忽略**它 —— 这是"默认不联网"的落点。
+// 本地已经有 hero 时完全忽略它，不联网。
 // 没有 hero 可给时返回空串 + nil（页面退成渐变底，不算错误）。
 func (s *LibraryService) HeroImage(ctx context.Context, workID, source, fallbackURL string) (string, error) {
 	workID = strings.TrimSpace(workID)
@@ -76,7 +61,7 @@ func (s *LibraryService) heroImageBytes(ctx context.Context, source, workID, fal
 
 	row := s.findWorkRow(ctx, src, workID)
 
-	// ① 数据库指针：入库过的作品优先读这一格（不再关心 URL 有没有变，缓存为准）
+	// ① 数据库指针：入库过的作品优先读这一格（以缓存为准）
 	if row != nil && strings.TrimSpace(row.HeroAbsPath) != "" {
 		if data, err := os.ReadFile(row.HeroAbsPath); err == nil && len(data) > 0 {
 			return data, suffixOrSniff(row.HeroSuffix, data), nil
@@ -85,7 +70,7 @@ func (s *LibraryService) heroImageBytes(ctx context.Context, source, workID, fal
 		_ = s.DB.ClearWorkHeroImage(ctx, src, workID)
 	}
 
-	// ② 盘上命名规则（未入库的作品、或指针丢了的旧数据）
+	// ② 盘上命名规则（未入库的作品、或指针缺失的记录）
 	if path, ok := findHeroImageFile(dir, src, workID); ok {
 		if data, err := os.ReadFile(path); err == nil && len(data) > 0 {
 			ext := suffixOrSniff(filepath.Ext(path), data)
@@ -135,11 +120,10 @@ func (s *LibraryService) findWorkRow(ctx context.Context, source, workID string)
 	return row
 }
 
-// downloadHeroBytes 下载 hero 原图，**优先探测源站同名 .webp 档位**。
+// downloadHeroBytes 下载 hero 原图，优先探测源站同名 .webp 档位。
 //
-// 用户 2026-11-27：「所有图片尽量改为 webp 格式」。DLsite 的图片通常有同名 webp
-// （体积小一个数量级），所以走和封面同一套探测逻辑：webp 拿不到就静默回落原图。
-// data URL 本身已经是本地图，不再探测。
+// DLsite 的图片通常有同名 webp（体积小一个数量级），走和封面同一套探测逻辑：
+// webp 拿不到就静默回落原图。data URL 本身是本地图，不做探测。
 func (s *LibraryService) downloadHeroBytes(ctx context.Context, rawURL string) ([]byte, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	if strings.HasPrefix(rawURL, "data:") {
@@ -187,8 +171,7 @@ func heroDownloadCandidates(source string, row *model.LibraryWork, fallbackURL s
 		if url == "" {
 			return
 		}
-		// data URL 只在兼容旧调用方时出现（本地 Steam hero 的 base64）；
-		// 新前端不再把图片内容塞进参数，这里允许它作为最后兜底。
+		// data URL 仅作为最后兜底出现（本地 Steam hero 的 base64 或旧调用方）。
 		if _, ok := seen[url]; ok {
 			return
 		}
@@ -248,7 +231,7 @@ func heroDownloadCandidates(source string, row *model.LibraryWork, fallbackURL s
 }
 
 // deriveDlsiteHeroURL 由封面直链推一张预览大图（`_img_main.jpg` → `_img_smp1.jpg`）。
-// 老入库记录没有 previewImages，只有这条推导路可用；推出来的图不一定存在，
+// 没有 previewImages 的入库记录只能走这条推导路；推出来的图不一定存在，
 // 下载失败就继续试下一个候选。
 func deriveDlsiteHeroURL(coverURL string) string {
 	coverURL = strings.TrimSpace(coverURL)

@@ -1,11 +1,12 @@
 // internal/database/todo_migration_test.go
 //
-// todos.sort_order 初始化 / 迁移测试：
+// todos.sort_order 初始化与迁移测试：
 //  1. 全新库：initAllTables 建出的 todos 表自带 sort_order 列，重复调用幂等；
-//  2. 老库升级：已有表没有 sort_order 列时，自动补列并按升级前的展示顺序
+//  2. 老库升级：已有表没有 sort_order 列时，自动补列并按旧展示顺序
 //     （completed ASC, priority DESC, created_at DESC）回填 0,1,2...
 //  3. 已存在自定义顺序（存在非 0 的 sort_order）时，重复初始化不会把顺序冲掉；
-//  4. 老库的 priority 列在迁移后被移除（2026-12-19 用户「todo 去除优先级」）。
+//  4. 老库的 priority 列在迁移后被移除。
+
 package database
 
 import (
@@ -68,7 +69,7 @@ func TestInitAllTablesMigratesLegacyTodosAndBackfillsOrder(t *testing.T) {
 	s := newTestService(t)
 	ctx := context.Background()
 
-	// 模拟升级前的老库：todos 表没有 sort_order 列
+	// 模拟老库：todos 表没有 sort_order 列
 	if err := s.Execute(ctx, `CREATE TABLE todos (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		title TEXT NOT NULL,

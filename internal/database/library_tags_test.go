@@ -1,15 +1,12 @@
 // internal/database/library_tags_test.go
 //
-// 「游戏库列表顺带带标签」（2026-12-14 新增，供 /library 的标签筛选）的测试。
+// ListLibraryWorks 标签口径测试：整理过只认 work_tags，没整理过取 raw_json.tags ∪ work_tags。
+// 与 /stats 标签分布同一套口径，前端标签筛选依赖返回的 Tags。
 //
-// 为什么必须锁这条口径：标签有两个来源（抓取来的 raw_json.tags 与用户整理的
-// work_tags），前端筛选完全依赖 ListLibraryWorks 返回的 Tags。口径一旦写歪，
-// 用户会遇到「明明删掉了某个标签，还能用它筛出这部作品」这种怪事 ——
-// 而这种错误不会报错、只会静默地筛出多余结果，只能靠测试兜住。
-//
-// 锁定的规则（与 /stats 标签分布同一套）：
+// 规则：
 //   - 整理过（work_tag_edits 有行）→ 只认 work_tags，**绝不回落抓取标签**；
-//   - 没整理过 → raw_json.tags ∪ work_tags（旧版本逐条加过的用户标签）。
+//   - 没整理过 → raw_json.tags ∪ work_tags（逐条加过的用户标签）。
+
 package database
 
 import (
@@ -19,7 +16,7 @@ import (
 	"SilverRoom/internal/model"
 )
 
-// 没整理过标签：抓取标签与旧的手工标签要一起给出来（并集、去重）。
+// 没整理过标签：抓取标签与手工标签一起给出来（并集、去重）。
 func TestListLibraryWorks_TagsUnionWhenNotEdited(t *testing.T) {
 	s := newTestService(t)
 	ctx := context.Background()
@@ -29,7 +26,7 @@ func TestListLibraryWorks_TagsUnionWhenNotEdited(t *testing.T) {
 	if err := s.UpsertLibraryWork(ctx, &work); err != nil {
 		t.Fatalf("入库失败: %v", err)
 	}
-	// 旧版本「逐条加标签」留下的用户标签：有行但没有 edits 标记。
+	// 逐条加标签留下的用户标签：有行但没有 edits 标记。
 	// work_tags 是惰性建表，直接 INSERT 会 "no such table"，所以先显式建一次。
 	if err := s.ensureWorkTagsTable(ctx); err != nil {
 		t.Fatalf("建标签表失败: %v", err)

@@ -1,11 +1,8 @@
 // internal/service/getMeta/getFromSteam_test.go
 //
-// Steam 源的解析口径与本地封面导入：
-//   - appdetails → 作品 map 的字段映射（id/name/maker/workType/summary/…）；
-//   - 非游戏条目（tool/dlc）要能被前端识别并跳过（steamType）；
-//   - librarycache 里的封面复制进 covers/ 后要记账，重名不覆盖。
-//
-// 全部离线：用真实 appdetails 返回的 JSON 片段当 fixture，不发网络请求。
+// Steam 源离线单测：appdetails → 作品 map 字段映射、非游戏条目标识（steamType）、
+// librarycache 封面复制进 covers/ 后记账且重名不覆盖。fixture 来自真实 JSON 片段。
+
 package getmeta
 
 import (

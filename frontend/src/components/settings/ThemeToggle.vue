@@ -1,3 +1,6 @@
+<!-- frontend/src/components/settings/ThemeToggle.vue -->
+<!-- 主题切换按钮：在明暗模式之间切换。
+     关联：frontend/src/stores/Theme.ts。 -->
 <template>
   <n-button quaternary circle size="small" :title="buttonTitle" :aria-label="buttonTitle" @click="themeStore.toggleTheme()">
     <template #icon>

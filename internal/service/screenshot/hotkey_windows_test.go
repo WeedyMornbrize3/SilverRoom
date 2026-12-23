@@ -1,5 +1,9 @@
 //go:build windows
 
+// internal/service/screenshot/hotkey_windows_test.go
+//
+// F11 全局热键测试：注册、消息循环触发与注销；F11 被占用时跳过。
+
 package screenshot
 
 import (

@@ -1,15 +1,10 @@
 // internal/service/cover_fallback.go
 //
-// 封面显示层的双向兜底（2026-12-18 用户要求）：
-//   - hero 缺 → 用 cover 顶（原有逻辑在前端库页轮播 / 详情页背景）；
-//   - cover 缺 → 用本地 hero（数据源截图）居中裁成 2:3 顶上。
-//
-// 为什么放后端而不让前端直接拿 hero 图：卡片是 2:3，hero 是 16:9，前端 <img
-// object-fit:cover 也能裁，但要把几百 KB 的 hero 按卡片数量传进 WebView；这里一次裁好
-// 300×450 的 JPEG（约 10~20KB），对所有读封面的入口（库页卡片、/works 竖版小图）自动生效。
-//
-// 这是**显示兜底，不写库**：真封面补下来之后 CoverDataURL 会优先读真封面，
-// 所以不需要清理任何缓存文件。
+// 封面显示层兜底：cover 缺失时用本地 hero 居中裁成 2:3 的 JPEG data URL。
+// 只读不写库；真封面补下来后 CoverDataURL 会优先读真封面。
+// 后端一次裁好 300×450 的 JPEG，避免把整张 hero 传给前端。
+// 关联：internal/service/cover_backfill.go（补真封面）。
+
 package service
 
 import (

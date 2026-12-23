@@ -1,8 +1,8 @@
 // internal/service/game/launch_windows.go
 //
-// Windows 下的进程启动：用独立进程（DETACHED_PROCESS）把游戏拉起来，
-// 然后立刻 Release 句柄 —— 游戏的生命周期与 SilverRoom 无关，关掉客户端
-// 不应该把游戏带走，客户端也不该等游戏退出。
+// Windows 下的进程启动：用独立进程（DETACHED_PROCESS）把游戏拉起来并立刻 Release 句柄，
+// 游戏生命周期与 SilverRoom 无关。startURL 用 ShellExecuteW 打开 steam:// 协议地址。
+
 package game
 
 import (
@@ -16,12 +16,10 @@ import (
 // startDetached 启动一个可执行文件并立刻与它脱钩，返回进程号。
 //
 // 关键点：
-//   - 工作目录设为 exe 所在目录：很多游戏按相对路径找 pak/存档/配置，
-//     继承 SilverRoom 的工作目录（可执行文件旁）会直接黑屏或报缺资源；
-//   - CreationFlags 用 DETACHED_PROCESS：不继承控制台、不随父进程退出结束，
-//     也不会在 SilverRoom 窗口后面闪一个黑框；
+//   - 工作目录设为 exe 所在目录：很多游戏按相对路径找 pak/存档/配置；
+//   - CreationFlags 用 DETACHED_PROCESS：不继承控制台、不随父进程退出结束，也不会闪黑框；
 //   - Process.Release 释放句柄：之后游戏退出也不会变成僵尸进程。
-//     返回的 PID 会存进运行缓存，状态轮询先用它快速判断，不必每次全量扫进程。
+//     返回的 PID 会存进运行缓存，状态轮询先用它快速判断。
 func startDetached(path string) (uint32, error) {
 	cmd := exec.Command(path)
 	cmd.Dir = filepath.Dir(path)
@@ -40,9 +38,8 @@ func startDetached(path string) (uint32, error) {
 // startURL 用系统默认的协议处理器打开一个 URL（这里只有 steam://rungameid/<appid>）。
 //
 // 走 ShellExecuteW 的 "open" 动作，而不是自己拼 cmd /c start：
-//   - 由 shell 解析 steam: 协议并交给 Steam 客户端，不经过控制台窗口（不会闪黑框）；
-//   - 不产生子进程 PID —— Steam 客户端是常驻进程，游戏由它拉起，
-//     运行状态靠 exe 检测（Status）而不是这个返回值；
+//   - 由 shell 解析 steam: 协议并交给 Steam 客户端，不经过控制台窗口；
+//   - 不产生子进程 PID，运行状态靠 exe 检测（Status）而不是这个返回值；
 //   - 没有脚本注入 / 引号转义问题（URL 整个作为一个参数传出去）。
 func startURL(url string) error {
 	verb, err := windows.UTF16PtrFromString("open")

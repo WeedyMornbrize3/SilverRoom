@@ -1,7 +1,8 @@
 // internal/service/library_remove_test.go
 //
-// 从游戏库删除作品时必须把入库时保存的封面图片一起删掉（用户 2026-11-16 要求）。
+// 从游戏库删除作品时必须把入库时保存的封面图片一起删掉。
 // 用真实临时目录 + 真实临时库，不 mock 文件系统。
+
 package service
 
 import (

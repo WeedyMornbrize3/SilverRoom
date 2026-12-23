@@ -1,3 +1,7 @@
+// internal/service/library_supplement_preview_test.go
+//
+// 补源候选详情预览与入库时自动补源的测试：预览字段与实际写入一致，已有值 / 手动改过的字段被跳过。
+
 package service
 
 import (
@@ -9,9 +13,9 @@ import (
 	"testing"
 )
 
-// #73（2026-12-21）：补源候选详情预览。
+// 补源候选详情预览：
 // 预览列出的「将补上」必须与实际 ApplySupplement 写入的字段一致；
-// 已有值 / 用户改过的字段进入 Skipped 并给出原因。
+// 已有值 / 手动改过的字段进入 Skipped 并给出原因。
 func TestPreviewSupplement(t *testing.T) {
 	db := newTestDB(t)
 	svc := &LibraryService{DB: db}
@@ -110,7 +114,7 @@ func TestPreviewSupplement(t *testing.T) {
 	}
 }
 
-// #73（2026-12-21）：入库时自动跨源补源的逻辑（Store 调用的 fillMissingFromAutoSources）。
+// 入库时自动跨源补源（Store 调用的 fillMissingFromAutoSources）：
 // 用测试注入的按名匹配替身 + 库里已有的候选详情，不联网。
 func TestFillMissingFromAutoSources_AtStore(t *testing.T) {
 	db := newTestDB(t)
@@ -147,7 +151,7 @@ func TestFillMissingFromAutoSources_AtStore(t *testing.T) {
 	}
 	svc.fillMissingFromAutoSources(ctx, database.SourceDLsite, "RJ00000002", work)
 
-	// 各来源并发搜索（2026-12-23 起），顺序不再固定；只要 Steam 确实被尝试过即可。
+	// 各来源并发搜索，顺序不固定；只要 Steam 确实被尝试过即可。
 	// 「补源顺序优先」由合并阶段保证（按设置顺序应用结果）。
 	foundSteam := false
 	for _, src := range matchedSources {

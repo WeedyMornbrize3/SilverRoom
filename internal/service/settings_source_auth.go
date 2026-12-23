@@ -1,9 +1,9 @@
 // internal/service/settings_source_auth.go
 //
-// 数据源授权（#63）：Bangumi（OAuth 2.0 授权码）与 Hikarinagi（OIDC 授权码 + PKCE，公共客户端）。
+// 数据源授权：Bangumi（OAuth 2.0 授权码）与 Hikarinagi（OIDC 授权码 + PKCE，公共客户端）。
 //
-// 共同口径（用户 2026-12-22 拍板）：
-//   - 都是用户级令牌：打开系统浏览器 → 用户在官方页面登录授权 → 浏览器跳回
+// 共同约束：
+//   - 都是用户级令牌：打开系统浏览器 → 在官方页面登录授权 → 浏览器跳回
 //     自定义协议 silverroom://callback?code=...&state=... → 后端校验 state 后换令牌落库；
 //   - 应用已在运行时，浏览器会另起一个 SilverRoom 进程并把回调 URL 作为参数传入；
 //     该进程通过本机转发端口把 URL 交给正在等待授权的实例后立即退出（不启用全局单实例，
@@ -13,6 +13,7 @@
 //   - GetSourceAuth 只回状态，绝不返回 clientSecret / access_token / refresh_token；
 //   - SaveSourceAuth 只保存不联网；AuthorizeSource 才真正走授权流程；
 //   - LogoutSource 清令牌与账号信息、保留 Bangumi 的 clientId / clientSecret。
+
 package service
 
 import (

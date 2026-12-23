@@ -1,10 +1,6 @@
 <!-- frontend/src/components/works/WorkInfoPanel.vue
-     作品详情页「作品信息」tab 的右主栏（2026-12-19 从 views/WorksPage.vue 拆出）：
-       ① 简介 + 评分区（我的评价可点 / 网上评分只读）+ 展开收起；
-       ② 作品信息表（outline，plain 键值表）；
-       ③ 短评（点「写短评」切到编辑 tab，emit('edit')）；
-       ④ VNDB 出场角色（主栏）。
-     数据全部来自 useWorkInfo()（computed 自 meta store / library store，不发请求）。 -->
+     作品详情页「作品信息」tab 的右主栏：简介 + 评分区 + 展开收起、短评（点「写短评」emit('edit')）、
+     作品信息表、VNDB / Hikarinagi 出场角色。数据来自 useWorkInfo()（computed 自 meta / library store，不发请求）。 -->
 <template>
   <div class="work-panel" role="tabpanel" aria-label="作品信息">
     <section class="work-card work-info-section">
@@ -154,13 +150,9 @@ const {
 } = useWorkInfo()
 
 /**
- * 简介默认只显示 2 行（#69，用户口径：「超过两行则折叠剩余，卡片默认大小为两行，
- * 点展开卡片展开显示」）。
- *
- * 是否显示「展开 / 收起」按真实排版判断，不再按字符数估算：
+ * 简介默认只显示 2 行；是否显示「展开 / 收起」按真实排版判断，不按字符数估算：
  *   - 收起态：scrollHeight（完整内容高度）> clientHeight（两行高度）= 有溢出；
- *   - 展开态：用 2 行高度（line-height × 2）和完整内容高度比较，保证展开期间容器
- *     宽度变化（侧栏折叠等）也能重新判断是否还值得显示按钮。
+ *   - 展开态：用 2 行高度（line-height × 2）和完整内容高度比较，容器宽度变化时也能重新判断。
  */
 const summaryEl = ref<HTMLElement | null>(null)
 const summaryExpandable = ref(false)

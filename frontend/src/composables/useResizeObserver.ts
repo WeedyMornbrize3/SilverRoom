@@ -1,17 +1,6 @@
 // frontend/src/composables/useResizeObserver.ts
-// 监听元素尺寸变化（2026-12-19 整理，替代各组件里手写的 ResizeObserver）。
-//
-// 为什么需要它：侧栏折叠/展开只改内容区宽度、不改窗口尺寸，单靠 window.resize 会漏；
-// LibraryPage、StatsPage、SegmentedControl、TagWordCloud 四处各写了一份
-// 「创建 → 判空 → observe → onUnmounted disconnect」，抽成 composable 后
-// 组件只关心「尺寸变了要做什么」。
-//
-// 用法（在 setup 中调用）：
-//   const resize = useResizeObserver(() => measure())
-//   onMounted(() => resize.observe(elRef.value))
-// 卸载时自动 disconnect；组件不需要自己管理 ResizeObserver 实例。
-//
-// 环境不支持 ResizeObserver 时 observe 是空操作（与原手写代码的 typeof 判空一致）。
+// 监听元素尺寸变化（侧栏折叠/展开只改内容区宽度，单靠 window.resize 会漏）。
+// 卸载时自动 disconnect；环境不支持 ResizeObserver 时 observe 是空操作。
 
 import { onBeforeUnmount } from 'vue'
 

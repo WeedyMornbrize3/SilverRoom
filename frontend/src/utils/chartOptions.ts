@@ -1,9 +1,6 @@
 // frontend/src/utils/chartOptions.ts
-// 图表 option 的公共工厂（2026-12-19 整理）：
-//   · buildDonutOption：TagSharePieChart / WorkSharePieChart 共用的环图结构
-//     （tooltip、右侧滚动图例、环心两行文字、切片配色、hover 外扩）；
-//   · axisTooltip / axisLabel / valueAxis：三个坐标轴图表共用的坐标轴 / tooltip 外观。
-// 颜色与文案仍由各图表组件按自己的数据算好传进来 —— 这里只消灭重复的"壳"。
+// 图表 option 公共工厂：buildDonutOption（环图结构）与 axisTooltip / axisLabel / valueAxis（坐标轴与 tooltip 外观）。
+// 颜色与文案由各图表组件按数据算好传入；关联：frontend/src/utils/statsChart.ts、frontend/src/utils/echartsSetup.ts。
 import type { StatsChartOption } from './echartsSetup'
 import type { ChartSlice } from './chartColors'
 import { chartTooltip, formatAxisDuration, type ChartPalette } from './statsChart'

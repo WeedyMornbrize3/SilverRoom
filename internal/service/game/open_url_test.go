@@ -1,3 +1,7 @@
+// internal/service/game/open_url_test.go
+//
+// 外链校验测试：http/https 通过，缺域名与非 http(s) 协议被拒绝。
+
 package game
 
 import "testing"

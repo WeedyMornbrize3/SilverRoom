@@ -1,7 +1,5 @@
 <!-- frontend/src/components/todo/TodoStats.vue
-     统计栏：Minimalism 取向 —— 只保留必要元素。
-     2026-12-19 用户「todo 去除优先级 改为序号标记」（连后端字段一起删）：
-     高 / 中 / 低 三段统计随优先级一起移除，这里只保留「总计 N」。 -->
+     统计栏：Minimalism 取向 —— 只保留必要元素，只显示「总计 N」。 -->
 <template>
   <section
     class="flex flex-wrap items-center gap-x-4 gap-y-1.5 min-w-0 px-3.5 py-2 rounded-[10px] bg-secondary-soft border-theme-light"

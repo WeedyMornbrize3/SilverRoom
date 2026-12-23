@@ -1,27 +1,10 @@
 <!-- frontend/src/components/works/WorkPlayStats.vue
-     /works 的「游戏统计」tab 内容（2026-12-03 用户要求
-     「游戏统计界面全部内容替换为 游戏运行分析 使用统计数据界面相关表格 复用逻辑
-       但 work 界面表只显示当前游戏在表上数据 并显示启动天数 启动次数 最长启动时间」）。
-
-     与 /stats（views/StatsPage.vue）的关系：**同一套图表组件、同一套数据口径**，
-     区别只有三点 ——
-       · 只查当前这一个作品（后端 RangeRequest 新增了 workId 维度）；
-       · 固定看「全部历史」，没有区间选择器（用户 2026-12-03：「不用区间，固定看全部」）；
-       · 拿掉饼图与名次榜（那是跨作品比较，在单个作品页没有意义）。
-
-     排版（用户 2026-12-03 选定「A. 总览 + 左列上下两张 / 右侧单日占满（可拖 split）」）：
-       ┌ 总览：启动天数 / 启动次数 / 最长启动时间 / 总时长
-       ├ 横向 split：左栏（时间运行分析 ↕ 周一到周日）/ 右栏（单日运行时长，占满全高）
-       中间与左侧内部各有一条可拖的 1px 分割条（复用 StatsSplitBar 的手感）。
-
-     数据来自 stores/workPlayStatsStore（不是 statsStore —— 那个是全站视角 + 可切区间，
-     两边共用会把 /stats 页的筛选条件互相污染）。
--->
+     /works 的「游戏统计」tab：与 /stats（views/StatsPage.vue）共用图表组件与数据口径，但只查当前作品、固定全部历史（无区间选择器）、不放饼图与名次榜；
+     排版为总览四格 + 横向 split（左栏时间运行分析 / 周一到周日，右栏单日运行时长）；数据来自 stores/workPlayStatsStore（与 statsStore 分开）。 -->
 <template>
   <div class="wp-stats flex flex-col">
     <!-- ① 总览：四个数字。与 /stats 相同的 NNumberAnimation 口径：
-            时长类拆成「h」与「min」两个独立动画（用户 2026-12-02：「分别应用数字动画」），
-            天数 / 次数是一个整数动画 + 后缀。 -->
+            时长类拆成「h」与「min」两个独立动画，天数 / 次数是一个整数动画 + 后缀。 -->
     <StatsCard icon="i-lucide-gamepad-2" title="游戏运行分析">
       <template #actions>
         <span class="text-xs text-tertiary whitespace-nowrap">{{ rangeHint }}</span>
@@ -59,11 +42,8 @@
         @update:size="onLeftSize"
       >
         <template #1>
-          <!-- 左栏：一张卡片里上下两张图（2026-12-03 用户：「周一到周日 时间运行分析
-               在同一张卡片上 不需要 split」）——
-               上面「时间运行分析」（0-23 点），下面「周一到周日」（横条）。
-               两者共用同一个卡片 body 的 flex 列，各占一半（各自己 flex-1），
-               中间没有分割条、也没有额外卡片间距。 -->
+          <!-- 左栏：一张卡片里上下两张图 —— 上面「时间运行分析」（0-23 点），下面「周一到周日」（横条）。
+               两者共用同一个卡片 body 的 flex 列，各占一半（各自己 flex-1），中间没有分割条、没有额外卡片间距。 -->
           <div class="wp-pane wp-pane--left flex flex-col min-h-0">
             <StatsTimeAnalysisCard
               :hours="play.hours"
@@ -161,7 +141,7 @@ const overviewCards = computed<StatsOverviewItem[]>(() => {
   const o = play.overview
   return [
     {
-      // 用户 2026-12-03 明确要的三项之一。口径按他选的「有游玩记录的天数」（日桶 seconds > 0）。
+      // 启动天数按「有游玩记录的天数」（日桶 seconds > 0）。
       key: 'activeDays',
       icon: 'i-lucide-calendar-check',
       label: '启动天数',
@@ -230,7 +210,7 @@ const rangeHint = computed(() => {
   return first ? `全部记录 · ${first} → ${last}` : '全部游玩记录'
 })
 
-/** RFC3339 → "2026-11-24"（本地时区；解析失败返回空串） */
+/** RFC3339 → "YYYY-MM-DD"（本地时区；解析失败返回空串） */
 function shortDate(raw: string): string {
   const time = new Date(raw)
   if (Number.isNaN(time.getTime())) return ''
@@ -239,10 +219,9 @@ function shortDate(raw: string): string {
 
 // ===== 左右两栏的分割线 =====
 //
-// 用**比例**（number 0–1）而不是 px：作品页内容区宽度随侧栏折叠 / 窗口缩放变化 178px 以上，
-// 写死 px 会让右栏在窄窗口被挤没。n-split 收到 number 时按比例算，拖动回传的也是比例，
-// 首帧不需要量尺寸，也就不会闪（/stats 那两个 split 用 px 是因为那边高度是写死的）。
-// 上下那两张图在**同一张卡片里**，不需要内部 split（用户 2026-12-03 明确要求）。
+// 用比例（number 0–1）而不是 px：作品页内容区宽度随侧栏折叠 / 窗口缩放变化，写死 px 会让右栏在窄窗口被挤没。
+// n-split 收到 number 时按比例算，拖动回传的也是比例，首帧不需要量尺寸，不会闪。
+// 上下那两张图在同一张卡片里，不需要内部 split。
 
 /** 左栏宽度比例（0.5 = 五五分） */
 const splitLeftRatio = ref(0.52)
@@ -261,15 +240,14 @@ function onLeftSize(size: string | number) {
 </script>
 
 <style scoped>
-/* 根：2026-12-19 用户「游戏统计tab不内置滑动条 直接全屏显示公用一个容器 和其他tab显示一样」——
-   不再自己开滚动条，内容自然撑开，统一由外层 .work-scroll 整页滚动。
+/* 根：不自己开滚动条，内容自然撑开，统一由外层 .work-scroll 整页滚动。
    container-type 只服务于总览四格的容器查询（按内容区真实宽度折行）。 */
 .wp-stats {
   min-width: 0;
-  /* 卡片间隔参考 /stats：总览卡与下方图表卡之间留 16px（原先是贴齐的） */
+  /* 卡片间隔参考 /stats：总览卡与下方图表卡之间留 16px */
   gap: 16px;
   /* 容器查询的锚点：总览四格按这一页内容区的真实宽度折行（不走 naive n-grid，
-     那套读的是视口宽度，本机 DPR=1.25 + 侧栏折叠改的 178px 它看不见）。 */
+     那套读的是视口宽度，侧栏折叠改的宽度它看不见）。 */
   container-type: inline-size;
   container-name: wpstats;
 }
@@ -294,8 +272,8 @@ function onLeftSize(size: string | number) {
 }
 
 /* 总览小格的样式在 components/stats/StatsStatCell.vue 里（两个页面共用）。 */
-/* split 宿主：高度随视口铺满剩余区域（用户选定：clamp(520px, 100vh − 360px, 760px)），
-   大屏尽量占满、小屏保底 520px；不再依赖固定高度的父面板，超出由整页滚动。 */
+/* split 宿主：高度随视口铺满剩余区域（clamp(520px, 100vh − 360px, 760px)），
+   大屏尽量占满、小屏保底 520px；超出由整页滚动。 */
 .wp-split-host {
   min-width: 0;
   flex: 0 0 auto;
@@ -313,8 +291,7 @@ function onLeftSize(size: string | number) {
   min-height: 0;
 }
 
-/* 左右两栏之间的间隔参考 /stats 下半区：分割条 1px + 两侧各 8px 内边距 = 16px 视觉间隔
-   （2026-12-19 用户「work界面相关表格卡片保持一定间隔 参考stats界面」）。 */
+/* 左右两栏之间的间隔参考 /stats 下半区：分割条 1px + 两侧各 8px 内边距 = 16px 视觉间隔。 */
 .wp-pane--left {
   padding-right: 8px;
 }

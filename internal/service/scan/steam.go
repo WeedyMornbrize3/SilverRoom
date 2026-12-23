@@ -1,16 +1,8 @@
 // internal/service/scan/steam.go
 //
-// Steam 游戏目录扫描：本机装了 Steam 后，游戏都在 <Steam>\steamapps\common\<游戏名>。
-// 这里只做两件事：
-//  1. 找出 Steam 安装目录（Windows 走注册表，见 steam_windows.go）；
-//  2. 顺着 libraryfolders.vdf 把**所有附加库**也找出来 —— 游戏常被装到别的盘，
-//     只看安装目录会漏掉一半。
-//
-// 拿到 common 目录后**直接复用 ScanSubfolderNames**（用户要求的复用点）：
-// 本文件只回答「common 在哪」，「怎么读这一层」不重写第二遍。
-//
-// 与 ScanSubfolderNames 的关系：那个方法是"给定一个目录，读它的一级子文件夹名"，
-// 通用；这里只负责把 Steam 的若干 common 目录喂给它，再做跨库去重。
+// Steam 游戏目录扫描：找出 Steam 安装目录（Windows 走注册表，见 steam_windows.go），
+// 顺着 libraryfolders.vdf 找回所有附加库，再复用 ScanSubfolders 读各库 common 下的游戏文件夹并跨库去重。
+
 package scan
 
 import (
@@ -25,21 +17,14 @@ import (
 )
 
 // ErrSteamNotFound 本机没有可用的 Steam 安装目录（没装 Steam，或注册表项被清掉）。
-//
-// 单独给一个哨兵错误，是为了让调用方能区分「没装 Steam」和「装了但库里一个游戏都没有」——
-// 后者返回空名单 + nil，前端可以安静地显示空列表；前者该提示用户去装/选择目录。
+// 单独给哨兵错误，便于区分「没装 Steam」与「装了但库里没有游戏」（后者返回空名单 + nil）。
 var ErrSteamNotFound = errors.New("未找到 Steam 安装目录")
 
-// ScanSteamGameFolders 返回本机所有 Steam 库 `steamapps\common` 下的一级子文件夹
-// （名字 + 绝对路径）。
+// ScanSteamGameFolders 返回本机所有 Steam 库 steamapps\\common 下的一级子文件夹（名字 + 绝对路径）。
 //
-// 流程：找 Steam 安装目录 → 读它的 libraryfolders.vdf 拿到全部库根 →
-// 对每个 `<库根>\steamapps\common` 复用 ScanSubfolders。
-//
-// 带路径是为了游戏库「按文件夹名」入库时能进文件夹挑 exe（PickGameExecutable）。
-// 结果去重（Windows 路径大小写不敏感，同一游戏两个库都有时只留第一个）并按名称排序。
-// 容错：某个库不在线（外接盘没插）/ 目录被删 / 读不动，只跳过它，不影响其他库；
-// 只有「压根找不到 Steam」才报 ErrSteamNotFound。
+// 流程：找 Steam 安装目录 → 读 libraryfolders.vdf 拿到全部库根 → 对每个 common 复用 ScanSubfolders。
+// 结果按名称排序、跨库去重（Windows 路径大小写不敏感，同一游戏只留第一个）；
+// 某个库不在线/不存在/读不动只跳过它；找不到 Steam 才报 ErrSteamNotFound。
 func (s *ScanService) ScanSteamGameFolders(ctx context.Context) ([]Subfolder, error) {
 	roots := steamInstallRoots()
 	if len(roots) == 0 {
@@ -49,9 +34,7 @@ func (s *ScanService) ScanSteamGameFolders(ctx context.Context) ([]Subfolder, er
 }
 
 // scanSteamRoots 从若干 Steam 安装目录出发，汇总各库 common 的一级子文件夹。
-//
-// 单独抽出来是为了测试：注册表在单元测试里没法伪造，但「多个库 → 汇总去重」
-// 这段逻辑必须有覆盖，所以测试直接喂临时目录当 Steam 根。
+// 单独抽出便于测试直接喂临时目录当 Steam 根（注册表在单元测试里没法伪造）。
 func (s *ScanService) scanSteamRoots(ctx context.Context, steamRoots []string) ([]Subfolder, error) {
 	folders := make([]Subfolder, 0, 64)
 	seen := make(map[string]struct{}, 64) // key = ToLower(名称)，Windows 下同名不同大小写算重复
@@ -130,7 +113,7 @@ func steamLibraryRoots(steamRoot string) []string {
 	// 主库
 	add(steamRoot)
 
-	// 附加库：现役位置在 steamapps\，旧版客户端放在 config\，两处都看（缺一个很正常）。
+	// 附加库：现役位置在 steamapps\\，老客户端放在 config\\，两处都看（缺一个很正常）。
 	vdfPaths := []string{
 		filepath.Join(steamRoot, "steamapps", "libraryfolders.vdf"),
 		filepath.Join(steamRoot, "config", "libraryfolders.vdf"),
@@ -171,7 +154,7 @@ func parseSteamLibraryFolders(vdfPath string) []string {
 var (
 	// 现役格式：块内一行 "path"		"D:\\SteamLibrary"
 	steamLibraryPathPattern = regexp.MustCompile(`(?m)^\s*"path"\s+"((?:[^"\\]|\\.)*)"`)
-	// 旧版格式：直接是 "1"		"D:\\SteamLibrary"（键是数字）。
+	// 老格式：直接是 "1"		"D:\\\\SteamLibrary"（键是数字）。
 	// 只在一条 "path" 都没找到时启用，避免误吃现役文件里 apps 段的 "228980" "123456"。
 	steamLibraryLegacyPattern = regexp.MustCompile(`(?m)^\s*"\d+"\s+"((?:[^"\\]|\\.)*)"`)
 )
@@ -179,7 +162,7 @@ var (
 // parseSteamLibraryFoldersText 解析 .vdf 文本（纯函数，方便用真实样本做测试）。
 //
 // VDF 是 Valve 的 KeyValues 格式，没必要为它引第三方依赖：库路径只可能出现在
-// "path" 行（或旧版数字键行），用两条行级正则就够，比写完整解析器可靠。
+// "path" 行（或老格式数字键行），用两条行级正则就够，比写完整解析器可靠。
 func parseSteamLibraryFoldersText(text string) []string {
 	matches := steamLibraryPathPattern.FindAllStringSubmatch(text, -1)
 	if len(matches) == 0 {

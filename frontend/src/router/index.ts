@@ -1,4 +1,5 @@
 // frontend/src/router/index.ts
+// 前端路由表：MainLayout 下的首页、设置、待办、游戏库、数据分析、作品库，使用 hash 历史。
 import { createRouter, createWebHashHistory } from 'vue-router'
 import MainLayout from '../layouts/MainLayout.vue'
 
@@ -32,7 +33,7 @@ const routes = [
         meta: { title: '游戏库' }
       },
       {
-        // 数据分析（2026-11-28）：游玩时长 / 名次 / 时段分布。
+        // 数据分析页：游玩时长 / 名次 / 时段分布。
         // 数据全在本地 SQLite（work_play_time + work_play_sessions），不联网。
         path: '/stats',
         name: 'Stats',
@@ -40,9 +41,8 @@ const routes = [
         meta: { title: '数据分析' }
       },
       {
-        // 作品库：游戏库卡片点击后进这里看详情（views/WorksPage.vue 复用）
-        // 2026-12-02 用户「work界面全屏显示 不在外套容器」：
-        // 这一页不吃 MainLayout 的 p-6 内边距（meta.fullBleed），自己铺满内容区。
+        // 作品库：游戏库卡片点击后进入详情页（frontend/src/views/WorksPage.vue）。
+        // meta.fullBleed 让这一页不套 MainLayout 的 p-6 内边距，自己铺满内容区。
         path: '/works',
         name: 'Works',
         component: () => import('../views/WorksPage.vue'),

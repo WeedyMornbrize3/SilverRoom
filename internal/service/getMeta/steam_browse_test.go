@@ -2,6 +2,7 @@
 //
 // GetItems / 标签字典 / storesearch 的解析与「文件夹名 → appid」匹配。
 // 全部离线：解析用真实返回裁出来的 fixture，匹配用纯函数，不发网络请求。
+
 package getmeta
 
 import (
@@ -213,8 +214,8 @@ func TestSteamNameScore(t *testing.T) {
 	if score := steamNameScore("黑神话悟空", "黑神话悟空"); score != 2 {
 		t.Errorf("归一化后一致 = %v，期望 2", score)
 	}
-	// 差一个字母也应是同一个游戏（用户 2026-11-23 用「demon root」测出来的场景：
-	// 文件夹没有 s，商店叫 Demons Roots）。旧的前缀占比法在这里给 0，猜不到 Steam 源。
+	// 差一个字母也应是同一个游戏（文件夹「demon root」vs 商店「Demons Roots」）：
+	// 只比公共前缀会在这里给 0 分，匹配不到 Steam 源。
 	if score := steamNameScore("demonroot", "demonsroots"); score < steamMatchThreshold {
 		t.Errorf("demon root vs Demons Roots = %v，期望 ≥ %v", score, steamMatchThreshold)
 	}

@@ -1,7 +1,5 @@
 <!-- frontend/src/components/meta/MetaEmptyState.vue
-     空态：还没搜、或搜了没结果时占位。
-     用 naive 的 n-empty：一行标题 + 一句提示，不做插画
-     —— 桌面工具里空态是"告诉下一步做什么"，不是营销位。 -->
+     空态：还没搜、或搜了没结果时占位；用 naive 的 n-empty（一行标题 + 一句提示，不做插画）。 -->
 <template>
   <n-empty :description="title" class="py-8">
     <template #icon>

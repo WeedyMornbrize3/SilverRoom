@@ -1,16 +1,8 @@
 // internal/service/getMeta/getFromSteam.go
 //
-// Steam 元数据源（2026-11-21 新增）。
-//
-// 只有一件事：拿 appid 去 Steam 商店的 appdetails 接口换一份完整数据，
-// 再**归一化成游戏库已经在用的作品 map**（id/name/maker/workType/…）。
-// 这样：
-//   - library_works 不用加列（来源只体现在 source='steam' 上）；
-//   - /works 现在那套组件不改也能显示（用户明确说作品信息界面以后才改，这次不动 UI）；
-//   - 完整 appdetails 原样塞进 work["steam"]，以后要展示什么字段都不必重新抓。
-//
-// 封面不在这里：Steam 的 2:3 竖版封面在本机 appcache\librarycache 里（见 scan.SteamCoverImage），
-// 由 library_service.go 在入库时导入 covers/。
+// Steam 元数据源：用 appid 调 appdetails 换完整数据，并归一化成游戏库的作品 map。
+// 封面在入库时由 internal/service/library_service.go 从本机导入（见 internal/service/scan/steam_apps.go 的 SteamCoverImage）。
+
 package getmeta
 
 import (
@@ -27,7 +19,7 @@ import (
 
 const (
 	// steamStoreBaseURL 与两个接口：详情 + 商店页（sourceUrl 指回这里）。
-	// 其余可扩展接口的地址统一收在 steam_endpoints.go（2026-11-22 实测清单）。
+	// 其余可扩展接口的地址收在 internal/service/getMeta/steam_endpoints.go。
 	steamStoreBaseURL  = "https://store.steampowered.com"
 	steamAppDetailsFmt = steamAppDetailsAPIURL + "?appids=%s&l=schinese&cc=CN"
 	steamAppPageFmt    = steamStoreBaseURL + "/app/%s/"
@@ -83,7 +75,7 @@ func (s *MetaService) FetchSteamApp(ctx context.Context, rawAppID string) (map[s
 	return work, nil
 }
 
-// NormalizeSteamAppID 校验 appid：**必须整串都是数字**（允许首尾空白）。
+// NormalizeSteamAppID 校验 appid：必须整串都是数字（允许首尾空白）。
 // 不截取数字片段 —— 否则 "RJ1234" 会被当成 appid 1234 发去商店接口。
 func NormalizeSteamAppID(raw string) string {
 	text := strings.TrimSpace(raw)
@@ -151,7 +143,7 @@ func (s *MetaApiService) FetchSteamEnglishName(ctx context.Context, appID string
 }
 
 // parseSteamAppDetails 解析 appdetails 的外层结构（{"<appid>": {"success":…, "data":…}}），
-// 再交给 buildSteamWork 归一化。拆开是为了能离线测（用真实返回的 JSON 片段当 fixture）。
+// 再交给 buildSteamWork 归一化；拆分以便用 JSON fixture 离线测试。
 func parseSteamAppDetails(appID string, body []byte) (map[string]any, error) {
 	var payload map[string]struct {
 		Success bool            `json:"success"`
@@ -233,11 +225,10 @@ func buildSteamWork(appID string, raw json.RawMessage) (map[string]any, error) {
 		return nil, fmt.Errorf("Steam 返回的数据缺少游戏名称（appid %s）", appID)
 	}
 
-	// 原始数据整份留着：作品信息界面以后要改，到时直接读这里，不用重新抓
+	// 原始数据整份保留：后续展示所需字段直接读这里，不必重新抓取
 	rawMap := map[string]any{}
 	_ = json.Unmarshal(raw, &rawMap)
-	// 2026-12-19 用户「work界面hero不抓取多余轮播图 取第一张 去除轮播」：
-	// Steam 截图只留第一张作为 hero 候选，其余轮播截图不再存进 raw_json。
+	// 注意：Steam 截图只保留第一张作为 hero 候选，其余轮播截图不存进 raw_json。
 	if shots, ok := rawMap["screenshots"].([]any); ok && len(shots) > 1 {
 		rawMap["screenshots"] = shots[:1]
 	}
@@ -291,7 +282,7 @@ func buildSteamWork(appID string, raw json.RawMessage) (map[string]any, error) {
 		"fetchedAt":   time.Now().Format(time.RFC3339),
 		// 前端据此跳过非游戏条目（Steamworks 共享组件、工具、DLC 等）
 		"steamType": strings.TrimSpace(data.Type),
-		// 完整原始数据（/testing 的原始 JSON 与以后重做的作品信息界面都靠它）
+		// 完整原始数据（/testing 原始 JSON 与作品信息界面共用）
 		"steam": rawMap,
 	}, nil
 }
@@ -377,7 +368,7 @@ func collectSteamTags(data steamAppDetails) []string {
 	seen := make(map[string]struct{}, cap(tags))
 	add := func(raw string) {
 		tag := strings.TrimSpace(raw)
-		// #60：控制器支持 / Steam 云 / 成就等商店功能标签不进入作品标签
+		// 控制器支持 / Steam 云 / 成就等商店功能标签不进入作品标签
 		if tag == "" || isIrrelevantSteamTag(tag) {
 			return
 		}

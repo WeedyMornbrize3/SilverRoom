@@ -1,16 +1,9 @@
-// Package getmeta 提供外部站点元数据抓取。
+// internal/service/getMeta/getFromDlsite.go
 //
-// 当前实现：DLsite（音声 / 游戏）。
-//
-// 设计要点（都是实测踩出来的，改之前先看）：
-//  1. 必须走 HTTPS。http:// 会被重定向，且部分网络下直接超时。
-//  2. 12 位新编号（RJ01721474）**前导零不能丢**，丢了页面返回 404「該当作品がありません」。
-//  3. 必须发成人确认 Cookie（adultchecked=1），否则 R18 作品页拿不到完整内容。
-//  4. 标题要从 <h1 id="work_name"> 的**文本**取。早期页面是
-//     <h1 id="work_name"><a>标题</a></h1>，现在的页面里没有 <a>，
-//     只找 a 会得到空串（go.felesatra.moe/dlsite 就栽在这里，故本项目弃用它自写）。
-//  5. 曲目表选择器 ol.work_tracklist_list 在当前页面已不存在，音声曲目改由 Vue 组件渲染，
-//     故本实现不解析曲目，只取静态 HTML 里稳定的基础字段。
+// DLsite 元数据源：按编号抓作品详情、按关键词搜索、解析页面字段。
+// 注意：必须走 HTTPS；12 位编号的前导零不能丢（否则页面 404）；请求需带成人确认 Cookie（adultchecked=1）；
+// 标题取 <h1 id="work_name"> 的文本（页面里没有 <a>）；曲目表由 Vue 渲染，这里不解析曲目。
+
 package getmeta
 
 import (
@@ -37,8 +30,8 @@ const (
 	dlsiteBaseURL    = "https://www.dlsite.com"
 	dlsiteManiaxWork = dlsiteBaseURL + "/maniax/work/=/product_id/%s.html"
 	dlsiteProWork    = dlsiteBaseURL + "/pro/work/=/product_id/%s.html"
-	// 搜索页模板：per_page 固定 30 —— DLsite 对 per_page 有硬上限（实测传 60/120 也只回 30 条），
-	// 想要更多结果只能翻页，因此后端按 page 逐页取（见 SearchWorks / parseSearchPageCount）。
+	// 搜索页模板：per_page 固定 30 —— DLsite 对 per_page 有硬上限（传 60/120 也只回 30 条），
+	// 想要更多结果只能翻页，因此后端按 page 逐页取（见 internal/service/getMeta/meta_service.go 的 SearchWorks）。
 	dlsiteSearchManiax = dlsiteBaseURL + "/maniax/fsr/=/language/jp/keyword/%s/work_type_category/game/per_page/%d/page/%d/"
 
 	// 默认超时：页面约 120~160KB，正常网络 1s 内可回；留 20s 给慢网络。
@@ -59,15 +52,15 @@ const (
 // RJ/RE/VJ + 至少 4 位数字；新编号是 8 位数字（含前导零）
 var dlsiteIDRegex = regexp.MustCompile(`(?i)\b(RJ|RE|VJ)\d{4,}\b`)
 
-// 系列编号只出现在内嵌 JSON 里（"series_id":"SRI0000043774"）
+// 系列编号在嵌入 JSON 里（"series_id":"SRI0000043774"）
 var seriesIDRegex = regexp.MustCompile(`"series_id"\s*:\s*"(SRI\d+)"`)
 
-// 现役页面（2026-11 起）的系列链接：/maniax/fsr/=/title_id/SRI0000026263/order/...
+// 系列页链接：/maniax/fsr/=/title_id/SRI0000026263/order/...
 var seriesIDInHrefRegex = regexp.MustCompile(`(SRI\d+)`)
 
 // 参与「标签」的信息表字段（中日文候选）。
-// 用户要求标签要包含：声优 / 分类 / 插画 / 剧情 / 作者 / 社团名。
-// 注意：分类与声优是**多值字段**，不走这里 —— 它们在页面里由多个元素组成，
+// 标签包含：声优 / 分类 / 插画 / 剧情 / 作者 / 社团名。
+// 注意：分类与声优是多值字段，不走这里 —— 它们在页面里由多个元素组成，
 // 取整段 dd 文本会把相邻值粘成一串（中文页面里元素之间没有空格）。
 var tagOutlineLabels = [][]string{
 	{"サークル名", "社团名", "社團名"},
@@ -94,8 +87,8 @@ var previewImageRegex = regexp.MustCompile(`(?i)_img_(main|smp)(\d*)\.[a-z0-9]+$
 // DLsiteWork 是一次抓取的结果。字段都是页面静态 HTML 里稳定提供的；
 // 某个作品没有的字段留零值（例如单作没有「系列名」时 Series 为空）。
 //
-// 价格与评分在页面里是 <meta itemprop="…" content="…">，**值在 content 属性上**，
-// 取 .Text() 只会得到空串——这是实测踩过的坑。
+// 注意：价格与评分的值在 <meta itemprop="…" content="…"> 的 content 属性上，
+// 取 .Text() 只会得到空串。
 type DLsiteWork struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
@@ -108,7 +101,7 @@ type DLsiteWork struct {
 	AgeRating   string   `json:"ageRating,omitempty"`   // 年龄指定，如 R18 / 全年齢
 	FileFormats []string `json:"fileFormats,omitempty"` // 文件格式，如 WAV / MP3
 	FileSize    string   `json:"fileSize,omitempty"`    // 文件容量，如 16.83GB
-	ReleaseDate string   `json:"releaseDate,omitempty"` // 归一化为 2006-01-02
+	ReleaseDate string   `json:"releaseDate,omitempty"` // 归一化为 YYYY-MM-DD
 	Price       string   `json:"price,omitempty"`       // 现金价格，如 1540
 	Currency    string   `json:"currency,omitempty"`    // 币种，如 JPY
 	PriceUntil  string   `json:"priceUntil,omitempty"`  // 价格有效期（ISO8601）
@@ -117,7 +110,7 @@ type DLsiteWork struct {
 	CoverURL    string   `json:"coverUrl,omitempty"`
 	Summary     string   `json:"summary,omitempty"` // 作品内容（简介）
 	// PreviewImages 是作品页画廊里的大图（第一张是封面 _img_main，之后是 _img_smp1、_img_smp2…）。
-	// 用途：作品详情页的大背景图取第二张（用户 2026-11-23 要求），游戏库卡片仍用第一张封面。
+	// 用途：作品详情页的大背景图取第二张，游戏库卡片仍用第一张封面。
 	PreviewImages []string  `json:"previewImages,omitempty"`
 	Tags          []string  `json:"tags,omitempty"`
 	Outline       []Outline `json:"outline,omitempty"` // #work_outline 的原始 kv，未识别字段也不丢
@@ -126,7 +119,7 @@ type DLsiteWork struct {
 }
 
 // Outline 是作品信息表（#work_outline）里的一行，保留日文原始标签，
-// 这样页面新增字段时前端也能拿到，不必等后端加字段。
+// 这样页面多出字段时前端也能拿到，不必等后端加字段。
 type Outline struct {
 	Label string `json:"label"`
 	Value string `json:"value"`
@@ -194,7 +187,7 @@ func (s *MetaService) GetWorkByID(ctx context.Context, id string) (*DLsiteWork, 
 	return s.parseWork(doc, normalized)
 }
 
-// SearchWorkByName 按关键词搜索，返回**第一页**候选（不抓详情）。
+// SearchWorkByName 按关键词搜索，返回第一页候选（不抓详情）。
 func (s *MetaService) SearchWorkByName(ctx context.Context, keyword string) ([]DLsiteSearchItem, error) {
 	items, _, _, err := s.SearchResultPage(ctx, keyword, 1)
 	return items, err
@@ -203,7 +196,7 @@ func (s *MetaService) SearchWorkByName(ctx context.Context, keyword string) ([]D
 // SearchResultPage 取搜索结果里的某一页：返回该页候选 + 总页数 + 结果总数。
 //
 // DLsite 每页固定 30 条（per_page 改大无效），所以「不限制结果数」只能靠逐页取；
-// 总数来自页面上的 `data-search-result-count` 属性（如 1710），
+// 总数来自页面上的 `data-search-result-count` 属性，
 // 总页数优先由总数算出，取不到时退回分页块 `table.global_pagination .page_no` 的最大页码。
 func (s *MetaService) SearchResultPage(ctx context.Context, keyword string, page int) ([]DLsiteSearchItem, int, int, error) {
 	text := strings.TrimSpace(keyword)
@@ -340,16 +333,15 @@ func (s *MetaService) fetchDocument(ctx context.Context, reqURL string) (*goquer
 // ===== 解析 =====
 
 func (s *MetaService) parseWork(doc *goquery.Document, id string) (*DLsiteWork, error) {
-	// 只取 #work_name 的文本，不要再往里找 <a>——现在的页面没有 <a>。
+	// 只取 #work_name 的文本；页面里没有 <a>，往里找会得到空串。
 	name := cleanText(doc.Find("#work_name").First().Text())
 	if name == "" {
 		return nil, fmt.Errorf("页面里没有找到作品名（编号 %s，可能页面结构已变化）", id)
 	}
 
 	// 页面有两代模板，两代都解析、谁有值用谁：
-	//   旧（fixture 里的页面）：#work_outline 的 th→td 表格 + #work_maker + <meta itemprop>
-	//   现役（2026-11 起）：div.c-productInfo 的 dt→dd 列表 + <script ld+json> 的 Product
-	// 只认旧模板的后果是整页解析成"只有名字+封面"的空壳 —— 扫描入库那批就是这么坏的。
+	//   旧模板（fixture）：#work_outline 的 th→td 表格 + #work_maker + <meta itemprop>
+	//   新模板：div.c-productInfo 的 dt→dd 列表 + <script ld+json> 的 Product
 	outline := parseOutline(doc)
 	if len(outline) == 0 {
 		outline = parseProductInfo(doc)
@@ -395,7 +387,7 @@ func (s *MetaService) parseWork(doc *goquery.Document, id string) (*DLsiteWork, 
 		AgeRating:   outlineValueAny(outline, "年齢指定", "年龄指定", "年齡指定"),
 		FileSize:    outlineValueAny(outline, "ファイル容量", "文件容量", "檔案容量"),
 		ReleaseDate: normalizeJapaneseDate(outlineValueAny(outline, "販売日", "发售日", "發售日")),
-		// 价格/评分：旧页面在 <meta itemprop> 的 content 上，现役页面在 JSON-LD Product 里
+		// 价格/评分：旧模板在 <meta itemprop> 的 content 上，新模板在 JSON-LD Product 里
 		Price:       firstNonEmpty(jsonLDValue(product, "offers", "price"), metaContent(doc, "price")),
 		Currency:    firstNonEmpty(jsonLDValue(product, "offers", "priceCurrency"), metaContent(doc, "priceCurrency")),
 		PriceUntil:  metaContent(doc, "priceValidUntil"),
@@ -410,7 +402,7 @@ func (s *MetaService) parseWork(doc *goquery.Document, id string) (*DLsiteWork, 
 		SourceURL:     buildWorkURL(id),
 		FetchedAt:     time.Now(),
 	}
-	// 文件格式：旧页面是「WAV / mp3」；现役页面把每个格式放在 dd 里独立的 span/a 上
+	// 文件格式：旧模板是「WAV / mp3」；新模板把每个格式放在 dd 里独立的 span/a 上
 	if formats := productInfoPartsAny(doc, "ファイル形式", "文件形式", "檔案形式"); len(formats) > 0 {
 		work.FileFormats = formats
 	} else {
@@ -419,7 +411,7 @@ func (s *MetaService) parseWork(doc *goquery.Document, id string) (*DLsiteWork, 
 	return work, nil
 }
 
-// parseProductInfo 解析现役页面的「dt 标签 → dd 值」商品信息列表。
+// parseProductInfo 解析新模板页面的「dt 标签 → dd 值」商品信息列表。
 // 同样是「标签→值」，所以直接复用 Outline 结构（作品库详情页的字段表原样能显示）。
 func parseProductInfo(doc *goquery.Document) []Outline {
 	out := make([]Outline, 0, 12)
@@ -500,8 +492,7 @@ func productInfoPartsAny(doc *goquery.Document, labels ...string) []string {
 }
 
 // parseProductJSONLD 找页面里 @type=Product 的 JSON-LD。
-// 现役页面把社团、价格、评分、拼音 slug、简介都放在这里（原来的 <meta itemprop> 已消失），
-// 这是比 CSS class 更稳的来源 —— schema.org 的字段名不会跟着站点改版变。
+// 新模板把社团、价格、评分、拼音 slug、简介都放在这里，字段名是 schema.org 标准，比 CSS class 稳。
 func parseProductJSONLD(doc *goquery.Document) map[string]any {
 	var product map[string]any
 	doc.Find(`script[type="application/ld+json"]`).EachWithBreak(func(_ int, script *goquery.Selection) bool {
@@ -576,8 +567,8 @@ func outlineValue(outline []Outline, label string) string {
 }
 
 // outlineValueAny 按多个候选标签取值。
-// DLsite 的标签会跟着 locale（Cookie locale=ja / zh-cn）变化，
-// 例如 販売日 / 发售日、ファイル容量 / 文件容量 —— 只认日文标签会在中文页上全部取不到。
+// DLsite 的标签会跟着 locale 变化，例如 販売日 / 发售日、ファイル容量 / 文件容量 ——
+// 只认日文标签会在中文页上全部取不到。
 func outlineValueAny(outline []Outline, labels ...string) string {
 	for _, label := range labels {
 		if value := outlineValue(outline, label); value != "" {
@@ -606,9 +597,9 @@ func extractSummary(doc *goquery.Document) string {
 
 // extractCoverURL 找封面图。
 //
-// 优先级刻意写成「越大越优先」，而不是页面里谁先出现：
-// `#work_thumb img` 排在很前面，但它指向 _img_main_240x240.jpg（只有 46KB），
-// 于是旧实现总是拿到最小那张。og:image / itemprop="image" / slider 才是大图。
+// 优先级按「越大越优先」，而不是页面里谁先出现：
+// `#work_thumb img` 排在很前面，但指向 _img_main_240x240.jpg（只有 46KB），
+// og:image / itemprop="image" / slider 才是大图。
 func extractCoverURL(doc *goquery.Document) string {
 	if u := normalizeSourceURL(doc.Find(`meta[property="og:image"]`).First().AttrOr("content", "")); u != "" {
 		return u
@@ -659,12 +650,11 @@ func coverWidthScore(raw string) int {
 	}
 }
 
-// extractPreviewImages 收集作品页画廊里的大图，**保持页面顺序**：
+// extractPreviewImages 收集作品页画廊里的大图，保持页面顺序：
 // 第一张是封面 `_img_main`，之后是预览图 `_img_smp1`、`_img_smp2`…
 //
-// 用户要求（2026-11-23）：「DLsite 源使用第二张预览图作背景（第一张作为游戏卡片 cover）」。
-// 页面里同一张图有两档格式（<source> 的 webp 与 <img> 的 jpg），这里优先 jpg
-// （兼容性最好，预览大图本来也不大）；缩略图（_100x100 / _240x240）不是预览大图，排除。
+// 页面里同一张图有两档格式（<source> 的 webp 与 <img> 的 jpg），这里优先 jpg；
+// 缩略图（_100x100 / _240x240）不是预览大图，排除。
 func extractPreviewImages(doc *goquery.Document) []string {
 	mainURL := ""
 	samples := map[int]string{} // 序号 → URL
@@ -722,30 +712,28 @@ func extractPreviewImages(doc *goquery.Document) []string {
 			out = append(out, u)
 		}
 	}
-	// 2026-12-19 用户「work界面hero不抓取多余轮播图 取第一张 去除轮播」：
-	// 只保留封面（第 1 张，库卡片用）+ 第一张预览图（第 2 张，hero 用）；其余轮播图不再保留。
+	// 只保留封面（第 1 张，库卡片用）+ 第一张预览图（第 2 张，hero 用）；其余轮播图不保留。
 	if len(out) > 2 {
 		out = out[:2]
 	}
 	return out
 }
 
-// extractTags 收集标签，来源比旧实现广：
-//   - 旧页面 .main_genre 的链接、现役页面分类（href*="/genre/"）的每个链接；
+// extractTags 收集标签：
+//   - .main_genre 的链接、分类（href*="/genre/"）的每个链接；
 //   - 作品形式（按页面上的 a/span 逐个取，避免中文页把多个值拼成一串）；
 //   - 信息表里的 社团名 / 作者 / 剧情 / 插画 / 声优 / 分类 / 年龄指定 / 販売形式。
 //
-// 最后统一切分：用户要求按「空白字符」和 "/" 分割（DLsite 多值字段常写成
-// 「双声道立体声/人头麦」「みたかりん 野上菜月」），再去重并按 tagLimit 截断。
+// 最后按「空白字符」和 "/" 切分（DLsite 多值字段常写成「双声道立体声/人头麦」），再去重并按 tagLimit 截断。
 func (s *MetaService) extractTags(doc *goquery.Document, outline []Outline) []string {
 	raw := make([]string, 0, 32)
 
-	// 旧页面：.main_genre 里的链接
+	// 旧模板：.main_genre 里的链接
 	doc.Find(".main_genre a").Each(func(_ int, sel *goquery.Selection) {
 		raw = append(raw, cleanText(sel.Text()))
 	})
 
-	// 现役页面：分类标签是 dd 里指向 /genre/ 的一组 <a>。
+	// 新模板：分类标签是 dd 里指向 /genre/ 的一组 <a>。
 	// 用 href 识别而不是标题文字 —— 中文页面里这一栏叫「分类」、日文叫「ジャンル」。
 	genreCount := 0
 	doc.Find("div.c-productInfo__item").Each(func(_ int, item *goquery.Selection) {
@@ -764,7 +752,7 @@ func (s *MetaService) extractTags(doc *goquery.Document, outline []Outline) []st
 		}
 	}
 
-	// 作品形式：现役页面每个值在独立的 a/span 上，按元素取；
+	// 作品形式：新模板每个值在独立的 a/span 上，按元素取；
 	// 中文页面里文本节点之间没有空格，直接取 dd 文本会变成「模拟有配音有音乐有动画」。
 	if parts := productInfoPartsAny(doc, "作品形式"); len(parts) > 0 {
 		raw = append(raw, parts...)
@@ -779,7 +767,7 @@ func (s *MetaService) extractTags(doc *goquery.Document, outline []Outline) []st
 		raw = append(raw, value)
 	}
 
-	// 信息表里的其它字段（用户指定要进标签的那几项）
+	// 信息表里的其它标签字段（见 tagOutlineLabels）
 	for _, labels := range tagOutlineLabels {
 		if value := outlineValueAny(outline, labels...); value != "" {
 			raw = append(raw, value)
@@ -810,7 +798,7 @@ func (s *MetaService) extractTags(doc *goquery.Document, outline []Outline) []st
 	return out
 }
 
-// splitTagText 按空白字符与 "/" 切分标签文本（用户要求的切分口径）。
+// splitTagText 按空白字符与 "/" 切分标签文本。
 func splitTagText(raw string) []string {
 	fields := strings.FieldsFunc(raw, func(r rune) bool {
 		return r == '/' || unicode.IsSpace(r)
@@ -848,14 +836,12 @@ func parseSearchItem(sel *goquery.Selection) (DLsiteSearchItem, bool) {
 
 // extractSearchItemCover 取搜索结果里的缩略图地址。
 //
-// 现代搜索页的缩略图是个 Vue 组件：
+// 搜索页的缩略图是个 Vue 组件：
 //
 //	<thumb-with-ng-filter-block :thumb-candidates="['//img.dlsite.jp/...webp','//img.dlsite.jp/...jpg']">
 //
-// 它里面唯一的 <img> 是**弹层占位图**（src 是内联 gif data URL），
-// 早期版本的解析把它当封面，于是列表里什么都不显示、只有点详情才有图
-// （详情页的提取走 extractCoverURL，和这里不是一条路）。所以先读
-// `:thumb-candidates` 的第一个候选，退路才看传统图片属性，且跳过 data: 占位。
+// 注意：组件里唯一的 <img> 是弹层占位图（src 是内联 gif data URL），不能当封面；
+// 先读 `:thumb-candidates` 的第一个候选，退路才看传统图片属性，且跳过 data: 占位。
 func extractSearchItemCover(sel *goquery.Selection) string {
 	if raw := sel.Find("thumb-with-ng-filter-block").First().AttrOr(":thumb-candidates", ""); raw != "" {
 		if url := firstThumbCandidate(raw); url != "" {
@@ -903,7 +889,7 @@ func firstThumbCandidate(raw string) string {
 // ===== 小工具 =====
 
 // NormalizeDLsiteID 从任意字符串里抽出 RJ/RE/VJ 编号并转大写。
-// 注意：**保留前导零**（RJ01721474 不能变成 RJ1721474，后者页面是 404）。
+// 注意：保留前导零（RJ01721474 不能变成 RJ1721474，后者页面是 404）。
 func NormalizeDLsiteID(raw string) (string, bool) {
 	match := dlsiteIDRegex.FindString(strings.TrimSpace(raw))
 	if match == "" {
@@ -924,8 +910,7 @@ func metaContent(doc *goquery.Document, itemprop string) string {
 }
 
 // extractSeriesID 从页面内嵌 JSON 里取系列编号。
-// 注意 FindStringSubmatch 在没匹配时返回 nil，**必须**判长度，
-// 否则单作（没有系列）会直接 panic。
+// 注意 FindStringSubmatch 在没匹配时返回 nil，必须判长度，否则单作（没有系列）会 panic。
 func extractSeriesID(doc *goquery.Document) string {
 	m := seriesIDRegex.FindStringSubmatch(doc.Text())
 	if len(m) < 2 {
@@ -948,7 +933,7 @@ func seriesIDFromPageLinks(doc *goquery.Document) string {
 	return ""
 }
 
-// normalizeJapaneseDate 把「2026年09月26日」/「2026年10月07日 0時」归一化成 2006-01-02。
+// normalizeJapaneseDate 把「YYYY年MM月DD日」/「YYYY年MM月DD日 0時」归一化成 YYYY-MM-DD。
 // 解析不出来时原样返回，不丢信息。
 func normalizeJapaneseDate(raw string) string {
 	text := cleanText(raw)

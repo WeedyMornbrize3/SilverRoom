@@ -1,5 +1,8 @@
 //go:build !windows
 
+// internal/service/getMeta/http_proxy_other.go
+// 非 Windows 平台：代理只跟随环境变量。
+
 package getmeta
 
 import (

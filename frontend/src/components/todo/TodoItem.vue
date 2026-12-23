@@ -1,14 +1,6 @@
-<!-- frontend/src/components/todo/TodoItem.vue -->
-<!-- 单条 TODO。交互分工（2026-11-24 起控件换成 naive）：
-       1. 左侧 n-checkbox 表示「选择」——勾选只表达选中，用于批量删除。
-       2. 行右侧只剩删除（「完成」按钮与完成状态已按用户要求移除）；
-          删除改用 n-popconfirm 气泡确认（原来是自己实现的「连点两下 + 移开撤销」）。
-       3. 根元素是 <div> 而不是 <label>：控件之间是同级 flex item，点删除不会触发选择/复制。
-       4. 点击卡片空白/文字区 = 复制「标题 + 描述」（emit copy，父组件弹 toast）；
-          行内控件都 .stop 冒泡，避免误复制。
-       5. 整卡可拖拽排序（父组件 TodoList 通过事件委托实现）：data-todo-id 标识卡片，
-          tabindex=0 可聚焦（Alt+↑/↓ 键盘排序），aria-grabbed 标记拖拽态；
-          拖拽中的 .dragging 样式定义在下面（left/top/宽高由父组件内联设置）。 -->
+<!-- frontend/src/components/todo/TodoItem.vue
+     单条待办：左侧 checkbox 选择（批量删除），右侧删除确认，点击卡片复制标题+描述，整卡可拖拽/键盘排序。
+     关联：frontend/src/components/todo/TodoList.vue（拖拽事件委托）、frontend/src/stores/todoStore.ts；拖拽中 .dragging 样式定义在下方。 -->
 <template>
   <div
     class="group todo-row flex items-start gap-3 px-3 py-2.5 rounded-[10px] bg-card border-theme"
@@ -32,7 +24,7 @@
     <!-- 主内容区：标题主行 + 描述块 -->
     <div class="flex-1 min-w-0 flex flex-col gap-0.5">
       <div class="flex items-center gap-2 w-full">
-        <!-- 序号：当前显示顺序（1、2、3…，随拖拽排序与筛选后的可见顺序重排），放原优先级位置 -->
+        <!-- 序号：当前显示顺序（1、2、3…，随拖拽排序与筛选后的可见顺序重排） -->
         <span
           class="todo-seq flex-shrink-0 tabular-nums"
           :title="`第 ${sequence} 项`"
@@ -118,8 +110,8 @@ const emit = defineEmits<{
  * 点击卡片复制「标题 + 描述」。
  *
  * 设计取舍：
- *   - 卡片是整块点击区，但**刻意不加 cursor-pointer**：用户要求不把指针变成手型，
- *     免得整行看起来像按钮；控件区各自 `.stop` 掉冒泡，所以点它们不会误触发复制。
+ *   - 卡片是整块点击区，但**刻意不加 cursor-pointer**，免得整行看起来像按钮；
+ *     控件区各自 `.stop` 掉冒泡，所以点它们不会误触发复制。
  *   - 真正的剪贴板写入与 toast 放在父组件（TodoList）里：错误提示与其它操作共用同一套 toast。
  */
 function handleCopy() {
@@ -153,7 +145,7 @@ function formatDate(dateStr: string): string {
 </script>
 
 <style scoped>
-/* 序号标记（2026-12-19 用户「todo 去除优先级 改为序号标记」）：
+/* 序号标记：
    标题前的固定宽度、右对齐、等宽数字、淡色 —— 不抢标题的视觉重心。 */
 .todo-seq {
   display: inline-block;
@@ -167,11 +159,7 @@ function formatDate(dateStr: string): string {
   user-select: none;
 }
 
-/* hover 特效统一（2026-11-28 用户「hover特效统一」）：
-   原来模板上挂的是 UnoCSS 的 `transition-colors duration-200` —— 它一次展开
-   color/background-color/border-color/text-decoration-color/fill/stroke/
-   --un-gradient-* 共 8 个属性、200ms + (0.4,0,0.2,1)，与 design token（160ms +
-   --ease-enter）不是一套。这里改成只过渡真正会变的两项：描边色与底色。 */
+/* hover 特效统一：只过渡真正会变的两项（描边色与底色），时长/缓动走 design token。 */
 .todo-row {
   /* 整卡拖拽排序：默认 grab，拖拽中（.dragging）变 grabbing；
      touch-action:none 防止触摸手势被滚动抢走（鼠标滚轮滚动不受影响）。 */

@@ -1,5 +1,8 @@
 //go:build windows
 
+// internal/service/getMeta/http_proxy_windows.go
+// Windows 系统代理读取：环境变量优先，否则读注册表 Internet Settings 的固定代理配置。
+
 package getmeta
 
 import (
@@ -20,7 +23,7 @@ const internetSettingsKey = `Software\Microsoft\Windows\CurrentVersion\Internet 
 //     ProxyOverride），本机回环地址（127.0.0.1 / localhost / ::1）永远直连；
 //   - 未开启系统代理时直连。
 //
-// 注：PAC（AutoConfigURL）脚本不在这里解析；只支持固定代理服务器。
+// 注意：PAC（AutoConfigURL）脚本不在这里解析，只支持固定代理服务器。
 func systemProxy(req *http.Request) (*url.URL, error) {
 	if envProxyConfigured() {
 		return http.ProxyFromEnvironment(req)

@@ -1,15 +1,6 @@
 <!-- frontend/src/components/ui/SegmentedControl.vue
-     分段控件（互斥选项的胶囊滑块）—— 参考 dsh-ui-design 知识库「分段控件」：
-       · 2~5 个互斥选项的胶囊轨道（padding 3px、圆角 999px）；
-       · 选中项背后一块实心指示块，切换时按 left / width 以
-         0.48s cubic-bezier(.2,.8,.25,1) 平滑滑到目标项（不是每个按钮各亮一次）；
-       · 轨道底色用 color-mix(text 9% + card) + inset 描边，浅色主题下不会和背景融在一起；
-       · 指示块 = 品牌色，选中文字 = on-brand（深色主题的 brand 是浅色，写死白字会消失）；
-       · ← / → 方向键移动选中并 focus；每个按钮 aria-pressed；容器 role="group"。
-     何时用它（用户 2026-12-17 口径）：
-       互斥选项 / 日期选择类，选项 ≤ 3 且未来不会新增选项时用滑块；其他多用下拉框；
-       只有界面很空、需要控件填充画面时才用分别一个按钮。
-     尺寸：默认 large（轨道高 40px，与 naive large 控件一致）。 -->
+     分段控件：2~5 个互斥选项的胶囊滑块，选中块按 left/width 平滑滑动，←/→ 切换，默认 large（轨道高 40px）。
+     适用：选项 ≤ 3 且不会增项时用滑块，其他用下拉框；关联：设计知识库「分段控件」、Settings 里的分段选择。 -->
 <template>
   <div
     class="seg"

@@ -1,8 +1,6 @@
 <!-- frontend/src/components/works/WorkInfoSidebar.vue
-     作品详情页左窄栏（2026-12-19 从 views/WorksPage.vue 拆出）：
-     作品信息表 / 库与游玩 / 标签 / 同社团作品 / 制作信息（VNDB 发行版本·制作人员·关联作品）。
-     只在「作品信息」tab 显示（2026-12-19 用户：左侧作品信息栏只保留在作品信息 tab 内）。
-     sticky 跟随页面滚动，内容超长时内部自己滚（滚动条隐藏）。 -->
+     作品详情页左窄栏：作品信息表 / 库与游玩 / 标签 / 同社团作品 / 制作信息（VNDB 与 Hikarinagi）。
+     只在「作品信息」tab 显示；sticky 跟随页面滚动，内容超长时内部自己滚（滚动条隐藏）。 -->
 <template>
   <aside class="work-side" aria-label="作品信息与制作信息">
     <section class="work-side-card">
@@ -12,7 +10,7 @@
           <dt>{{ row.label }}</dt>
           <dd>
             <span>{{ row.value }}</span>
-            <!-- #66：补源标注（主源自带的不标；补上的用小来源图标 + 悬停来源名） -->
+            <!-- 补源标注：主源自带的不标，补上的用小来源图标 + 悬停来源名 -->
             <span
               v-if="row.source && row.source !== meta.source"
               class="work-info-source"

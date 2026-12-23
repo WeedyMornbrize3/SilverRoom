@@ -1,6 +1,6 @@
 // internal/service/source_fill_test.go
 //
-// 多源补缺（2026-12-17 用户第 3 条：「work 不足元素由其他数据源补上」）的规则测试。
+// 多源补缺规则测试（补缺实现见 internal/service/library_supplement.go）。
 //
 // 锁住四件事：
 //  1. 主源已有的字段一律不被覆盖（主源优先）；
@@ -9,6 +9,7 @@
 //  4. 未知来源 / 与主源相同的来源被跳过，不影响主记录。
 //
 // 补缺来源直接读库里的完整 raw_json，所以测试不联网。
+
 package service
 
 import (

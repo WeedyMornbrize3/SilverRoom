@@ -1,17 +1,9 @@
 // internal/service/scan/scan_depth.go
 //
-// 子文件夹级数可控的扫描（2026-12-18 用户要求）。
-//
-// 原有 ScanExecutablesInSubfolders / ScanSubfolders 固定只读一级，这里另开一组方法：
-//   - depth >= 1：**严格**取第 depth 层。中间层即使有 exe 也不算（用户原话：
-//     「按层获取则严格按照用户选择的N层获取exe名字或文件夹名字」）；
-//   - depth <= 0：无限递归（用户原话「添加选项无限递归exe文件名字搜索」），
-//     递归过程中任何一层只要直接含 .exe，就记成一个游戏文件夹；
-//   - 请求的 depth 超过目录实际最大深度时**直接报错**（用户原话「碰底直接返回err」），
-//     不静默返回空列表 —— 否则用户填错层数会以为「这个目录没有游戏」。
-//
-// 安全：只跟随目录项里的符号链接/junction（游戏常被 junction 到别的盘），
-// 用已访问真实路径集合防止链接成环；递归硬上限 64 层，避免异常目录把盘读穿。
+// 子文件夹级数可控的扫描：depth >= 1 严格取第 depth 层（中间层有 exe 也不算）；depth <= 0 无限递归，
+// 任意一层直接含 .exe 即记为一个游戏文件夹；请求层数超过目录实际最大深度时直接报错。
+// 安全：用真实路径集合防符号链接/junction 成环，递归硬上限 maxScanDepthLimit(64)。
+
 package scan
 
 import (
@@ -24,6 +16,7 @@ import (
 	"strings"
 )
 
+// maxScanDepthLimit 是递归扫描的硬深度上限，避免异常目录把盘读穿。
 const maxScanDepthLimit = 64
 
 // ScanExecutablesAtDepth 按指定层数扫描 .exe。
@@ -103,8 +96,7 @@ func (s *ScanService) ScanSubfoldersAtDepth(ctx context.Context, root string, de
 	return out, nil
 }
 
-// scanExactLevelExecutables 只取第 depth 层里直接含 .exe 的文件夹。
-// 中间层即使有 exe 也不收（用户明确「严格按照用户选择的N层」）。
+// scanExactLevelExecutables 只取第 depth 层里直接含 .exe 的文件夹；中间层有 exe 也不收。
 func scanExactLevelExecutables(ctx context.Context, root string, depth int, result *GameScanResult) error {
 	groups, err := collectFoldersAtLevel(ctx, root, depth, make(map[string]struct{}), nil)
 	if err != nil {

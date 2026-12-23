@@ -1,3 +1,7 @@
+// internal/service/game/game_tracker_test.go
+//
+// GameService 向截图服务上报运行中游戏的回调测试：上报时机、标题来源、结束/关闭时清除。
+
 package game
 
 import (

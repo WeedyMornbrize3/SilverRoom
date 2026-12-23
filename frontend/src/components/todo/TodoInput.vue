@@ -1,8 +1,6 @@
-<!-- frontend/src/components/todo/TodoInput.vue -->
-<!-- 新增 TODO 的输入区（2026-11-24 改为 naive 的 n-input-group）：
-     标题输入 + 描述开关 + 添加按钮拼成一组；
-     描述用 n-input type=textarea，展开/收起仍走原来的过渡。
-     快捷键：Enter 添加；描述区里 Enter 也添加、Ctrl/⌘ + Enter 换行、Esc 收起。 -->
+<!-- frontend/src/components/todo/TodoInput.vue
+     新增待办输入区：标题输入 + 描述开关 + 添加按钮；Enter 添加，描述区 Enter 添加、Ctrl/⌘+Enter 换行、Esc 收起。
+     草稿持久化在 localStorage（标题/描述/描述框展开）；关联：frontend/src/stores/todoStore.ts、frontend/src/utils/storage.ts。 -->
 <template>
   <div class="flex flex-col">
     <!-- 标题行：输入框（内嵌描述开关）+ 添加按钮 -->
@@ -91,14 +89,11 @@ const loading = ref(false)
 const descRef = ref<InputInst | null>(null)
 
 // ===== 草稿持久化 =====
-// 2026-12-05 用户要求「todo 切换界面保留当前信息」，口径（询问后确定）：
-//   ① 路由切换与关闭软件重开都要保留；
-//   ② 只记输入区这三项——标题、描述、描述框是否展开；
-//   ③ 成功提交后清空，一直没提交就一直留着。
-// 存储用 localStorage：线上已有的做法（TodoList 的筛选面板开合、stores/App.ts 的各式设置）
-// 都是组件/store 直接读写 localStorage，不新增后端表与 service，也就不必重生成 bindings。
+// 路由切换与关闭软件重开都要保留输入区这三项：标题、描述、描述框是否展开。
+// 成功提交后清空，一直没提交就一直留着。
+// 存储用 localStorage：组件/store 直接读写 localStorage，不新增后端表与 service，也不必重生成 bindings。
 // 草稿整体为空时删 key 而不是写空串，避免库里留一堆 `""` 垃圾。
-// 读到坏数据（DevTools 改坏 / 旧格式）时静默当空草稿处理，绝不因草稿让页面打不开。
+// 注意：读到坏数据（DevTools 改坏 / 格式不符）时静默当空草稿处理，不因草稿让页面打不开。
 const DRAFT_KEY = 'todo-draft'
 
 function loadDraft() {
@@ -113,7 +108,7 @@ function loadDraft() {
   if (!saved) return
   if (typeof saved.title === 'string') newTodo.value = saved.title
   if (typeof saved.description === 'string') desc.value = saved.description
-  // 缺省按收起处理：旧版本没有这个字段时不该莫名弹开描述框
+  // 缺省按收起处理：没有这个字段时不该莫名弹开描述框
   showDesc.value = saved.showDesc === true
 }
 

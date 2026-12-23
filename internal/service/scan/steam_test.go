@@ -1,8 +1,8 @@
 // internal/service/scan/steam_test.go
 //
-// 注册表在单元测试里没法伪造（steamInstallRoots 直连 Windows 注册表），所以
-// 这里覆盖的是「找到 Steam 之后」的那一半：vdf 解析 + 多库汇总去重 + 容错。
+// 测 Steam 扫描中不依赖注册表的部分：vdf 解析、多库汇总去重与容错。
 // 用真实的临时目录当 Steam 根，不 mock 文件系统。
+
 package scan
 
 import (
@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// modernVDF 与 Steam 现在写的 libraryfolders.vdf 结构一致（含 apps 段与 contentstatsid）。
+// modernVDF 与 Steam 现役的 libraryfolders.vdf 结构一致（含 apps 段与 contentstatsid）。
 const modernVDF = `"libraryfolders"
 {
 	"0"
@@ -33,7 +33,7 @@ const modernVDF = `"libraryfolders"
 	}
 }`
 
-// legacyVDF 是旧版客户端的格式：键是数字，没有 path 行。
+// legacyVDF 是老客户端的格式：键是数字，没有 path 行。
 const legacyVDF = `"LibraryFolders"
 {
 	"TimeNextStatsReport"		"1234567890"

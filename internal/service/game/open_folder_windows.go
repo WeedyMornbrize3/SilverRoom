@@ -4,6 +4,7 @@
 //
 // 在资源管理器里打开游戏文件夹：有 exe 就 `/select,` 选中它，没有就打开目录。
 // 走 ShellExecuteW，不经过 cmd，不会闪黑框。
+
 package game
 
 import (

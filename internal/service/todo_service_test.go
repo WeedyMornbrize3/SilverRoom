@@ -3,10 +3,11 @@
 // TODO 自定义排序（sort_order）测试：
 //  1. Create 新条目置顶：sort_order = 当前最小值 - 1，GetAll / GetByStatus 都按它排在前面；
 //  2. Reorder 按给定 id 顺序持久化 0,1,2...，GetAll 与 GetByStatus 都按自定义顺序返回
-//     （不再受 created_at 影响；priority 字段已于 2026-12-19 按用户要求整个移除）；
+//     （不受 created_at 影响）；
 //  3. Reorder 空数组是安全的 no-op。
 //
 // 复用 library_remove_test.go 里的 newTestDB（真实临时 SQLite 文件）。
+
 package service
 
 import (

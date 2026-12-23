@@ -1,9 +1,8 @@
 // internal/service/getMeta/source_auth_test.go
 //
-// 授权令牌存取/换取/缓存/过期刷新单测：
-//   - Hikarinagi：用户级 OIDC 授权码 + PKCE（公共客户端）、ID token 声明解析、refresh 轮换；
-//   - Bangumi：授权码 + refresh（带 redirect_uri）、GET /v0/me 资料；
-//   - DPAPI 加密落库（密文不含明文、旧明文兼容读取）。
+// 授权令牌存取/换取/缓存/过期刷新单测：Hikarinagi OIDC 授权码 + PKCE、ID token 声明解析、refresh 轮换；
+// Bangumi 授权码 + refresh（带 redirect_uri）、GET /v0/me 资料；DPAPI 加密落库与明文兼容读取。
+
 package getmeta
 
 import (
@@ -253,7 +252,7 @@ func TestHikarinagiExchangeRefreshAndEnsure(t *testing.T) {
 		t.Error("保留 refreshToken 时应仍视为用户级登录态")
 	}
 
-	// 5) 旧的应用级令牌配置（无 refreshToken / idToken）不算用户级登录态。
+	// 5) 应用级令牌配置（无 refreshToken / idToken）不算用户级登录态。
 	if HikarinagiHasUserAuth(SourceAuthConfig{AccessToken: "app-token", ExpiresAt: time.Now().Add(time.Hour).Format(time.RFC3339), Scope: "catalog:full"}) {
 		t.Error("旧应用级令牌不应被视为用户级登录态")
 	}
@@ -355,7 +354,7 @@ func TestDPAPIStorageEncryptsSensitiveFields(t *testing.T) {
 		t.Errorf("解密后配置与原文不一致: %+v", loaded)
 	}
 
-	// 兼容旧版明文 JSON：没有 dpapi: 前缀时原样读取。
+	// 兼容明文 JSON：没有 dpapi: 前缀时原样读取。
 	legacy := `{"clientId":"old","clientSecret":"legacy-secret","accessToken":"legacy-token"}`
 	if err := db.SetSetting(ctx, SourceAuthSettingKey(database.SourceBangumi), legacy); err != nil {
 		t.Fatalf("写入旧明文配置失败: %v", err)

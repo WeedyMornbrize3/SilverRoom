@@ -1,15 +1,6 @@
 <!-- frontend/src/components/library/FilterChipMultiGroup.vue
-     多选 chip 组（2026-12-14 新增，抽屉里的「数据源 / 游戏状态」两组用它）。
-
-     与 /todo 的 FilterChipGroup 的关系：
-       那个是**单选**（generic 只看一个值），这里的语义是"多选、不选 = 不限制"。
-       用户明确要求「多选 chip 组，不选任何一项 = 该维度不限制」，所以不能复用它
-       —— 单选组永远有一个选中项，表达不了"不限制"以外的语义。
-
-     无障碍：
-       · role="group" + aria-labelledby 关联可见标签；
-       · 每个 chip 用 aria-pressed 表达选中（不只是靠颜色）；
-       · 键盘可达（用真实按钮而不是 span，Tab 能走、空格/回车能切）。 -->
+     多选 chip 组：不选任何一项 = 该维度不限制；与 /todo 的单选 FilterChipGroup 不同，不能复用。
+     无障碍：role="group" + aria-labelledby，chip 用 aria-pressed 表达选中，键盘可达。 -->
 <template>
   <div class="multi-chip-group" role="group" :aria-labelledby="labelId">
     <div class="multi-chip-head">
@@ -37,8 +28,8 @@
         :title="option.label"
         @click="toggle(option.value)"
       >
-        <!-- 用户第 8 条：选项带来源时在 label 前渲染数据源图标（CSS mask + currentColor，
-             选中/未选中都自动跟随 chip 文字颜色）。游戏状态等无 source/icon 的选项保持纯文字。 -->
+        <!-- 选项带来源时在 label 前渲染数据源图标（CSS mask + currentColor，
+             选中/未选中都跟随 chip 文字颜色）；无 source/icon 的选项保持纯文字。 -->
         <SourceIcon v-if="option.source" :source="option.source" :size="13" />
         <span
           v-else-if="option.icon"
@@ -117,7 +108,7 @@ function toggle(value: T) {
   color: var(--color-brand-text);
 }
 
-/* chip 本体（.multi-chip / --on）在 global.css（与 LibraryFilterDrawer 共用，2026-12-19 归并）。 */
+/* chip 本体（.multi-chip / --on）在 global.css（与 LibraryFilterDrawer 共用）。 */
 
 /* 直接给资源 URL 的选项（icon?: string）：与 SourceIcon 同一套 CSS mask 口径 */
 .multi-chip-icon {

@@ -1,6 +1,7 @@
 // internal/service/getMeta/bangumi_test.go
 //
 // Bangumi 源离线单测：编号归一化、搜索、详情字段映射、令牌透传与错误处理。
+
 package getmeta
 
 import (

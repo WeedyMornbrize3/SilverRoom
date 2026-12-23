@@ -1,9 +1,8 @@
 // internal/service/screenshot/pixels.go
 //
-// 截图像素处理纯函数（与平台无关，单测直接覆盖）：
-//   - GDI 32 位 BGRA（top-down）→ image.RGBA（强制不透明）；
-//   - 裁剪到客户区矩形；
-//   - 空画面（全黑）判定：PrintWindow 失败时经常返回一张全黑位图，要能识别并回退。
+// 截图像素处理纯函数（与平台无关）：GDI 32 位 BGRA（top-down）转 image.RGBA、
+// 裁剪客户区矩形、空画面（全黑）判定；被 capture_windows.go 使用。
+
 package screenshot
 
 import "image"

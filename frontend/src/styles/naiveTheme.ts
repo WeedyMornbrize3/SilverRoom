@@ -1,16 +1,6 @@
 // frontend/src/styles/naiveTheme.ts
-// 设计 token → naive-ui 主题的桥接层（2026-11-24 引入 naive-ui）。
-//
-// 为什么要在运行时读 CSS 变量，而不是在 TS 里再抄一份色值：
-//   naive-ui 会拿主题里的颜色做二次计算（hover/pressed 派生、半透明叠加、
-//   color-mix 之类它自己也算不了），所以 themeOverrides 里必须给**可直接解析的
-//   具体色值**。如果写 `var(--color-primary)`，seemly 解析失败会静默退化成
-//   默认色（或 NaN），表现为「按钮 hover 变成 naive 默认绿」这类不着痕迹的错。
-//   因此这里在主题切换时从 documentElement 读一次计算后的变量值，
-//   唯一的色值来源仍然是 styles/global.css。
-//
-// 层级：global.css（token 唯一来源）→ 本文件（token → naive 主题）→ 组件。
-// ⚠️ 本文件不出现任何硬编码色值（`#fff` / `rgba(0,0,0,...)` 一律由 token 计算）。
+// 设计 token → naive-ui 主题的桥接层：主题切换时从 documentElement 读计算后的 CSS 变量，展开成 themeOverrides。
+// 注意：themeOverrides 必须给可直接解析的具体色值（写 var(--color-*) 会被 naive 静默退化），层级 frontend/src/styles/global.css → 本文件 → 组件。
 import type { GlobalThemeOverrides } from 'naive-ui'
 
 /** 读取到的设计 token（颜色全部是浏览器计算后的字符串，可能是 hex / rgba） */
@@ -31,7 +21,7 @@ export interface DesignTokens {
   primaryHover: string
   primaryActive: string
   primaryLight: string
-  /** 品牌色作为文字/细线时的版本（theme.ts 按当前底色调到 4.5:1） */
+  /** 品牌色作为文字/细线时的版本（frontend/src/styles/theme.ts 按当前底色调到 4.5:1） */
   brandText: string
   border: string
   borderLight: string
@@ -188,7 +178,7 @@ function toRgbaString({ r, g, b, a }: Rgba): string {
   return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${Number(a.toFixed(3))})`
 }
 
-/** 把颜色改成指定透明度（解析失败时原样返回，交给 naive 自己兜底） */
+/** 返回指定透明度的同色值（解析失败时原样返回，交给 naive 自己兜底） */
 function withAlpha(color: string, alpha: number): string {
   const parsed = parseColor(color)
   return parsed ? toRgbaString({ ...parsed, a: alpha }) : color
@@ -217,7 +207,7 @@ function mix(a: string, b: string, weight: number): string {
  * 把设计 token 展开成 naive-ui 的 themeOverrides。
  *
  * 统一口径：
- *   - 控件高度 35.2px（= 2.2rem，原 control-h 的口径），圆角 6px（按钮）/ 8–12px（容器）；
+ *   - 控件高度 35.2px（= 2.2rem），圆角 6px（按钮）/ 8–12px（容器）；
  *   - 所有「面」的颜色都走 token：卡片/弹层 = bg-card，输入框 = bg-secondary，
  *     页面底 = bg-primary，悬停 = bg-hover；
  *   - 语义色只用于「状态」，不整块铺底（延续项目 Flat 取向）。
@@ -268,7 +258,7 @@ export function buildThemeOverrides(t: DesignTokens): GlobalThemeOverrides {
   const selectionLike = {
     heightMedium: '35.2px',
     heightSmall: '28px',
-    // 2026-12-19 Hikarinagi 改版口径：下拉选择器触发框改胶囊
+    // 下拉选择器触发框使用胶囊圆角
     borderRadius: '999px',
     fontSizeMedium: '14px',
     fontWeight: '400',
@@ -318,7 +308,7 @@ export function buildThemeOverrides(t: DesignTokens): GlobalThemeOverrides {
     heightSmall: '28px',
     heightTiny: '22px',
     heightLarge: '40px',
-    // 2026-12-19 Hikarinagi 改版口径：按钮改胶囊（圆角 999px），与参考页的胶囊按钮一致
+    // 按钮使用胶囊圆角（999px）
     borderRadiusMedium: '999px',
     borderRadiusSmall: '999px',
     borderRadiusLarge: '999px',
@@ -330,7 +320,7 @@ export function buildThemeOverrides(t: DesignTokens): GlobalThemeOverrides {
     paddingMedium: '0 16px',
     paddingSmall: '0 12px',
     paddingTiny: '0 8px',
-    // 默认档：透明底 + 次要文字色，hover 才浮出底色（等价于原来的 btn-ghost）
+    // 默认档：透明底 + 次要文字色，hover 才浮出底色
     color: 'transparent',
     colorHover: t.bgHover,
     colorPressed: t.bgTertiary,
@@ -359,7 +349,7 @@ export function buildThemeOverrides(t: DesignTokens): GlobalThemeOverrides {
     borderPressed: '0 solid transparent',
     borderFocus: '0 solid transparent',
     iconColor: t.textSecondary,
-    // primary：品牌实心（等价于原来的 btn-brand）
+    // primary：品牌实心
     colorPrimary: t.primary,
     colorHoverPrimary: t.primaryHover,
     colorPressedPrimary: t.primaryActive,
@@ -513,7 +503,7 @@ export function buildThemeOverrides(t: DesignTokens): GlobalThemeOverrides {
       titleTextColor: t.textPrimary,
       borderColor: t.border,
       actionColor: t.bgSecondary,
-      // 2026-12-19 Hikarinagi 改版口径：卡片圆角按参考改为 16px（覆盖此前 10px / 方角口径）。
+      // 卡片圆角 16px
       borderRadius: '16px',
       paddingMedium: '16px',
       paddingSmall: '12px',
@@ -522,12 +512,11 @@ export function buildThemeOverrides(t: DesignTokens): GlobalThemeOverrides {
       boxShadow: 'none',
     },
 
-    // 侧边栏导航（Sidebar.vue 的 n-menu，2026-11-25 由自绘 item 改成 naive）
+    // 侧边栏导航（frontend/src/components/layout/Sidebar.vue 的 n-menu）
     // 只在这里给「颜色 / 高度 / 圆角 / 字号」：选中态 = accentSoft 底 + 品牌文字色，
     // 悬停 = bg-hover，折叠态图标用 tertiary（比展开态暗一档，压住存在感）。
-    // ⚠️ 菜单本体不铺底（color: transparent）：侧栏底色来自 aside 的 --sidebar-bg。
-    // 2026-11-28 用户「整体调大 与 router 大小一致」：itemHeight 40→50、字号 14→15，
-    // 与右侧卡片 header（50 行高 / 15 标题 / 20 图标）同一节奏。
+    // 注意：菜单本体不铺底（color: transparent）：侧栏底色来自 aside 的 --sidebar-bg。
+    // 菜单项高度与字号对齐右侧卡片 header（50 行高 / 15 标题 / 20 图标）的节奏。
     Menu: {
       color: 'transparent',
       itemHeight: '50px',
@@ -856,7 +845,7 @@ export function buildThemeOverrides(t: DesignTokens): GlobalThemeOverrides {
     },
 
     // tab（/works 的「作品信息 / 游戏统计 / 启动配置 / 编辑 / 评价」）：
-    // 2026-11-24 用户给了 Steam 游戏页截图，要「亮字 + 下划线」的选中样式 ——
+    // 选中态为「亮字 + 下划线」——
     // 未选中走 tertiary（压暗），选中走 textPrimary（提亮），下划线用品牌色。
     Tabs: {
       tabTextColorLine: t.textTertiary,

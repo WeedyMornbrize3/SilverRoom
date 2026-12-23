@@ -1,10 +1,6 @@
 <!-- frontend/src/components/stats/StatsTimeAnalysisCard.vue
-     「时间运行分析」卡片（2026-12-19 整理）：
-     StatsPage 与 WorkPlayStats 原来各写了一份一模一样的卡片 ——
-     上面 0-23 点时段分布（面积折线），下面周一到周日横条（同一张卡片、无 split），
-     中间用一条极淡的虚线台阶分开（用户 2026-12-03：「周一到周日 时间运行分析在同一张卡片上」）。
-     这里统一成一个组件：fill 卡片（StatsCard fill）+ 上下各占一半。
-     数据/错误/空态都由调用方传入，本组件只负责排版与图表选择。 -->
+     时间运行分析卡片（StatsPage 与 WorkPlayStats 共用）：上方 0-23 点时段折线 + 下方周一到周日横条，中间虚线分隔。
+     关联：frontend/src/components/stats/HourDistributionChart.vue、frontend/src/components/stats/WeekdayDurationChart.vue、frontend/src/components/stats/StatsCard.vue。 -->
 <template>
   <StatsCard icon="i-lucide-clock" title="时间运行分析" fill>
     <template #actions>
