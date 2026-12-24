@@ -125,6 +125,20 @@
               <div v-else-if="activeTab === 'screenshots'" class="work-panel" role="tabpanel" aria-label="截图">
                 <WorkScreenshots :work-id="meta.work.id" :source="meta.source" />
               </div>
+
+              <!-- 插件贡献的作品 tab：组件通过可选 props（source / workId）或 getPluginContext() 取上下文 -->
+              <div
+                v-else-if="activePluginTabComponent"
+                class="work-panel"
+                role="tabpanel"
+                :aria-label="activeTabManifest?.label ?? '插件'"
+              >
+                <component
+                  :is="activePluginTabComponent"
+                  :source="meta.source"
+                  :work-id="meta.work.id"
+                />
+              </div>
             </main>
           </div>
         </div>
@@ -276,6 +290,14 @@ const visibleTabs = computed<WorkTabManifest[]>(() =>
         Boolean(tab) && !layoutStore.isHidden('workTabs', tab!.id),
     ),
 )
+
+/** 当前选中的 tab 声明（插件 tab 用它的 component 渲染内容） */
+const activeTabManifest = computed<WorkTabManifest | undefined>(() =>
+  getWorkTabs().find((tab) => tab.id === activeTab.value),
+)
+
+/** 当前 tab 是插件贡献时返回其组件（内置 tab 为 undefined，由上面的 v-if 分支渲染） */
+const activePluginTabComponent = computed(() => activeTabManifest.value?.component ?? null)
 
 // 当前 tab 被隐藏（或切换作品时）回落到第一个可见 tab
 watch(visibleTabs, (tabs) => {

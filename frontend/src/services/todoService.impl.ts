@@ -9,6 +9,7 @@ import type {
     UpdateTodoDTO
 } from '../../bindings/SilverRoom/internal/model'
 import type { TodoApi } from './todoService'
+import { emitHostEvent } from '../extensions/plugin/events'
 
 // 辅助函数：确保返回值不为 null
 function ensure<T>(value: T | null, message: string): T {
@@ -28,21 +29,27 @@ export const todoApi: TodoApi = {
     },
 
     async create(dto: CreateTodoDTO): Promise<Todo> {
-        return ensure(await TodoService.Create(dto), '创建 TODO 失败')
+        const todo = ensure(await TodoService.Create(dto), '创建 TODO 失败')
+        emitHostEvent('todo.changed', { ids: [todo.id] })
+        return todo
     },
 
     async update(id: number, dto: UpdateTodoDTO): Promise<Todo> {
-        return ensure(await TodoService.Update(id, dto), `更新 TODO ${id} 失败`)
+        const todo = ensure(await TodoService.Update(id, dto), `更新 TODO ${id} 失败`)
+        emitHostEvent('todo.changed', { ids: [id] })
+        return todo
     },
 
     async delete(id: number): Promise<void> {
         await TodoService.Delete(id)
+        emitHostEvent('todo.changed', { ids: [id] })
     },
 
     /** 批量删除（一次 SQL）。后端对空数组直接返回，这里也做一次短路。 */
     async deleteMany(ids: number[]): Promise<void> {
         if (ids.length === 0) return
         await TodoService.DeleteByIDs(ids)
+        emitHostEvent('todo.changed', { ids })
     },
 
     /**
@@ -52,5 +59,6 @@ export const todoApi: TodoApi = {
     async reorder(ids: number[]): Promise<void> {
         if (ids.length === 0) return
         await TodoService.Reorder(ids)
+        emitHostEvent('todo.changed', { ids })
     },
 }

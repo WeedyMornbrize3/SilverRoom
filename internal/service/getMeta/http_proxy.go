@@ -307,6 +307,12 @@ func newMetaHTTPClient(timeout time.Duration) *http.Client {
 	}
 }
 
+// NewProxyHTTPClient 把元数据抓取共用的 HTTP 客户端（代理设置 + 系统代理 + 代理失败改直连重试）
+// 暴露给其它后端服务使用，例如插件 host.invoke('http.request')。
+func NewProxyHTTPClient(timeout time.Duration) *http.Client {
+	return newMetaHTTPClient(timeout)
+}
+
 // fallbackTransport 先走当前代理设置；代理请求失败（网络错误或 5xx）时改直连重试一次。
 type fallbackTransport struct {
 	proxy  *http.Transport

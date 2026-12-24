@@ -2,6 +2,8 @@
 // 四色主题清单：一套主题 = 主背景 / 次一级 / 再次一级 / 品牌色，其余 token 由 frontend/src/styles/theme.ts 计算，勿在此手写第二份颜色。
 // 新增主题往 THEME_PRESETS 追加一项；自定义主题由设置页现调（存 frontend/src/stores/Theme.ts，不在此列表）；配色来源 colorhunt.co。
 
+import { reactive } from 'vue'
+
 /** 一套主题的四个基准色（其余颜色由 frontend/src/styles/theme.ts 推导） */
 export interface ThemePalette {
   /** 主要背景色 */
@@ -27,7 +29,7 @@ export interface ThemePreset {
   dark: ThemePalette
 }
 
-export const THEME_PRESETS: ThemePreset[] = [
+const BUILTIN_THEME_PRESETS: ThemePreset[] = [
   {
     id: 'ember',
     name: '默认',
@@ -47,10 +49,20 @@ export const THEME_PRESETS: ThemePreset[] = [
   },
 ]
 
+// reactive：插件贡献的主题在运行期注册 / 回收时，设置页的主题列表能跟着更新
+export const THEME_PRESETS: ThemePreset[] = reactive(BUILTIN_THEME_PRESETS.slice())
+
 /** 注册一个主题预设（插件贡献主题时调用）；同 id 已存在则忽略 */
 export function registerThemePreset(preset: ThemePreset): void {
   if (THEME_PRESETS.some((item) => item.id === preset.id)) return
   THEME_PRESETS.push(preset)
+}
+
+/** 按前缀回收主题预设（插件停用 / 卸载时回收 `${pluginId}:` 开头的主题） */
+export function unregisterThemePresetsByPrefix(prefix: string): void {
+  for (let index = THEME_PRESETS.length - 1; index >= 0; index -= 1) {
+    if (THEME_PRESETS[index]!.id.startsWith(prefix)) THEME_PRESETS.splice(index, 1)
+  }
 }
 
 export const DEFAULT_THEME_ID = 'nightfall'

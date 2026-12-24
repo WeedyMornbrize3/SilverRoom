@@ -51,6 +51,7 @@ SilverRoom/
 │       ├── getMeta/         sources.go（SourceAdapter 注册表）+ getFromDlsite.go / getFromSteam.go / vndb.go / bangumi.go / hikarinagi.go / steam_browse.go / cover_store.go / source_auth.go + http_proxy*.go
 │       ├── scan/            scan.go / scan_depth.go（一级/按层 N/无限递归）/ steam*.go
 │       ├── game/            game_service.go / play_time.go / launch* / process* / open_folder*
+│       ├── plugin/          service.go / manifest.go（manifest 校验与引擎版本）/ storage.go / http.go
 │       ├── stats/           stats_service.go（日桶 + 会话统计）
 │       ├── save/            detect.go / save_service.go
 │       └── screenshot/      service.go / capture_logic.go / files.go / hotkey_windows.go / thumb.go / tracking.go
@@ -77,8 +78,9 @@ views/                          页面只排布：
 stores/                         Pinia 唯一状态层：App / Sidebar / Theme / layoutStore / autoHeightStore /
                                 todoStore / metaStore / libraryStore / scanStore / statsStore / workPlayStatsStore
 extensions/                     扩展点注册表：types / registry / builtins（页面 / 首页组件 / 作品 tab / 设置分组）/
-                                pluginApi（registerPage·registerRoute / registerHomeWidget / registerWorkTab /
-                                registerSettingsSection / registerSourceMeta / registerThemePreset；外部插件加载暂未实现）
+                                pluginApi（内置注册入口）/ plugin/（外部插件宿主：manager / sdk / context /
+                                hostActions / events / state / icons / types；import map 共享入口在 src/plugin-shared.ts）
+plugin-samples/                 示例插件源码（example.clock；npm run build:example-plugin 输出到 plugins/example.clock/）
 services/                       唯一 Wails 入口：<domain>Service.ts 声明（类型 + XxxApi 接口 + 再导出）
                                 + <domain>Service.impl.ts 实现（todo / meta / library / scan / game / stats / save /
                                 screenshot / settings / window / appRuntime）；sources.ts = LIBRARY_SOURCES + sourceMeta/sourceLabelOf
@@ -279,5 +281,5 @@ styles/                         global.css（全局规则/动画/naive 覆盖）
 - 收藏真正功能（后端 GetFavorite/SetFavorite 仍是空接口）；VNDB 补缺只对带 VNDB supplement 的入库生效（老 Steam/DLsite 作品未自动补）。
 - `components/meta/` 里仍有几个仅被旧 /testing 调试页组合使用、当前无引用的积木（MetaRawJson / MetaSampleChips / MetaCoversPath 等），保留待重做浏览入口时复用。
 - `LanguageSelect.vue` 仅占位（未接 i18n）。
-- 插件化：本版完成内部模块化与扩展点注册表（页面 / 首页组件 / 作品 tab / 设置分组可排序显隐，见 `doc/plugin-architecture.md`）；外部插件接口已定稿（`doc/plugin-interface.md`：`<当前数据目录>/plugins/<id>/`、manifest v1、`definePlugin`、`PluginContext`、`host.invoke`、权限、事件、数据文件 `plugin-data/<id>.json`、`silverroom-ui` SDK），**插件框架实现留待新对话按该文档落地**；`frontend/src/extensions/pluginApi.ts` 的 `loadExternalPlugins` 仍是「暂未实现」占位。
+- 插件化：已按 `doc/plugin-interface.md` 落地 v1 插件框架 —— 后端 `internal/service/plugin/`（扫描 / manifest 校验 / 启停与权限状态 / `plugin-data` 原子存储 / 代理 HTTP）、前端 `frontend/src/extensions/plugin/`（Blob 动态 import + import map 共享宿主模块、贡献项注册与路由、上下文 / 权限 / 事件 / `host.invoke`）、设置页「插件」分组（启用信任确认 / 禁用 / 重载 / 卸载 / 权限撤销）、示例插件 `frontend/plugin-samples/example.clock/` 与 `doc/plugin-development.md`。插件目录 `<数据目录>/plugins/<id>/`（数据目录 = 进程当前目录，与 DB / covers 同级），新插件默认禁用，应用版本 `0.2.0-beta`（`internal/service/plugin.AppVersion`，引擎匹配忽略预发布后缀）。外部数据源贡献仍不在 v1；强隔离（iframe / 子进程）留待后续。
 - 图表/工具条宽度类断点较多，新增页面请复用现有容器查询口径。

@@ -51,6 +51,8 @@ export interface WorkTabManifest {
   id: string
   label: string
   order: number
+  /** 插件贡献的作品 tab 内容（内置 tab 由 WorksPage 自己渲染，不填） */
+  component?: Component
 }
 
 /** 设置页分组声明 */

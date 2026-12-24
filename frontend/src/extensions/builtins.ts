@@ -18,6 +18,7 @@ import NetworkSection from '../components/settings/sections/NetworkSection.vue'
 import SourcesSection from '../components/settings/sections/SourcesSection.vue'
 import StorageSection from '../components/settings/sections/StorageSection.vue'
 import LogsSection from '../components/settings/sections/LogsSection.vue'
+import PluginsSection from '../components/settings/sections/PluginsSection.vue'
 
 // ===== 页面（路由 + 侧栏） =====
 registerPage({
@@ -167,4 +168,11 @@ registerSettingsSection({
   icon: 'i-lucide-scroll-text',
   component: LogsSection,
   order: 70,
+})
+registerSettingsSection({
+  id: 'plugins',
+  title: '插件',
+  icon: 'i-lucide-puzzle',
+  component: PluginsSection,
+  order: 80,
 })

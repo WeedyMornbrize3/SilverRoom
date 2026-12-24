@@ -83,6 +83,10 @@ logs/
 # 入库封面目录（2026-11-16 由 preImg 改名；旧目录继续忽略）
 /covers/
 
+# 外部插件运行期目录（插件包 + 插件数据；示例插件由 frontend/plugin-samples 构建产出到此）
+/plugins/
+/plugin-data/
+
 # 本机自测脚本（Wails MCP / 场景脚本），只在开发机使用，不入库
 /scripts/
 /.gocache/

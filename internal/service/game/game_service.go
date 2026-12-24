@@ -360,6 +360,7 @@ func (s *GameService) Launch(ctx context.Context, workID, source string) (GameLa
 		result.Started = true
 		result.LaunchPath = url
 		result.MonitorPath = monitorPath
+		s.emitGameLaunched(src, result.WorkID)
 		if monitorPath == "" || !gameFileExists(monitorPath) {
 			// 没有监控对象就无法判断游戏何时启动/退出：照常交给 Steam 启动，但不建计时会话，
 			// 并明确提醒用户手动选择 exe（前端作品页也有「选择游戏程序」入口）。
@@ -404,6 +405,7 @@ func (s *GameService) Launch(ctx context.Context, workID, source string) (GameLa
 	result.Started = true
 	result.Message = fmt.Sprintf("已启动游戏：%s", launchTarget)
 	applog.Info("game", "启动程序: %s/%s target=%s pid=%d", src, result.WorkID, launchTarget, pid)
+	s.emitGameLaunched(src, result.WorkID)
 
 	if monitorPath == "" {
 		result.Message = fmt.Sprintf("已启动：%s；未设置监视程序，无法统计游玩时长与截图提醒，请到「启动设置」选择监视 exe", launchTarget)
