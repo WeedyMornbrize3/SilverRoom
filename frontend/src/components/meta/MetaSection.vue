@@ -42,7 +42,7 @@ const hasBody = computed(() => Boolean(slots.default))
 /** 有标题（文本或 #title 插槽）时才渲染 h2：空标题的卡片只留图标 */
 const props = withDefaults(
   defineProps<{
-    /** 左侧图标类名，如 i-lucide-plug */
+    /** 左侧图标类名，如 i-lucide-info */
     icon?: string
     /** 纯文本标题（需要自定义标题时用 #title 插槽） */
     title?: string

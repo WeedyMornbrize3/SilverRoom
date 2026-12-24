@@ -21,7 +21,7 @@
 | `/works` | Works | `views/WorksPage.vue` | 作品详情（`meta.fullBleed: true`，不进侧栏） |
 | `/settings` | Settings | `views/SettingPage.vue` | 设置（分组来自注册表） |
 
-页面 / 首页组件 / 作品 tab / 设置分组在 `frontend/src/extensions/builtins.ts` 注册；侧栏菜单、路由、作品 tab 条、设置分组与首页网格都按注册表 + `layoutStore` 的排序/显隐生成。`/todo` 路由与 `TodoPage.vue` 已移除，TODO 作为首页组件复用 `TodoList`。扩展接口与外部插件规划见 `doc/plugin-architecture.md`。
+页面 / 首页组件 / 作品 tab / 设置分组在 `frontend/src/extensions/builtins.ts` 注册；侧栏菜单、路由、作品 tab 条、设置分组与首页网格都按注册表 + `layoutStore` 的排序/显隐生成。`/todo` 路由与 `TodoPage.vue` 已移除，TODO 作为首页组件复用 `TodoList`。
 
 ## Stores（`src/stores/`，Pinia setup store）
 

@@ -35,6 +35,52 @@ func sourceExtraFields(source string) []string {
 	}
 }
 
+// primarySourceHasExtras 判断主源是否自带附加区块（VNDB / Hikarinagi）。
+// 这类主源的角色 / 制作信息 / 关联作品只认自己的，不再从其它来源补附加区块。
+func primarySourceHasExtras(source string) bool {
+	return len(sourceExtraFields(source)) > 0
+}
+
+// extraBlockSources 是带附加区块的来源清单，供判定与清理遍历。
+var extraBlockSources = []string{database.SourceVNDB, database.SourceHikarinagi}
+
+// workExtraSource 返回主记录当前附加区块来自哪个来源；没有则返回空串。
+func workExtraSource(work map[string]any) string {
+	for _, source := range extraBlockSources {
+		for _, field := range sourceExtraFields(source) {
+			if value, has := work[field]; has && !isEmptyFieldValue(value) {
+				return source
+			}
+		}
+	}
+	return ""
+}
+
+// allowSupplementExtras 判断是否允许把补源来源的附加区块写进主记录：
+// 主源自带附加区块时不接受其它来源的附加区块；主源没有附加区块时只接受一个补源，
+// 已经带有其它来源的附加区块就不再补。
+func allowSupplementExtras(primarySource, supSource string, work map[string]any) bool {
+	if primarySourceHasExtras(primarySource) {
+		return false
+	}
+	if owner := workExtraSource(work); owner != "" && owner != supSource {
+		return false
+	}
+	return true
+}
+
+// supplementFieldsFor 返回主源允许被补上的字段：
+// 通用字段 + 主源没有自带附加区块时的各来源附加区块。
+func supplementFieldsFor(primarySource string) []string {
+	fields := make([]string, 0, len(fillableFields)+len(sourceExtraFields(database.SourceVNDB))+len(sourceExtraFields(database.SourceHikarinagi)))
+	fields = append(fields, fillableFields...)
+	if !primarySourceHasExtras(primarySource) {
+		fields = append(fields, sourceExtraFields(database.SourceVNDB)...)
+		fields = append(fields, sourceExtraFields(database.SourceHikarinagi)...)
+	}
+	return fields
+}
+
 // supplementFields 是「自动补缺会尝试填充的全部字段」：
 // 通用可补字段 + 各来源的附加区块（VNDB / Hikarinagi）。
 func supplementFields() []string {
@@ -104,14 +150,14 @@ func markUserEditedFields(work map[string]any, fields map[string]any) {
 	work["userEdited"] = list
 }
 
-// countMissingSupplementFields 统计还没补上的字段数量（用户手动改过的字段不算缺）。
-func countMissingSupplementFields(work map[string]any) int {
+// countMissingSupplementFields 统计主源规则下还没补上的字段数量（用户手动改过的字段不算缺）。
+func countMissingSupplementFields(primarySource string, work map[string]any) int {
 	if work == nil {
 		return 0
 	}
 	userEdited := stringSetOf(work["userEdited"])
 	missing := 0
-	for _, field := range supplementFields() {
+	for _, field := range supplementFieldsFor(primarySource) {
 		if userEdited[field] {
 			continue
 		}
@@ -145,7 +191,7 @@ type supplementPlanItem struct {
 }
 
 // planSupplementWork 按「只补空值、不覆盖主源、跳过 userEdited」生成补源计划。
-func planSupplementWork(source string, work, supWork map[string]any) []supplementPlanItem {
+func planSupplementWork(primarySource, source string, work, supWork map[string]any) []supplementPlanItem {
 	plan := make([]supplementPlanItem, 0, 8)
 	if work == nil || supWork == nil || source == "" {
 		return plan
@@ -178,36 +224,38 @@ func planSupplementWork(source string, work, supWork map[string]any) []supplemen
 		}
 	}
 
-	// 附加区块（VNDB / Hikarinagi 的角色、发行、制作人员等）：补缺来源带有的区块一并补进 raw_json（只补空）。
-	if extras := sourceExtraFields(source); len(extras) > 0 {
-		for _, field := range extras {
-			value, has := supWork[field]
-			if !has || value == nil {
-				continue
+	// 附加区块（VNDB / Hikarinagi 的角色、发行、制作人员等）：只认一个来源（只补空）。
+	if allowSupplementExtras(primarySource, source, work) {
+		if extras := sourceExtraFields(source); len(extras) > 0 {
+			for _, field := range extras {
+				value, has := supWork[field]
+				if !has || value == nil {
+					continue
+				}
+				if list, ok := value.([]any); ok && len(list) == 0 {
+					continue
+				}
+				if userEdited[field] {
+					plan = append(plan, supplementPlanItem{Field: field, Value: value, Reason: "userEdited"})
+					continue
+				}
+				if existing, has := work[field]; has && !isEmptyFieldValue(existing) {
+					plan = append(plan, supplementPlanItem{Field: field, Value: value, Reason: "exists"})
+					continue
+				}
+				plan = append(plan, supplementPlanItem{Field: field, Value: value, WillFill: true})
 			}
-			if list, ok := value.([]any); ok && len(list) == 0 {
-				continue
-			}
-			if userEdited[field] {
-				plan = append(plan, supplementPlanItem{Field: field, Value: value, Reason: "userEdited"})
-				continue
-			}
-			if existing, has := work[field]; has && !isEmptyFieldValue(existing) {
-				plan = append(plan, supplementPlanItem{Field: field, Value: value, Reason: "exists"})
-				continue
-			}
-			plan = append(plan, supplementPlanItem{Field: field, Value: value, WillFill: true})
 		}
 	}
 	return plan
 }
 
 // applySupplementWork 把 supWork 中主记录缺失的字段补进 work（只补空值、跳过用户改过的字段），并记录 filledFrom。
-func applySupplementWork(source string, work, supWork map[string]any, filled map[string]any) {
+func applySupplementWork(primarySource, source string, work, supWork map[string]any, filled map[string]any) {
 	if work == nil || supWork == nil || source == "" {
 		return
 	}
-	for _, item := range planSupplementWork(source, work, supWork) {
+	for _, item := range planSupplementWork(primarySource, source, work, supWork) {
 		if !item.WillFill {
 			continue
 		}
@@ -240,7 +288,7 @@ type AutoSupplementEvent struct {
 // fillMissingFromAutoSources 按设置里启用的补源顺序，自动按名称搜索并补缺。
 // 各源并发搜索，每源独立限时；合并阶段按设置顺序处理（先补上的来源优先）。
 func (s *LibraryService) fillMissingFromAutoSources(ctx context.Context, primarySource, primaryID string, work map[string]any) {
-	if work == nil || s.DB == nil || countMissingSupplementFields(work) == 0 {
+	if work == nil || s.DB == nil || countMissingSupplementFields(primarySource, work) == 0 {
 		return
 	}
 	settings, err := loadSourceSettings(ctx, s.DB)
@@ -323,10 +371,10 @@ func (s *LibraryService) fillMissingFromAutoSources(ctx context.Context, primary
 		if results[i] == nil {
 			continue
 		}
-		if countMissingSupplementFields(work) == 0 {
+		if countMissingSupplementFields(primarySource, work) == 0 {
 			break
 		}
-		applySupplementWork(task.src, work, results[i], filled)
+		applySupplementWork(primarySource, task.src, work, results[i], filled)
 	}
 	if len(filled) > 0 {
 		work["filledFrom"] = filled
@@ -439,6 +487,73 @@ func (s *LibraryService) persistRefreshFilledFields(ctx context.Context, source,
 	}
 }
 
+// CleanupSupplementedExtraBlocks 启动时清理旧版本跨源补入的附加区块：
+// 主源自带附加区块（VNDB / Hikarinagi）时，删除 filledFrom 标为其它来源的附加区块字段与对应记录；
+// 主源没有附加区块（Steam / DLsite）时保留补源补入的附加区块。重复执行无副作用。
+func (s *LibraryService) CleanupSupplementedExtraBlocks(ctx context.Context) {
+	if s == nil || s.DB == nil {
+		return
+	}
+	rows, err := s.DB.ListLibraryWorks(ctx, "")
+	if err != nil {
+		applog.Warn("library", "清理跨源附加区块失败: %v", err)
+		return
+	}
+	cleaned := 0
+	for i := range rows {
+		row := &rows[i]
+		primary := normalizeWorkSource(row.Source)
+		if !primarySourceHasExtras(primary) {
+			continue
+		}
+		work, ok := workFromRawJSON(row)
+		if !ok {
+			continue
+		}
+		filled := filledFromMapOf(work)
+		changed := false
+		for _, extraSource := range extraBlockSources {
+			if extraSource == primary {
+				continue
+			}
+			for _, field := range sourceExtraFields(extraSource) {
+				from, marked := filled[field]
+				if !marked {
+					continue
+				}
+				if strings.EqualFold(strings.TrimSpace(strOf(from)), primary) {
+					continue
+				}
+				if _, has := work[field]; !has {
+					continue
+				}
+				delete(work, field)
+				delete(filled, field)
+				changed = true
+			}
+		}
+		if !changed {
+			continue
+		}
+		if len(filled) > 0 {
+			work["filledFrom"] = filled
+		} else {
+			delete(work, "filledFrom")
+		}
+		next := rowFromWork(primary, work)
+		next.Source = row.Source
+		next.WorkID = row.WorkID
+		if err := s.DB.UpsertLibraryWork(ctx, &next); err != nil {
+			applog.Warn("library", "清理跨源附加区块写回失败: source=%s id=%s err=%v", row.Source, row.WorkID, err)
+			continue
+		}
+		cleaned++
+	}
+	if cleaned > 0 {
+		applog.Info("library", "已清理跨源附加区块: %d 个作品", cleaned)
+	}
+}
+
 // ApplySupplementRequest 是「编辑页手动选择一个补源候选，应用到当前作品」的入参。
 type ApplySupplementRequest struct {
 	WorkID           string `json:"workId"`
@@ -518,7 +633,7 @@ func (s *LibraryService) PreviewSupplement(ctx context.Context, req ApplySupplem
 	preview.Work = supWork
 	preview.WillFill = make([]SupplementPreviewField, 0)
 	preview.Skipped = make([]SupplementPreviewField, 0)
-	for _, item := range planSupplementWork(supSrc, work, supWork) {
+	for _, item := range planSupplementWork(source, supSrc, work, supWork) {
 		field := SupplementPreviewField{
 			Field:  item.Field,
 			Value:  item.Value,
@@ -574,7 +689,7 @@ func (s *LibraryService) ApplySupplement(ctx context.Context, req ApplySupplemen
 		return nil, fmt.Errorf("读取补源详情失败: %w", err)
 	}
 	filled := filledFromMapOf(work)
-	applySupplementWork(supSrc, work, supWork, filled)
+	applySupplementWork(source, supSrc, work, supWork, filled)
 	if len(filled) > 0 {
 		work["filledFrom"] = filled
 	}

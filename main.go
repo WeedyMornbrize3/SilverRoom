@@ -85,6 +85,8 @@ func main() {
 		DB:   dbService,
 		Meta: metaService,
 	}
+	// 启动时清理旧版本跨源补入的附加区块：主源自带角色 / 制作信息时只保留主源的区块。
+	libraryService.CleanupSupplementedExtraBlocks(startupCtx)
 
 	// 本地扫描服务：只读磁盘、不联网；扫到的名称交给前端搜索作品。
 	scanService := &scan.ScanService{}

@@ -76,9 +76,7 @@ views/                          页面只排布：
   HomePage / SettingPage / LibraryPage / WorksPage / StatsPage
 stores/                         Pinia 唯一状态层：App / Sidebar / Theme / layoutStore / autoHeightStore /
                                 todoStore / metaStore / libraryStore / scanStore / statsStore / workPlayStatsStore
-extensions/                     扩展点注册表：types / registry / builtins（页面 / 首页组件 / 作品 tab / 设置分组）/
-                                pluginApi（registerPage·registerRoute / registerHomeWidget / registerWorkTab /
-                                registerSettingsSection / registerSourceMeta / registerThemePreset；外部插件加载暂未实现）
+extensions/                     扩展点注册表：types / registry / builtins（页面 / 首页组件 / 作品 tab / 设置分组）
 services/                       唯一 Wails 入口：<domain>Service.ts 声明（类型 + XxxApi 接口 + 再导出）
                                 + <domain>Service.impl.ts 实现（todo / meta / library / scan / game / stats / save /
                                 screenshot / settings / window / appRuntime）；sources.ts = LIBRARY_SOURCES + sourceMeta/sourceLabelOf
@@ -279,5 +277,4 @@ styles/                         global.css（全局规则/动画/naive 覆盖）
 - 收藏真正功能（后端 GetFavorite/SetFavorite 仍是空接口）；VNDB 补缺只对带 VNDB supplement 的入库生效（老 Steam/DLsite 作品未自动补）。
 - `components/meta/` 里仍有几个仅被旧 /testing 调试页组合使用、当前无引用的积木（MetaRawJson / MetaSampleChips / MetaCoversPath 等），保留待重做浏览入口时复用。
 - `LanguageSelect.vue` 仅占位（未接 i18n）。
-- 插件化：本版完成内部模块化与扩展点注册表（页面 / 首页组件 / 作品 tab / 设置分组可排序显隐，见 `doc/plugin-architecture.md`）；外部插件接口已定稿（`doc/plugin-interface.md`：`<当前数据目录>/plugins/<id>/`、manifest v1、`definePlugin`、`PluginContext`、`host.invoke`、权限、事件、数据文件 `plugin-data/<id>.json`、`silverroom-ui` SDK），**插件框架实现留待新对话按该文档落地**；`frontend/src/extensions/pluginApi.ts` 的 `loadExternalPlugins` 仍是「暂未实现」占位。
 - 图表/工具条宽度类断点较多，新增页面请复用现有容器查询口径。

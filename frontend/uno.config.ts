@@ -36,9 +36,9 @@ export default defineConfig({
 
   // ===== 安全名单（safelist）=====
   // 只包含「类名写在 .ts 字符串里、模板中没有字面量」的图标：
-  // presetIcons 是**静态扫描**，看不到 config/brand.ts 里 LOGO_ICON 的值，
+  // presetIcons 默认只扫描模板 / JSX，看不到 config/brand.ts 里 LOGO_ICON 的值，
   // 不加这里就会出现「logo 盒子有 20×20 的尺寸但图形是空的」（2026-11-28 实测踩到）。
-  // 换 logo 图标时把新类名一起加进来。
+  // 换 logo 图标时把新类名一起加进来；extensions/builtins.ts 已在文件顶部标 @unocss-include，整文件都会被扫描。
   safelist: ['i-lucide-package'],
 
   rules: [

@@ -1,5 +1,5 @@
 // frontend/src/extensions/types.ts
-// 扩展点清单类型：页面、首页组件、作品详情 tab、设置分组与外部插件接口的公共结构。
+// 扩展点清单类型：页面、首页组件、作品详情 tab、设置分组的公共结构。
 
 import type { Component } from 'vue'
 

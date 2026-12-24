@@ -87,14 +87,6 @@ const FALLBACK_SOURCE: LibrarySourceMeta = {
   description: '',
 }
 
-/** 注册一个数据源的前端元数据（名称 / 图标 / 说明），供后续插件数据源使用 */
-export function registerSourceMeta(meta: LibrarySourceMeta): void {
-  if (SOURCE_MAP.has(meta.value)) return
-  SOURCE_MAP.set(meta.value, meta)
-  LIBRARY_SOURCES.push(meta)
-  LIBRARY_SOURCE_VALUES.push(meta.value)
-}
-
 /** 取一个来源的完整元数据（名称/图标/顺序）；未知来源返回兜底项 */
 export function sourceMeta(source: string): LibrarySourceMeta {
   const key = String(source ?? '').trim().toLowerCase()

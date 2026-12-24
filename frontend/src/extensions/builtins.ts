@@ -1,3 +1,4 @@
+/* @unocss-include */
 // frontend/src/extensions/builtins.ts
 // 内置扩展注册：页面 / 首页组件 / 作品 tab / 设置分组全部在这里登记到注册表。
 

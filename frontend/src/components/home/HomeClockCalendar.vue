@@ -289,8 +289,7 @@ const cells = computed<CalCell[]>(() => {
 }
 
 .cal-day--today {
-  background: var(--color-brand);
-  color: var(--color-text-on-brand, #fff);
+  background: var(--color-primary-light);
   font-weight: 600;
 }
 

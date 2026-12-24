@@ -459,21 +459,23 @@ func (s *LibraryService) fillMissingFromSupplements(ctx context.Context, primary
 			}
 		}
 		// 附加区块（VNDB / Hikarinagi 的角色、发行、制作人员等）：
-		// 主记录不是该来源时，补缺来源是它也一并补进 raw_json（只补空）。
-		if extras := sourceExtraFields(src); len(extras) > 0 {
-			for _, field := range extras {
-				if existing, has := work[field]; has && !isEmptyFieldValue(existing) {
-					continue
+		// 只认一个来源：主源自带附加区块时不接受其它来源；主源没有附加区块时只接受一个补源。
+		if allowSupplementExtras(primarySource, src, work) {
+			if extras := sourceExtraFields(src); len(extras) > 0 {
+				for _, field := range extras {
+					if existing, has := work[field]; has && !isEmptyFieldValue(existing) {
+						continue
+					}
+					value, has := supWork[field]
+					if !has || value == nil {
+						continue
+					}
+					if existing, ok := value.([]any); ok && len(existing) == 0 {
+						continue
+					}
+					work[field] = value
+					filled[field] = src
 				}
-				value, has := supWork[field]
-				if !has || value == nil {
-					continue
-				}
-				if existing, ok := value.([]any); ok && len(existing) == 0 {
-					continue
-				}
-				work[field] = value
-				filled[field] = src
 			}
 		}
 	}
