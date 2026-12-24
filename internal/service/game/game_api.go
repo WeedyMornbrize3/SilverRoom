@@ -17,8 +17,9 @@ type GameApi interface {
 	OpenGameFolder(ctx context.Context, workID, source string) (GameFolderResult, error)
 	ServiceShutdown(ctx context.Context, options application.ServiceOptions) error
 	SetLaunchMode(ctx context.Context, req SetLaunchModeRequest) (GameLaunchModeState, error)
-	SetPath(ctx context.Context, req SetGamePathRequest) (GamePathState, error)
+	SetMonitorPath(ctx context.Context, req SetMonitorPathRequest) (MonitorPathState, error)
 	Status(ctx context.Context, workID, source string) (GameStatus, error)
+	UpdateLaunchConfig(ctx context.Context, req UpdateLaunchConfigRequest) (GameLaunchConfigState, error)
 }
 
 var _ GameApi = (*GameService)(nil)

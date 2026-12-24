@@ -1,17 +1,10 @@
 <!-- frontend/src/components/stats/StatsDayDurationCard.vue
-     单日运行时长卡片（StatsPage 与 WorkPlayStats 共用）：右上角柱状图/热力图切换，body 按视图渲染对应图表。
-     关联：frontend/src/components/stats/DayDurationChart.vue、frontend/src/components/stats/DayHeatmapChart.vue、frontend/src/components/stats/StatsCard.vue；空态/错误文案由调用方传入。 -->
+     单日运行时长卡片（StatsPage 与 WorkPlayStats 共用）：柱状图视图；热力图改到首页组件（frontend/src/components/home/HomeHeatmap.vue）。
+     关联：frontend/src/components/stats/DayDurationChart.vue、frontend/src/components/stats/StatsCard.vue；空态/错误文案由调用方传入。 -->
 <template>
   <StatsCard icon="i-lucide-calendar-days" title="单日运行时长" :fill="fill">
     <template #actions>
       <span v-if="summary" class="text-xs text-tertiary whitespace-nowrap">{{ summary }}</span>
-      <AppSelect
-        :value="dayView"
-        :options="DAY_VIEW_OPTIONS"
-        size="small"
-        class="w-[104px]"
-        @update:value="setDayView"
-      />
     </template>
 
     <!-- 出错：显示这一块的错误文案（不是骨架屏——骨架屏表示"还在加载"，会让人一直等） -->
@@ -21,24 +14,17 @@
       {{ emptyText }}
     </p>
     <DayDurationChart
-      v-else-if="dayView === 'bar'"
+      v-else
       :days="days"
       :loading="loading"
       :class="fill ? 'flex-1 min-h-0' : ''"
     />
-    <!-- 热力图是日历铺格，高度由内容决定；fill 卡片里让它自己滚（滚动条隐藏，与 work 页其它滚动区同一口径） -->
-    <div v-else class="stats-heatmap-wrap" :class="fill ? 'flex-1 min-h-0' : ''">
-      <DayHeatmapChart :days="days" />
-    </div>
   </StatsCard>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
 import StatsCard from './StatsCard.vue'
-import AppSelect from '../ui/AppSelect.vue'
 import DayDurationChart from './DayDurationChart.vue'
-import DayHeatmapChart from './DayHeatmapChart.vue'
 import type { PlayDayTotal } from '../../services/statsService'
 
 withDefaults(
@@ -59,29 +45,4 @@ withDefaults(
   }>(),
   { loading: false, loaded: false, error: '', summary: '', fill: false, alwaysShowCharts: false },
 )
-
-type DayView = 'bar' | 'heatmap'
-const dayView = ref<DayView>('bar')
-const DAY_VIEW_OPTIONS = [
-  { label: '柱状图', value: 'bar' },
-  { label: '热力图', value: 'heatmap' },
-]
-
-function setDayView(value: string | number) {
-  dayView.value = value === 'heatmap' ? 'heatmap' : 'bar'
-}
 </script>
-
-<style scoped>
-/* 热力图：高度由日历格决定，超出时自己滚（滚动条隐藏） */
-.stats-heatmap-wrap {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: none;
-}
-
-.stats-heatmap-wrap::-webkit-scrollbar {
-  display: none !important;
-  width: 0 !important;
-}
-</style>

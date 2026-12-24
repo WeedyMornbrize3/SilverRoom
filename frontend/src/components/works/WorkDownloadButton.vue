@@ -60,13 +60,13 @@
         text
         size="tiny"
         :disabled="launching || running"
-        :title="gamePath ? '重新选择游戏程序（.exe）' : '选择游戏程序（.exe）'"
+        :title="monitorPath ? '重新选择监视程序（.exe）' : '选择监视程序（.exe）'"
         @click="emit('changePath')"
       >
         <template #icon>
           <span class="i-lucide-folder-search icon-xs" aria-hidden="true" />
         </template>
-        {{ gamePath ? '更换位置' : '选择游戏程序' }}
+        {{ monitorPath ? '更换监视程序' : '选择监视程序' }}
       </n-button>
     </template>
 
@@ -100,9 +100,13 @@ const props = withDefaults(
     /** 已入库：按钮显示「游戏启动」 */
     stored?: boolean
     /** 库里记录的游戏程序路径（空 = 还没设置，点击时会先弹选择框） */
-    gamePath?: string
+    monitorPath?: string
     /** 记录的 exe 是否还存在（false = 被删除/移走 → exe 方式下启动按钮禁用） */
-    gamePathExists?: boolean
+    monitorPathExists?: boolean
+    /** 启动程序（launch_path，空 = 跟随监视程序） */
+    launchPath?: string
+    /** 生效的启动程序是否还存在 */
+    launchPathExists?: boolean
     /** 生效的启动方式：steam = 交给 Steam 客户端（不需要本地 exe）；exe = 跑本机程序 */
     launchMode?: 'steam' | 'exe'
     /** 游戏是否正在运行（true → 显示「运行中」并禁用） */
@@ -118,8 +122,10 @@ const props = withDefaults(
     loading: false,
     disabled: false,
     stored: false,
-    gamePath: '',
-    gamePathExists: true,
+    monitorPath: '',
+    monitorPathExists: true,
+    launchPath: '',
+    launchPathExists: true,
     launchMode: 'exe',
     running: false,
     launching: false,
@@ -141,13 +147,19 @@ const modeMenuOpen = ref(false)
 /** 未入库时的文案：加载中优先（入库成功那一轮 loading 已落回 false，不会说错话） */
 const text = computed(() => (props.loading ? props.loadingText : props.label))
 
-/** 已入库但 exe 不存在：exe 方式下不能启动，等用户换位置；Steam 方式不需要本地 exe */
+/** 生效的启动目标：local 方式优先启动程序，空则回落监视程序 */
+const launchTarget = computed(() => props.launchPath || props.monitorPath)
+const launchTargetExists = computed(() =>
+  props.launchPath ? props.launchPathExists : props.monitorPathExists,
+)
+
+/** 已入库但启动目标不存在：local 方式下不能启动，等用户换位置；Steam 方式不需要本地 exe */
 const launchBlocked = computed(
   () =>
     props.stored &&
     props.launchMode !== 'steam' &&
-    Boolean(props.gamePath) &&
-    !props.gamePathExists,
+    Boolean(launchTarget.value) &&
+    !launchTargetExists.value,
 )
 
 const launchText = computed(() =>
@@ -184,15 +196,15 @@ function onSelectMode(key: string | number) {
 
 /** 悬停提示：直接告诉用户这次点下去会用哪个程序 / 为什么点不了 */
 const launchHint = computed(() => {
-  if (launchBlocked.value) return '游戏程序不存在（可能已被删除或移动），请点「更换位置」'
+  if (launchBlocked.value) return '启动程序不存在（可能已被删除或移动），请到「启动设置」重新选择'
   if (props.running) return '游戏正在运行'
   if (props.launchMode === 'steam') {
-    return props.gamePath
+    return props.monitorPath
       ? '通过 Steam 启动（steam://rungameid/<appid>）'
-      : '通过 Steam 启动；还没有用于计时的本地程序，可点右侧「选择游戏程序」手动指定'
+      : '通过 Steam 启动；还没有用于计时的监视程序，可到「启动设置」选择监视 exe'
   }
-  if (!props.gamePath) return '启动游戏（还没记录游戏位置，点击后选择游戏程序）'
-  return `启动游戏：${props.gamePath}`
+  if (!launchTarget.value) return '启动游戏（还没记录启动位置，点击后选择监视程序）'
+  return `启动游戏：${launchTarget.value}`
 })
 </script>
 

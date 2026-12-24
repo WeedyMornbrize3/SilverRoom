@@ -8,6 +8,7 @@ package service
 type DialogApi interface {
 	PickDirectory(title string) (string, error)
 	PickExecutable(title string) (string, error)
+	PickAnyFile(title, filterName, pattern string) (string, error)
 }
 
 var _ DialogApi = (*DialogService)(nil)

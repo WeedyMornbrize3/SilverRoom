@@ -26,7 +26,7 @@ export interface LibrarySourceMeta {
   description: string
 }
 
-export const LIBRARY_SOURCES: readonly LibrarySourceMeta[] = [
+const BUILTIN_SOURCES: LibrarySourceMeta[] = [
   {
     value: 'dlsite',
     label: 'DLsite',
@@ -70,7 +70,8 @@ export const LIBRARY_SOURCES: readonly LibrarySourceMeta[] = [
 ]
 
 /** 全部来源标识（按显示顺序） */
-export const LIBRARY_SOURCE_VALUES: readonly LibrarySource[] = LIBRARY_SOURCES.map((item) => item.value)
+export const LIBRARY_SOURCES: LibrarySourceMeta[] = [...BUILTIN_SOURCES]
+export const LIBRARY_SOURCE_VALUES: LibrarySource[] = LIBRARY_SOURCES.map((item) => item.value)
 
 const SOURCE_MAP = new Map<string, LibrarySourceMeta>(
   LIBRARY_SOURCES.map((item) => [item.value, item]),
@@ -84,6 +85,14 @@ const FALLBACK_SOURCE: LibrarySourceMeta = {
   iconMode: 'mask',
   order: 99,
   description: '',
+}
+
+/** 注册一个数据源的前端元数据（名称 / 图标 / 说明），供后续插件数据源使用 */
+export function registerSourceMeta(meta: LibrarySourceMeta): void {
+  if (SOURCE_MAP.has(meta.value)) return
+  SOURCE_MAP.set(meta.value, meta)
+  LIBRARY_SOURCES.push(meta)
+  LIBRARY_SOURCE_VALUES.push(meta.value)
 }
 
 /** 取一个来源的完整元数据（名称/图标/顺序）；未知来源返回兜底项 */

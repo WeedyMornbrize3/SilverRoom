@@ -1,119 +1,30 @@
 <!-- frontend/src/views/SettingPage.vue
-     设置页：外观、通用、数据源、存储四组设置，具体控件在 frontend/src/components/settings/ 下。 -->
+     设置页：按扩展点注册表 + 布局偏好渲染设置分组（外观 / 通用 / 界面与导航 / 网络 / 数据源 / 存储 / 日志）。 -->
 <template>
   <SettingsPage>
-    <!-- 外观设置：卡片内容可折叠，点卡片标题展开/收起，默认展开并记住状态 -->
-    <SettingsSection section-id="appearance" icon="i-lucide-palette" title="外观">
-      <!-- 深色模式切换 -->
-      <SettingsItem :label="modeDes" description="点击切换 深色/浅色 模式">
-        <ThemeToggle />
-      </SettingsItem>
-
-      <!-- 主题模式选择 -->
-      <SettingsItem label="主题模式" description="选择您偏好的主题模式">
-        <ThemeModeSelector v-model="themeMode" />
-      </SettingsItem>
-
-      <!-- 四色主题：四个圆盘显示当前明暗下的四色，点任一圆盘用 naive 的 ColorPicker 现调；
-           右侧下拉可切内置预设。四色定义在 frontend/src/styles/themePresets.ts，自定义值存在 frontend/src/stores/Theme.ts。 -->
-      <SettingsItem label="主题配色" :description="themeStore.activePreset.description">
-        <ThemePalettePicker />
-      </SettingsItem>
-
-    </SettingsSection>
-
-    <!-- 通用设置 -->
-    <SettingsSection section-id="general" icon="i-lucide-sliders-horizontal" title="通用">
-      <!-- 关闭按钮行为：与 TitleBar 的 X 联动 -->
-      <SettingsItem label="点击关闭时" :description="closeActionDescription">
-        <CloseActionSelect v-model="closeAction" />
-      </SettingsItem>
-
-      <SettingsItem label="语言" description="选择界面语言">
-        <LanguageSelect v-model="language" />
-      </SettingsItem>
-
-      <!-- 标签显示数量：只影响 DLsite 解析出来的标签显示多少，自定义标签始终全显示 -->
-      <SettingsItem
-        label="标签显示数量"
-        description="作品详情里 DLsite 标签最多显示多少个（4–64）；自己添加的标签不受限制"
-      >
-        <TagLimitInput :model-value="appStore.tagLimit" @update:model-value="appStore.setTagLimit" />
-      </SettingsItem>
-
-      <SettingsItem label="版本" description="当前应用版本">
-        <VersionInfo version="beta" />
-      </SettingsItem>
-    </SettingsSection>
-
-    <!-- 网络设置：代理模式与手动代理（立即生效） -->
-    <SettingsSection section-id="network" icon="i-lucide-globe" title="网络">
-      <ProxySettings />
-    </SettingsSection>
-
-    <!-- 数据源设置：启停 / 自动补源开关 / 补源尝试顺序 -->
-    <SettingsSection section-id="sources" icon="i-lucide-database" title="数据源">
-      <SourceSettingsPanel />
-    </SettingsSection>
-
-    <!-- 存储设置 -->
-    <SettingsSection section-id="storage" icon="i-lucide-hard-drive" title="存储">
-      <!-- 清理缓存：进入本页即扫描 cache/ 占用并显示在按钮左边（CacheCleanup 组件在 onMounted 中执行） -->
-      <SettingsItem
-        label="清理缓存"
-        description="搜索结果的缩略图缓存在 cache/，随时可删；退出应用时也会自动清空（covers/ 里的入库封面不受影响）"
-      >
-        <CacheCleanup />
-      </SettingsItem>
-    </SettingsSection>
-
-    <!-- 日志设置：启用 / 级别 / 保留策略 / 打开目录 / 清空 -->
-    <SettingsSection section-id="logs" icon="i-lucide-scroll-text" title="日志">
-      <LogSettings />
-    </SettingsSection>
+    <component
+      :is="section.component"
+      v-for="section in visibleSections"
+      :key="section.id"
+    />
   </SettingsPage>
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { useThemeStore } from '../stores/Theme'
-import { useAppStore, CLOSE_ACTION_OPTIONS } from '../stores/App'
+import { computed } from 'vue'
 import SettingsPage from '../components/settings/SettingsPage.vue'
-import SettingsSection from '../components/settings/SettingsSection.vue'
-import SettingsItem from '../components/settings/SettingsItem.vue'
-import ThemeToggle from '../components/settings/ThemeToggle.vue'
-import ThemeModeSelector from '../components/settings/ThemeModeSelector.vue'
-import ThemePalettePicker from '../components/settings/ThemePalettePicker.vue'
-import CloseActionSelect from '../components/settings/CloseActionSelect.vue'
-import LanguageSelect from '../components/settings/LanguageSelect.vue'
-import VersionInfo from '../components/settings/VersionInfo.vue'
-import CacheCleanup from '../components/settings/CacheCleanup.vue'
-import TagLimitInput from '../components/settings/TagLimitInput.vue'
-import SourceSettingsPanel from '../components/settings/SourceSettingsPanel.vue'
-import ProxySettings from '../components/settings/ProxySettings.vue'
-import LogSettings from '../components/settings/LogSettings.vue'
+import { getSettingsSections } from '../extensions/registry'
+import type { SettingsSectionManifest } from '../extensions/types'
+import { useLayoutStore } from '../stores/layoutStore'
 
-const themeStore = useThemeStore()
-const themeMode = computed({
-  get: () => themeStore.mode,
-  set: (value: 'light' | 'dark' | 'system') => themeStore.setMode(value)
-})
+const layoutStore = useLayoutStore()
 
-// 四色主题的选择/取色由 ThemePalettePicker 直接读写 themeStore。
-
-const modeDes = computed(() =>
-  themeStore.isDark ? '深色模式' : '浅色模式'
+const visibleSections = computed<SettingsSectionManifest[]>(() =>
+  layoutStore.settingsOrder
+    .map((id) => getSettingsSections().find((section) => section.id === id))
+    .filter(
+      (section): section is SettingsSectionManifest =>
+        Boolean(section) && !layoutStore.isHidden('settings', section!.id),
+    ),
 )
-
-// 标题栏关闭按钮行为
-const appStore = useAppStore()
-const closeAction = computed({
-  get: () => appStore.closeAction,
-  set: (value) => appStore.setCloseAction(value),
-})
-const closeActionDescription = computed(
-  () => CLOSE_ACTION_OPTIONS.find((o) => o.value === appStore.closeAction)?.description ?? ''
-)
-
-const language = ref('zh-CN')
 </script>

@@ -131,7 +131,7 @@ func (s *LibraryService) Fetch(ctx context.Context, req FetchWorkRequest) (map[s
 		fillSteamWebRating(ctx, s.DB, s.ensureMeta(), workID, work, req.Refresh)
 	}
 
-	// 刷新路径也要挂回库记录：封面指针与 game_path 决定「入库/启动」按钮和封面显示。
+	// 刷新路径也要挂回库记录：封面指针与 monitor_path 决定「入库/启动」按钮和封面显示。
 	var row *model.LibraryWork
 	if workID != "" {
 		row, _ = s.DB.FindLibraryWork(ctx, source, workID)
@@ -200,14 +200,14 @@ func keepUserFields(work map[string]any, row *model.LibraryWork) {
 // 加字段时同步改 frontend/src/components/works/WorkEditorForm.vue 与 WorkMeta。
 var userOnlyFields = []string{"review", "userEdited"}
 
-// StoreRequest 是入库的入参：来源、编号与游戏启动位置线索。
-// GamePath：已知的 exe 路径，直接记录；
+// StoreRequest 是入库的入参：来源、编号与监视程序线索。
+// MonitorPath：已知的监视 exe 路径，直接记录；
 // GameFolder + GameFolderName：按文件夹找到时入库挑主程序（scan.PickGameExecutable）；
 // 都为空：手动搜索且未选程序，位置留空，首次启动时再让用户选择。
 type StoreRequest struct {
 	WorkID         string `json:"workId"`
 	Source         string `json:"source"`         // 空 = dlsite
-	GamePath       string `json:"gamePath"`       // exe 绝对路径（已知时）
+	MonitorPath    string `json:"monitorPath"`    // 监视 exe 绝对路径（已知时）
 	GameFolder     string `json:"gameFolder"`     // 游戏文件夹绝对路径（按文件夹名匹配时）
 	GameFolderName string `json:"gameFolderName"` // 文件夹名，用来在多个 exe 里挑主程序
 	// Supplements 是扫描时同文件夹匹配到的其他来源：入库时补主记录缺失字段（主源优先、只补空值），失败静默跳过。
@@ -257,14 +257,14 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 		return nil, fmt.Errorf("%s 来源的作品编号无效: %s", adapter.Label, rawID)
 	}
 	applog.Info("library", "入库开始: source=%s id=%s", source, workID)
-	// 入库时就确定要记录的游戏程序位置（直接给 exe / 从文件夹里挑 / 留空）
-	gamePath := s.resolveStoreGamePath(ctx, req)
+	// 入库时就确定要记录的监视程序位置（直接给 exe / 从文件夹里挑 / 留空）
+	monitorPath := s.resolveStoreMonitorPath(ctx, req)
 
 	// 库里已有完整文本：不再抓取，只补位置/可选项/封面；残缺 raw_json 走联网重抓。
 	if row, err := s.DB.FindLibraryWork(ctx, source, workID); err == nil && row != nil {
 		if work, ok := workFromRawJSON(row); ok && workIsComplete(work) {
-			// 重新入库时带上扫描到的 exe 路径：顺手把启动位置更新掉
-			if perr := s.saveGamePath(ctx, source, workID, gamePath); perr != nil {
+			// 重新入库时带上扫描到的 exe 路径：顺手把监视程序更新掉
+			if perr := s.saveMonitorPath(ctx, source, workID, monitorPath); perr != nil {
 				return nil, perr
 			}
 			if ferr := s.saveGameFolder(ctx, source, workID, req.GameFolder); ferr != nil {
@@ -327,7 +327,7 @@ func (s *LibraryService) Store(ctx context.Context, req StoreRequest) (map[strin
 	}
 
 	// 扫描添加时顺手记录游戏启动位置（放在封面下载之前：封面失败不该连位置一起丢）
-	if err := s.saveGamePath(ctx, source, workID, gamePath); err != nil {
+	if err := s.saveMonitorPath(ctx, source, workID, monitorPath); err != nil {
 		return nil, err
 	}
 	if err := s.saveGameFolder(ctx, source, workID, req.GameFolder); err != nil {
@@ -372,7 +372,7 @@ func storeLogTiming(label string, start time.Time) {
 
 // storeAddedGameLocation 判断本次入库是否带游戏位置线索（exe 路径或安装目录）。
 func storeAddedGameLocation(req StoreRequest) bool {
-	return strings.TrimSpace(req.GamePath) != "" || strings.TrimSpace(req.GameFolder) != ""
+	return strings.TrimSpace(req.MonitorPath) != "" || strings.TrimSpace(req.GameFolder) != ""
 }
 
 // applySaveAutoDetect 入库后自动探测并落库存档路径（失败不影响入库本身）。
@@ -861,7 +861,7 @@ func (s *LibraryService) SetUserRating(ctx context.Context, workID, source strin
 
 // UpdateMeta 保存用户对作品元数据的修改（作品详情页编辑页保存）。
 // 语义为补丁：只改 Fields 中出现的键；空串/空数组表示清掉这一项；编号不可改，名称不可清空。
-// 仅更新已入库作品；写入复用 UpsertLibraryWork，不覆盖 cover_* / game_path / launch_mode。
+// 仅更新已入库作品；写入复用 UpsertLibraryWork，不覆盖 cover_* / monitor_path / launch_mode。
 func (s *LibraryService) UpdateMeta(ctx context.Context, req UpdateMetaRequest) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -1014,13 +1014,13 @@ func (s *LibraryService) SteamHeroImage(ctx context.Context, appID string) (stri
 
 // ===== 内部实现 =====
 
-// resolveStoreGamePath 决定本次入库记录的游戏程序位置。
+// resolveStoreMonitorPath 决定本次入库记录的监视程序位置。
 // 1) 直接给了 exe → 用它；
 // 2) 只给了游戏文件夹 → 递归挑主程序（最多 4 层；Game.exe 优先，按与文件夹名匹配度）；
 // 3) Steam 源未给文件夹 → 按 appid 找安装目录再走第 2 步；
 // 4) 都找不到 → 空串，前端提醒用户手动选择；挑不到不阻断入库。
-func (s *LibraryService) resolveStoreGamePath(ctx context.Context, req StoreRequest) string {
-	if path := strings.TrimSpace(req.GamePath); path != "" {
+func (s *LibraryService) resolveStoreMonitorPath(ctx context.Context, req StoreRequest) string {
+	if path := strings.TrimSpace(req.MonitorPath); path != "" {
 		return path
 	}
 	folder := strings.TrimSpace(req.GameFolder)
@@ -1063,9 +1063,9 @@ func (s *LibraryService) resolveSteamFolderForStore(ctx context.Context, appID s
 	return ""
 }
 
-// saveGamePath 记录作品在本机的游戏程序位置。
+// saveMonitorPath 记录作品在本机的监视程序位置。
 // 空路径不覆盖库里已有位置；路径统一为绝对路径后落库。
-func (s *LibraryService) saveGamePath(ctx context.Context, source, workID, raw string) error {
+func (s *LibraryService) saveMonitorPath(ctx context.Context, source, workID, raw string) error {
 	path := strings.TrimSpace(raw)
 	if path == "" {
 		return nil
@@ -1073,8 +1073,8 @@ func (s *LibraryService) saveGamePath(ctx context.Context, source, workID, raw s
 	if abs, err := filepath.Abs(path); err == nil {
 		path = filepath.Clean(abs)
 	}
-	if err := s.DB.SetGamePath(ctx, source, workID, path); err != nil {
-		return fmt.Errorf("元数据已入库，但记录游戏位置失败: %w", err)
+	if err := s.DB.SetMonitorPath(ctx, source, workID, path); err != nil {
+		return fmt.Errorf("元数据已入库，但记录监视程序失败: %w", err)
 	}
 	return nil
 }
@@ -1112,13 +1112,19 @@ func decorate(work map[string]any, row *model.LibraryWork, cached bool) map[stri
 	work["coverAbsPath"] = row.CoverAbsPath
 	work["coverBytes"] = row.CoverBytes
 	work["coverSuffix"] = row.CoverSuffix
-	// 游戏启动位置与元数据同表（library_works.game_path），一起带给前端：
+	// 监视程序与元数据同表（library_works.monitor_path），一起带给前端：
 	// 详情页据此决定「入库」按钮是否已经变成「游戏启动」并显示在哪个程序上。
-	work["gamePath"] = row.GamePath
+	work["monitorPath"] = row.MonitorPath
 	// 游戏安装目录（library_works.game_folder）：本地存档扫描靠它定位游戏根目录。
 	work["gameFolder"] = row.GameFolder
 	// 启动方式（library_works.launch_mode）：空 = 按来源取默认（steam 源走 steam://rungameid，其它走本地 exe）。
 	work["launchMode"] = row.LaunchMode
+	// 启动配置：启动程序 / 参数 / 管理员运行 / 启动前与退出后脚本。
+	work["launchPath"] = row.LaunchPath
+	work["launchArgs"] = row.LaunchArgs
+	work["runAsAdmin"] = row.RunAsAdmin
+	work["preLaunchScript"] = row.PreLaunchScript
+	work["postExitScript"] = row.PostExitScript
 	// 游玩状态（library_works.play_status）：hero 右上角胶囊读它；老库缺值时按默认值想玩。
 	work["playStatus"] = database.NormalizePlayStatus(row.PlayStatus)
 	// hero 大图缓存（library_works.hero_*）：详情页默认只读本地图，没有才联网补并落盘；同时带上目录/相对/绝对路径。

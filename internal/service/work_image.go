@@ -99,7 +99,7 @@ func (s *LibraryService) PickImageFile(title string) (string, error) {
 //
 // 流程（两条分支的最后一步都是"把指针写进库"）：
 //
-//  1. 校验：作品必须已入库（与 UpdateMeta / SetGamePath 同一条原则：不为了换图凭空造
+//  1. 校验：作品必须已入库（与 UpdateMeta / SetMonitorPath 同一条原则：不为了换图凭空造
 //     一条空壳记录）、文件存在且是文件、文件头认得出是图片、体积不超上限；
 //  2. copyInto=false → 绝对路径直接当指针写库；copyInto=true → 复制进 covers/ 用规范
 //     文件名，然后删掉同作品的旧图（外部指针指向的原图**永远不删**，见 removeStaleWorkImages）；

@@ -46,10 +46,10 @@ func (s *DialogService) PickDirectory(title string) (string, error) {
 	return strings.TrimSpace(path), nil
 }
 
-// PickExecutable 打开系统「选择文件」对话框，让用户挑一个游戏程序（.exe）。
+// PickExecutable 打开系统「选择文件」对话框，让用户挑一个监视程序（.exe）。
 //
-// 用途：作品还没有记录游戏位置，或记录的位置已失效时，让用户指一次 exe，
-// 写进 library_works 的 game_path 列，之后再启动直接使用。
+// 用途：作品还没有记录监视程序，或记录的位置已失效时，让用户指一次 exe，
+// 写进 library_works 的 monitor_path 列，之后再启动直接使用。
 //
 // 过滤只给 .exe 且 AllowsOtherFileTypes(false)：库里存的是要直接 exec 的进程，
 // 选中文件夹或 txt 没有意义（后端 SetPath 还会再校验一次）。
@@ -75,6 +75,34 @@ func (s *DialogService) PickExecutable(title string) (string, error) {
 	path, err := dialog.PromptForSingleSelection()
 	if err != nil {
 		return "", fmt.Errorf("打开游戏程序选择框失败: %w", err)
+	}
+	return strings.TrimSpace(path), nil
+}
+
+// PickAnyFile 打开系统「选择文件」对话框，按调用方给的显示名与通配符过滤（如启动程序 / 脚本）。
+// 用户取消返回空串 + nil。
+func (s *DialogService) PickAnyFile(title, filterName, pattern string) (string, error) {
+	app := application.Get()
+	if app == nil {
+		return "", errors.New("应用实例未就绪，无法打开文件选择框")
+	}
+
+	dialog := app.Dialog.OpenFile().
+		CanChooseFiles(true).
+		CanChooseDirectories(false).
+		AllowsOtherFileTypes(false)
+	if strings.TrimSpace(filterName) != "" && strings.TrimSpace(pattern) != "" {
+		dialog.AddFilter(filterName, pattern)
+	}
+	if trimmed := strings.TrimSpace(title); trimmed != "" {
+		dialog.SetTitle(trimmed)
+	}
+	if window := app.Window.Current(); window != nil {
+		dialog.AttachToWindow(window)
+	}
+	path, err := dialog.PromptForSingleSelection()
+	if err != nil {
+		return "", fmt.Errorf("打开文件选择框失败: %w", err)
 	}
 	return strings.TrimSpace(path), nil
 }

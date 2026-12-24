@@ -31,7 +31,7 @@ func TestChangeLibraryWorkIdentity(t *testing.T) {
 	if _, err := s.SetUserRating(ctx, SourceSteam, "1229490", 4.5); err != nil {
 		t.Fatalf("写用户评分失败: %v", err)
 	}
-	if err := s.SetGamePath(ctx, SourceSteam, "1229490", `D:\Games\ultrakill.exe`); err != nil {
+	if err := s.SetMonitorPath(ctx, SourceSteam, "1229490", `D:\Games\ultrakill.exe`); err != nil {
 		t.Fatalf("写游戏路径失败: %v", err)
 	}
 	if err := s.SetLaunchMode(ctx, SourceSteam, "1229490", LaunchModeSteam); err != nil {
@@ -90,8 +90,8 @@ func TestChangeLibraryWorkIdentity(t *testing.T) {
 	if row.UserRating != 4.5 {
 		t.Errorf("user_rating 应保留 4.5，实际 %v", row.UserRating)
 	}
-	if row.GamePath != `D:\Games\ultrakill.exe` || row.LaunchMode != LaunchModeSteam {
-		t.Errorf("游戏位置/启动方式未保留: gamePath=%q launchMode=%q", row.GamePath, row.LaunchMode)
+	if row.MonitorPath != `D:\Games\ultrakill.exe` || row.LaunchMode != LaunchModeSteam {
+		t.Errorf("游戏位置/启动方式未保留: monitorPath=%q launchMode=%q", row.MonitorPath, row.LaunchMode)
 	}
 	if row.PlayStatus != PlayStatusPlaying {
 		t.Errorf("play_status 应保留 playing，实际 %q", row.PlayStatus)

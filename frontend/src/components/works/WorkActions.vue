@@ -7,8 +7,10 @@
       :disabled="disabled"
       :loading="downloading"
       :stored="stored"
-      :game-path="gamePath"
-      :game-path-exists="gamePathExists"
+      :game-path="monitorPath"
+      :game-path-exists="monitorPathExists"
+      :launch-path="launchPath"
+      :launch-path-exists="launchPathExists"
       :launch-mode="launchMode"
       :steam-source="steamSource"
       :running="running"
@@ -31,9 +33,13 @@ withDefaults(
     downloading?: boolean
     stored?: boolean
     /** 库里记录的游戏程序路径（空 = 还没设置） */
-    gamePath?: string
+    monitorPath?: string
     /** 记录的 exe 是否还存在（false = 被删除/移走） */
-    gamePathExists?: boolean
+    monitorPathExists?: boolean
+    /** 启动程序（launch_path，空 = 跟随监视程序） */
+    launchPath?: string
+    /** 生效的启动程序是否还存在 */
+    launchPathExists?: boolean
     /** 生效的启动方式（Steam 源才有 steam 这个选项） */
     launchMode?: 'steam' | 'exe'
     /** 当前作品是否来自 Steam 源：只有它能选「通过 Steam 启动 / 本地程序启动」 */
@@ -47,8 +53,10 @@ withDefaults(
     disabled: false,
     downloading: false,
     stored: false,
-    gamePath: '',
-    gamePathExists: true,
+    monitorPath: '',
+    monitorPathExists: true,
+    launchPath: '',
+    launchPathExists: true,
     launchMode: 'exe',
     steamSource: false,
     running: false,

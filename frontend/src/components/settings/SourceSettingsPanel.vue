@@ -9,9 +9,24 @@
 
     <div v-if="loading" class="text-xs text-tertiary py-2">加载数据源配置…</div>
     <ul v-else class="source-list">
-      <li v-for="(item, index) in list" :key="item.id" class="source-item">
+      <li
+        v-for="(item, index) in list"
+        :key="item.id"
+        class="source-item"
+        :class="{ 'source-item--dragging': draggingId === item.id }"
+        :data-source-id="item.id"
+      >
         <div class="source-row">
           <div class="source-main">
+            <button
+              type="button"
+              class="source-drag-handle"
+              aria-label="按住拖拽调整数据源顺序"
+              title="按住拖拽调整补源优先级"
+              @pointerdown.stop.prevent="startDrag($event, item)"
+            >
+              <span class="i-lucide-grip-vertical icon-sm" aria-hidden="true" />
+            </button>
             <span class="source-order" aria-hidden="true">{{ index + 1 }}</span>
             <SourceIcon :source="item.id" :size="18" />
             <div class="source-info">
@@ -50,32 +65,6 @@
                 @update:value="(value: boolean) => update(item, 'supplement', value)"
               />
             </label>
-            <div class="source-move">
-              <n-button
-                quaternary
-                size="tiny"
-                :disabled="saving || index === 0"
-                aria-label="上移"
-                title="上移（更早尝试）"
-                @click="move(index, -1)"
-              >
-                <template #icon>
-                  <span class="i-lucide-arrow-up icon-xs" aria-hidden="true" />
-                </template>
-              </n-button>
-              <n-button
-                quaternary
-                size="tiny"
-                :disabled="saving || index === list.length - 1"
-                aria-label="下移"
-                title="下移（更晚尝试）"
-                @click="move(index, 1)"
-              >
-                <template #icon>
-                  <span class="i-lucide-arrow-down icon-xs" aria-hidden="true" />
-                </template>
-              </n-button>
-            </div>
           </div>
         </div>
 
@@ -156,7 +145,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, onUnmounted, reactive, ref } from 'vue'
 import { NButton, NSwitch } from 'naive-ui'
 import SourceIcon from '../ui/SourceIcon.vue'
 import { settingsApi, type SourceAuthState, type SourceSetting } from '../../services/settingsService'
@@ -246,13 +235,49 @@ function update(item: SourceSetting, key: 'enabled' | 'supplement', value: boole
   void persist()
 }
 
-function move(index: number, delta: number) {
-  const target = index + delta
-  if (target < 0 || target >= list.value.length) return
+// ===== 拖拽排序 =====
+const draggingId = ref<string | null>(null)
+let dragState: { sourceId: string; moved: boolean } | null = null
+
+function startDrag(event: PointerEvent, item: SourceSetting) {
+  if (event.button !== 0 || saving.value) return
+  dragState = { sourceId: item.id, moved: false }
+  draggingId.value = item.id
+  window.addEventListener('pointermove', onDragMove)
+  window.addEventListener('pointerup', endDrag)
+  window.addEventListener('pointercancel', endDrag)
+  document.body.style.cursor = 'grabbing'
+  document.body.style.userSelect = 'none'
+}
+
+function onDragMove(event: PointerEvent) {
+  if (!dragState) return
+  const target = document
+    .elementFromPoint(event.clientX, event.clientY)
+    ?.closest('[data-source-id]') as HTMLElement | null
+  if (!target) return
+  const targetId = target.getAttribute('data-source-id') ?? ''
+  if (!targetId || targetId === dragState.sourceId) return
+  const from = list.value.findIndex((item) => item.id === dragState?.sourceId)
+  const to = list.value.findIndex((item) => item.id === targetId)
+  if (from < 0 || to < 0 || from === to) return
   const next = [...list.value]
-  ;[next[index], next[target]] = [next[target], next[index]]
-  list.value = next.map((item, i) => ({ ...item, order: i }))
-  void persist()
+  const [moved] = next.splice(from, 1)
+  next.splice(to, 0, moved)
+  list.value = next.map((row, i) => ({ ...row, order: i }))
+  dragState.moved = true
+}
+
+function endDrag() {
+  const state = dragState
+  dragState = null
+  draggingId.value = null
+  window.removeEventListener('pointermove', onDragMove)
+  window.removeEventListener('pointerup', endDrag)
+  window.removeEventListener('pointercancel', endDrag)
+  document.body.style.cursor = ''
+  document.body.style.userSelect = ''
+  if (state?.moved) void persist()
 }
 
 // ===== 授权 =====
@@ -359,6 +384,10 @@ async function logout(item: SourceSetting) {
 onMounted(() => {
   void load()
 })
+
+onUnmounted(() => {
+  endDrag()
+})
 </script>
 
 <style scoped>
@@ -386,6 +415,36 @@ onMounted(() => {
   border: 1px solid var(--color-border-light);
   border-radius: 10px;
   background: var(--color-bg-tertiary);
+}
+
+.source-item--dragging {
+  opacity: 0.65;
+}
+
+.source-drag-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 28px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-tertiary);
+  cursor: grab;
+  touch-action: none;
+  transition: background-color var(--motion-fast) var(--ease-enter), color var(--motion-fast) var(--ease-enter);
+}
+
+.source-drag-handle:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.source-drag-handle:active {
+  cursor: grabbing;
 }
 
 .source-row {
@@ -460,12 +519,6 @@ onMounted(() => {
   font-size: 12px;
   color: var(--color-text-secondary);
   white-space: nowrap;
-}
-
-.source-move {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
 }
 
 /* ===== 授权区 ===== */

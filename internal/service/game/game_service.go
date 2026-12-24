@@ -1,7 +1,7 @@
 // internal/service/game/game_service.go
 //
 // 游戏启动服务：把游戏库里的作品和本机游戏程序接起来——记录/校验位置、按 steam/exe 方式启动、
-// 查询运行状态、打开游戏文件夹。位置存在 library_works.game_path；计时见 play_time.go，
+// 查询运行状态、打开游戏文件夹。位置存在 library_works.monitor_path；计时见 play_time.go，
 // 进程检测见 process_windows.go，启动进程见 launch_windows.go。
 
 package game
@@ -68,25 +68,50 @@ type GameFolderResult struct {
 	Message string `json:"message"`
 }
 
-// GamePathState 是「设置游戏位置」成功后返回的状态。
-// Path 是归一化后的绝对路径；Exists 是写入前校验时文件确实存在（SetPath 只存能打开的程序）。
-type GamePathState struct {
+// MonitorPathState 是「设置监视程序」成功后返回的状态。
+// Path 是归一化后的绝对路径；Exists 是写入前校验时文件确实存在（SetMonitorPath 只存能打开的程序）。
+type MonitorPathState struct {
 	WorkID string `json:"workId"`
 	Path   string `json:"path"`
 	Exists bool   `json:"exists"`
 }
 
-// SetGamePathRequest 是「设置游戏位置」的入参；可选参数统一用结构体承载。
-type SetGamePathRequest struct {
+// SetMonitorPathRequest 是「设置监视程序」的入参；可选参数统一用结构体承载。
+type SetMonitorPathRequest struct {
 	WorkID string `json:"workId"`
 	Path   string `json:"path"`
 	Source string `json:"source"` // 元数据来源，空 = dlsite
 }
 
+// UpdateLaunchConfigRequest 是「启动设置」整份保存的入参。
+type UpdateLaunchConfigRequest struct {
+	WorkID          string `json:"workId"`
+	Source          string `json:"source"` // 元数据来源，空 = dlsite
+	Mode            string `json:"mode"`   // 空 = 按来源默认；steam / exe
+	LaunchPath      string `json:"launchPath"`
+	LaunchArgs      string `json:"launchArgs"`
+	MonitorPath     string `json:"monitorPath"`
+	RunAsAdmin      bool   `json:"runAsAdmin"`
+	PreLaunchScript string `json:"preLaunchScript"`
+	PostExitScript  string `json:"postExitScript"`
+}
+
+// GameLaunchConfigState 是保存启动配置后的结果；Mode 为生效值，路径均已归一化为绝对路径。
+type GameLaunchConfigState struct {
+	WorkID          string `json:"workId"`
+	Mode            string `json:"mode"`
+	LaunchPath      string `json:"launchPath"`
+	LaunchArgs      string `json:"launchArgs"`
+	MonitorPath     string `json:"monitorPath"`
+	RunAsAdmin      bool   `json:"runAsAdmin"`
+	PreLaunchScript string `json:"preLaunchScript"`
+	PostExitScript  string `json:"postExitScript"`
+}
+
 // SetLaunchModeRequest 是「切换启动方式」的入参（Steam 源才有得选）。
 //
 // Mode："steam" = 跑 steam://rungameid/<appid> 交给 Steam 客户端；
-// "exe" = 直接跑库里记录的 game_path；空串 = 恢复默认（Steam 源走 steam，其它走 exe）。
+// "exe" = 直接跑库里记录的 monitor_path；空串 = 恢复默认（Steam 源走 steam，其它走 exe）。
 type SetLaunchModeRequest struct {
 	WorkID string `json:"workId"`
 	Source string `json:"source"`
@@ -105,13 +130,14 @@ type GameLaunchModeState struct {
 // 需要让用户选一次 exe」还是「启动真的失败了」，不解析中文错误文案来分支。
 // Mode 是这次实际用的启动方式（steam / exe），前端据此显示回执。
 type GameLaunchResult struct {
-	WorkID  string `json:"workId"`
-	Path    string `json:"path"`
-	Started bool   `json:"started"`
-	Running bool   `json:"running"`
-	Missing bool   `json:"missing"`
-	Message string `json:"message"`
-	Mode    string `json:"mode"`
+	WorkID      string `json:"workId"`
+	LaunchPath  string `json:"launchPath"`  // 实际启动的程序 / 协议地址
+	MonitorPath string `json:"monitorPath"` // 实际监视的 exe（空 = 未设置，不计时）
+	Started     bool   `json:"started"`
+	Running     bool   `json:"running"`
+	Missing     bool   `json:"missing"`
+	Message     string `json:"message"`
+	Mode        string `json:"mode"`
 }
 
 // GameStatus 是「这个作品的游戏状态」：位置、文件是否还在、是否正在运行。
@@ -126,12 +152,18 @@ type GameLaunchResult struct {
 // LastLaunchAt 是上次启动时间；PlayTimeTotalSeconds 是累计运行总时长（含当前正在跑的这一段）；
 // QuitGameTimeStamp 是上次退出时间（入库时等于添加时间，还没退出过）。
 type GameStatus struct {
-	WorkID     string `json:"workId"`
-	Path       string `json:"path"`
-	Exists     bool   `json:"exists"`
-	Running    bool   `json:"running"`
-	PID        uint32 `json:"pid"`
-	LaunchMode string `json:"launchMode"`
+	WorkID          string `json:"workId"`
+	MonitorPath     string `json:"monitorPath"` // 生效的监视程序（monitor_path，空时回落启动 exe）
+	LaunchPath      string `json:"launchPath"`  // 生效的启动程序（launch_path 空时 = monitorPath）
+	LaunchArgs      string `json:"launchArgs"`
+	RunAsAdmin      bool   `json:"runAsAdmin"`
+	PreLaunchScript string `json:"preLaunchScript"`
+	PostExitScript  string `json:"postExitScript"`
+	MonitorExists   bool   `json:"monitorExists"`
+	LaunchExists    bool   `json:"launchExists"`
+	Running         bool   `json:"running"`
+	PID             uint32 `json:"pid"`
+	LaunchMode      string `json:"launchMode"`
 
 	QuitGameTimeStamp    string `json:"quitGameTimeStamp,omitempty"`
 	LastLaunchAt         string `json:"lastLaunchAt,omitempty"`
@@ -140,12 +172,12 @@ type GameStatus struct {
 
 // ===== 对外方法 =====
 
-// SetPath 记录/更新一个作品的游戏位置（用户点「游戏启动」但没有位置、或主动「更换位置」时调用）。
+// SetMonitorPath 记录/更新一个作品的监视程序（用户点「游戏启动」但没有位置、或主动「更换位置」时调用）。
 //
 // 写入前必须校验：路径非空、解析成绝对路径后文件真的存在、且不是文件夹。
 // 这样库里不会存进一条「误选文件夹」或「已经不存在的程序」，启动时就不会莫名失败。
-func (s *GameService) SetPath(ctx context.Context, req SetGamePathRequest) (GamePathState, error) {
-	state := GamePathState{WorkID: strings.ToUpper(strings.TrimSpace(req.WorkID))}
+func (s *GameService) SetMonitorPath(ctx context.Context, req SetMonitorPathRequest) (MonitorPathState, error) {
+	state := MonitorPathState{WorkID: strings.ToUpper(strings.TrimSpace(req.WorkID))}
 	if state.WorkID == "" {
 		return state, errors.New("作品编号为空")
 	}
@@ -153,15 +185,18 @@ func (s *GameService) SetPath(ctx context.Context, req SetGamePathRequest) (Game
 		return state, errors.New("数据库未就绪")
 	}
 
-	path, err := normalizeGamePath(req.Path)
+	path, err := normalizeMonitorPath(req.Path)
 	if err != nil {
 		return state, err
+	}
+	if path == "" {
+		return state, errors.New("监视程序为空")
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
-	if err := s.DB.SetGamePath(ctx, sourceOrDefault(req.Source), state.WorkID, path); err != nil {
+	if err := s.DB.SetMonitorPath(ctx, sourceOrDefault(req.Source), state.WorkID, path); err != nil {
 		return state, err
 	}
 	state.Path = path
@@ -193,17 +228,22 @@ func (s *GameService) Status(ctx context.Context, workID, source string) (GameSt
 	defer cancel()
 
 	src := sourceOrDefault(source)
-	path, err := s.DB.GetGamePath(ctx, src, status.WorkID)
+	cfg, err := s.DB.GetLaunchConfig(ctx, src, status.WorkID)
 	if err != nil {
 		return status, err
 	}
-	status.Path = path
-
-	mode, err := s.DB.GetLaunchMode(ctx, src, status.WorkID)
-	if err != nil {
-		return status, err
-	}
-	status.LaunchMode = resolveLaunchMode(mode, src)
+	monitorPath := effectiveMonitorPath(cfg)
+	launchTarget := effectiveLaunchTarget(cfg, monitorPath)
+	// 返回库里存的原始值（空 = 跟随另一项），前端表单编辑用；生效值由前端按同一规则补全。
+	status.MonitorPath = cfg.MonitorPath
+	status.LaunchPath = cfg.LaunchPath
+	status.LaunchArgs = cfg.LaunchArgs
+	status.RunAsAdmin = cfg.RunAsAdmin
+	status.PreLaunchScript = cfg.PreLaunchScript
+	status.PostExitScript = cfg.PostExitScript
+	status.MonitorExists = monitorPath != "" && gameFileExists(monitorPath)
+	status.LaunchExists = launchTarget != "" && gameFileExists(launchTarget)
+	status.LaunchMode = resolveLaunchMode(cfg.Mode, src)
 
 	// 游玩统计先读出来：就算没有位置 / 没在运行，动作栏也要能显示上次启动时间与运行总时长。
 	stats, statsErr := s.DB.GetGamePlayStats(ctx, src, status.WorkID)
@@ -213,16 +253,14 @@ func (s *GameService) Status(ctx context.Context, workID, source string) (GameSt
 		status.PlayTimeTotalSeconds = stats.PlayTimeTotalSeconds
 	}
 
-	if path == "" {
+	if !status.MonitorExists {
+		if monitorPath != "" {
+			// 监视程序已被删除：缓存里若还留着它，一并移除。
+			s.forgetRunning(monitorPath)
+		}
 		return status, nil
 	}
-	if !gameFileExists(path) {
-		// 文件都没了：缓存里若还留着它，一并移除
-		s.forgetRunning(path)
-		return status, nil
-	}
-
-	status.Exists = true
+	path := monitorPath
 	// 运行状态只认「本应用通过 Launch 启动的会话」：外部启动不接管，不显示运行中、也不计时。
 	// 没有活动会话时这里不扫描任何进程；只有库里留下「未结算会话」特征时才做一次恢复检查。
 	key := playSessionKey(src, status.WorkID)
@@ -262,8 +300,8 @@ func (s *GameService) Status(ctx context.Context, workID, source string) (GameSt
 
 // Launch 启动游戏：按库里记录的启动方式分流。
 //
-//   - steam 方式（Steam 源默认）：跑 steam://rungameid/<appid>，由 Steam 客户端拉起，不需要 game_path；
-//   - exe 方式（其它来源默认，或手动切回）：用 game_path 起独立进程。
+//   - steam 方式（Steam 源默认）：跑 steam://rungameid/<appid>，由 Steam 客户端拉起，不需要 monitor_path；
+//   - exe 方式（其它来源默认，或手动切回）：用 monitor_path 起独立进程。
 //
 // 分支：
 //   - exe 方式下没有记录 / 记录的文件已不存在 → 返回 Started=false、Missing=true、
@@ -286,17 +324,11 @@ func (s *GameService) Launch(ctx context.Context, workID, source string) (GameLa
 
 	src := sourceOrDefault(source)
 
-	path, err := s.DB.GetGamePath(ctx, src, result.WorkID)
+	cfg, err := s.DB.GetLaunchConfig(ctx, src, result.WorkID)
 	if err != nil {
 		return result, err
 	}
-	result.Path = path
-
-	storedMode, err := s.DB.GetLaunchMode(ctx, src, result.WorkID)
-	if err != nil {
-		return result, err
-	}
-	mode := resolveLaunchMode(storedMode, src)
+	mode := resolveLaunchMode(cfg.Mode, src)
 	result.Mode = mode
 
 	// Steam 方式：不需要本地 exe（没装在本地 / 用户就是要让 Steam 客户端处理都成立）
@@ -307,13 +339,18 @@ func (s *GameService) Launch(ctx context.Context, workID, source string) (GameLa
 		}
 		// Steam 方式没有 PID，需要本机 exe 当监控对象才能判断游戏何时启动/退出并计时。
 		// 库里没记（或记的 exe 已不存在）就现场按 appid 找安装目录并递归挑最匹配的主程序。
-		if strings.TrimSpace(path) == "" || !gameFileExists(path) {
+		monitorPath := effectiveMonitorPath(cfg)
+		if monitorPath == "" || !gameFileExists(monitorPath) {
 			if folder := s.resolveSteamGameFolder(ctx, result.WorkID, ""); folder != "" {
 				if picked, perr := scan.PickGameExecutable(ctx, folder, filepath.Base(folder)); perr == nil && picked != "" {
-					path = picked
-					result.Path = path
-					_ = s.DB.SetGamePath(ctx, src, result.WorkID, path)
+					monitorPath = picked
+					_ = s.DB.SetMonitorPath(ctx, src, result.WorkID, monitorPath)
 				}
+			}
+		}
+		if strings.TrimSpace(cfg.PreLaunchScript) != "" {
+			if err := runPreLaunchScript(cfg.PreLaunchScript); err != nil {
+				return result, err
 			}
 		}
 		url := steamRunGameURL(appID)
@@ -321,42 +358,71 @@ func (s *GameService) Launch(ctx context.Context, workID, source string) (GameLa
 			return result, fmt.Errorf("通过 Steam 启动失败: %w", err)
 		}
 		result.Started = true
-		if strings.TrimSpace(path) == "" || !gameFileExists(path) {
+		result.LaunchPath = url
+		result.MonitorPath = monitorPath
+		if monitorPath == "" || !gameFileExists(monitorPath) {
 			// 没有监控对象就无法判断游戏何时启动/退出：照常交给 Steam 启动，但不建计时会话，
 			// 并明确提醒用户手动选择 exe（前端作品页也有「选择游戏程序」入口）。
-			result.Message = fmt.Sprintf("已请求 Steam 启动游戏（%s）；未找到用于计时的游戏程序，请手动选择", url)
+			result.Message = fmt.Sprintf("已请求 Steam 启动游戏（%s）；未找到用于计时的监视程序，请到「启动设置」选择监视 exe", url)
 			return result, nil
 		}
 		result.Message = fmt.Sprintf("已请求 Steam 启动游戏（%s）", url)
 		// 开始计时：Steam 方式没有 PID；watcher 扫描这个监控 exe，
 		// 看到进程后按进程创建时间校准起点，进程消失时结算。
-		s.beginPlaySession(src, result.WorkID, time.Now(), path, 0)
+		s.beginPlaySession(src, result.WorkID, time.Now(), monitorPath, 0)
 		return result, nil
 	}
 
-	if path == "" {
+	// 本地程序：启动程序优先 launch_path，空则回落到监视程序。
+	monitorPath := effectiveMonitorPath(cfg)
+	launchTarget := effectiveLaunchTarget(cfg, monitorPath)
+	result.MonitorPath = monitorPath
+	result.LaunchPath = launchTarget
+	if launchTarget == "" {
 		result.Missing = true
-		result.Message = "还没有记录这个游戏的启动位置"
+		result.Message = "还没有记录这个游戏的启动程序"
 		return result, nil
 	}
-	if !gameFileExists(path) {
-		s.forgetRunning(path)
+	if !gameFileExists(launchTarget) {
+		s.forgetRunning(monitorPath)
 		result.Missing = true
-		result.Message = fmt.Sprintf("游戏程序不存在（可能被移动或卸载）：%s", path)
+		result.Message = fmt.Sprintf("启动程序不存在（可能被移动或卸载）：%s", launchTarget)
 		return result, nil
 	}
 
-	pid, err := startDetached(path)
+	if strings.TrimSpace(cfg.PreLaunchScript) != "" {
+		if err := runPreLaunchScript(cfg.PreLaunchScript); err != nil {
+			return result, err
+		}
+	}
+
+	pid, err := launchProgram(launchTarget, cfg.LaunchArgs, cfg.RunAsAdmin)
 	if err != nil {
-		applog.Error("game", "启动游戏失败: %s/%s path=%s err=%v", src, result.WorkID, path, err)
+		applog.Error("game", "启动游戏失败: %s/%s target=%s err=%v", src, result.WorkID, launchTarget, err)
 		return result, fmt.Errorf("启动游戏失败: %w", err)
 	}
-	s.rememberRunning(path, pid)
 	result.Started = true
-	result.Running = true
-	applog.Info("game", "启动游戏: %s/%s pid=%d path=%s", src, result.WorkID, pid, path)
-	// 开始计时：PID 已知，watcher 5 秒一次确认进程是否还在，退出就结算
-	s.beginPlaySession(src, result.WorkID, time.Now(), path, pid)
+	result.Message = fmt.Sprintf("已启动游戏：%s", launchTarget)
+	applog.Info("game", "启动程序: %s/%s target=%s pid=%d", src, result.WorkID, launchTarget, pid)
+
+	if monitorPath == "" {
+		result.Message = fmt.Sprintf("已启动：%s；未设置监视程序，无法统计游玩时长与截图提醒，请到「启动设置」选择监视 exe", launchTarget)
+		return result, nil
+	}
+	if !gameFileExists(monitorPath) {
+		result.Message = fmt.Sprintf("已启动：%s；监视程序不存在（%s），无法统计游玩时长与截图提醒，请到「启动设置」重新选择", launchTarget, monitorPath)
+		return result, nil
+	}
+
+	// 只有启动程序本身就是监视 exe 且拿到了 PID 时，才能直接用 PID 判断运行；
+	// bat / lnk / 管理员启动都没有对应监视进程的 PID，交给 watcher 扫描监视 exe。
+	sessionPid := uint32(0)
+	if pid != 0 && !cfg.RunAsAdmin && normalizePathKey(launchTarget) == normalizePathKey(monitorPath) {
+		s.rememberRunning(monitorPath, pid)
+		result.Running = true
+		sessionPid = pid
+	}
+	s.beginPlaySession(src, result.WorkID, time.Now(), monitorPath, sessionPid)
 	return result, nil
 }
 
@@ -365,7 +431,7 @@ func (s *GameService) Launch(ctx context.Context, workID, source string) (GameLa
 // 位置来源：
 //   - Steam 源：先用 appid 读本机 appmanifest 得到 <库>\\steamapps\\common\\<installdir>；
 //     manifest 找不到时用 Steam 商店接口的英文名去匹配 common 下的文件夹名；
-//   - 其它源：用库里记录的 game_path（exe）的所在目录。
+//   - 其它源：用监视程序（monitor_path，空则启动程序 launch_path）的所在目录。
 //
 // 找不到时返回 Missing=true + 说明（不报 error），前端据此提示并引导用户选一次 exe。
 func (s *GameService) OpenGameFolder(ctx context.Context, workID, source string) (GameFolderResult, error) {
@@ -380,29 +446,42 @@ func (s *GameService) OpenGameFolder(ctx context.Context, workID, source string)
 	defer cancel()
 
 	src := sourceOrDefault(source)
-	gamePath, err := s.DB.GetGamePath(ctx, src, result.WorkID)
+	cfg, err := s.DB.GetLaunchConfig(ctx, src, result.WorkID)
 	if err != nil {
 		return result, err
 	}
+	monitorPath := effectiveMonitorPath(cfg)
+	launchTarget := effectiveLaunchTarget(cfg, monitorPath)
 
 	var folder, exe string
 	if src == database.SourceSteam {
-		exe = gamePath
-		folder = s.resolveSteamGameFolder(ctx, result.WorkID, gamePath)
-		if folder == "" && gamePath != "" {
-			if info, serr := os.Stat(filepath.Dir(gamePath)); serr == nil && info.IsDir() {
-				folder = filepath.Dir(gamePath)
+		exe = monitorPath
+		folder = s.resolveSteamGameFolder(ctx, result.WorkID, monitorPath)
+		if folder == "" && monitorPath != "" {
+			if info, serr := os.Stat(filepath.Dir(monitorPath)); serr == nil && info.IsDir() {
+				folder = filepath.Dir(monitorPath)
+			}
+		}
+		if folder == "" && launchTarget != "" {
+			if info, serr := os.Stat(filepath.Dir(launchTarget)); serr == nil && info.IsDir() {
+				folder = filepath.Dir(launchTarget)
 			}
 		}
 	} else {
-		if strings.TrimSpace(gamePath) == "" {
+		base := monitorPath
+		if base == "" {
+			base = launchTarget
+		}
+		if strings.TrimSpace(base) == "" {
 			result.Missing = true
 			result.Message = "还没有记录这个游戏的启动位置"
 			return result, nil
 		}
-		folder = filepath.Dir(gamePath)
-		if gameFileExists(gamePath) {
-			exe = gamePath
+		folder = filepath.Dir(base)
+		if monitorPath != "" && gameFileExists(monitorPath) {
+			exe = monitorPath
+		} else if launchTarget != "" && gameFileExists(launchTarget) {
+			exe = launchTarget
 		}
 	}
 
@@ -437,9 +516,9 @@ func (s *GameService) OpenGameFolder(ctx context.Context, workID, source string)
 }
 
 // resolveSteamGameFolder 按 appid 找 Steam 安装目录；manifest 不可用时用英文名匹配 common。
-func (s *GameService) resolveSteamGameFolder(ctx context.Context, workID, gamePath string) string {
-	if gamePath != "" && gameFileExists(gamePath) {
-		return filepath.Dir(gamePath)
+func (s *GameService) resolveSteamGameFolder(ctx context.Context, workID, monitorPath string) string {
+	if monitorPath != "" && gameFileExists(monitorPath) {
+		return filepath.Dir(monitorPath)
 	}
 	appID := steamAppID(workID)
 	if appID == "" {
@@ -489,6 +568,77 @@ func (s *GameService) SetLaunchMode(ctx context.Context, req SetLaunchModeReques
 		return state, err
 	}
 	state.Mode = resolveLaunchMode(mode, src)
+	return state, nil
+}
+
+// UpdateLaunchConfig 整份保存一个作品的启动设置（启动方式 / 启动程序 / 参数 / 监视程序 /
+// 管理员运行 / 启动前与退出后脚本）。只写库，不顺手启动游戏。
+//
+// 校验：mode 只能是空 / steam / exe，steam 仅对 Steam 来源开放；非空路径必须存在；
+// 监视程序必须是 .exe；脚本只接受 .bat / .cmd / .ps1；空路径表示清空该项。
+func (s *GameService) UpdateLaunchConfig(ctx context.Context, req UpdateLaunchConfigRequest) (GameLaunchConfigState, error) {
+	state := GameLaunchConfigState{WorkID: strings.ToUpper(strings.TrimSpace(req.WorkID))}
+	if state.WorkID == "" {
+		return state, errors.New("作品编号为空")
+	}
+	if s.DB == nil {
+		return state, errors.New("数据库未就绪")
+	}
+
+	src := sourceOrDefault(req.Source)
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	switch mode {
+	case "", database.LaunchModeSteam, database.LaunchModeExe:
+	default:
+		return state, fmt.Errorf("不支持的启动方式: %q", req.Mode)
+	}
+	if mode == database.LaunchModeSteam && src != database.SourceSteam {
+		return state, errors.New("只有 Steam 来源的作品才能通过 Steam 启动")
+	}
+
+	monitorPath := ""
+	if strings.TrimSpace(req.MonitorPath) != "" {
+		var err error
+		monitorPath, err = normalizeMonitorPath(req.MonitorPath)
+		if err != nil {
+			return state, err
+		}
+	}
+	launchPath, err := normalizeLaunchPath(req.LaunchPath)
+	if err != nil {
+		return state, err
+	}
+	preScript, err := normalizeScriptPath(req.PreLaunchScript, "启动前脚本")
+	if err != nil {
+		return state, err
+	}
+	postScript, err := normalizeScriptPath(req.PostExitScript, "退出后脚本")
+	if err != nil {
+		return state, err
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	cfg := database.LaunchConfig{
+		Mode:            mode,
+		LaunchPath:      launchPath,
+		LaunchArgs:      strings.TrimSpace(req.LaunchArgs),
+		MonitorPath:     monitorPath,
+		RunAsAdmin:      req.RunAsAdmin,
+		PreLaunchScript: preScript,
+		PostExitScript:  postScript,
+	}
+	if err := s.DB.SetLaunchConfig(ctx, src, state.WorkID, cfg); err != nil {
+		return state, err
+	}
+	state.Mode = resolveLaunchMode(mode, src)
+	state.LaunchPath = launchPath
+	state.LaunchArgs = cfg.LaunchArgs
+	state.MonitorPath = monitorPath
+	state.RunAsAdmin = cfg.RunAsAdmin
+	state.PreLaunchScript = preScript
+	state.PostExitScript = postScript
 	return state, nil
 }
 
@@ -544,31 +694,82 @@ func steamRunGameURL(appID string) string {
 	return "steam://rungameid/" + appID
 }
 
-// normalizeGamePath 把入参路径转成绝对路径，并校验它确实是一个存在的文件。
-// 注意：必须存绝对路径；启动进程时工作目录是 exe 所在目录，相对路径换上下文就失效。
-func normalizeGamePath(raw string) (string, error) {
+// effectiveMonitorPath 返回生效的监视程序：优先 monitor_path；为空且启动程序是 exe 时回落启动程序。
+func effectiveMonitorPath(cfg database.LaunchConfig) string {
+	if path := strings.TrimSpace(cfg.MonitorPath); path != "" {
+		return path
+	}
+	if strings.EqualFold(filepath.Ext(cfg.LaunchPath), ".exe") {
+		return strings.TrimSpace(cfg.LaunchPath)
+	}
+	return ""
+}
+
+// effectiveLaunchTarget 返回生效的启动程序：优先 launch_path；为空时回落监视程序。
+func effectiveLaunchTarget(cfg database.LaunchConfig, monitorPath string) string {
+	if path := strings.TrimSpace(cfg.LaunchPath); path != "" {
+		return path
+	}
+	return strings.TrimSpace(monitorPath)
+}
+
+// normalizeExistingFile 把入参路径转成绝对路径，并校验它确实是一个存在的文件。
+// 注意：必须存绝对路径；启动进程时工作目录是程序所在目录，相对路径换上下文就失效。
+func normalizeExistingFile(raw, label string) (string, error) {
 	path := strings.TrimSpace(raw)
 	if path == "" {
-		return "", errors.New("游戏位置为空")
+		return "", nil
 	}
-
 	abs, err := filepath.Abs(path)
 	if err != nil {
-		return "", fmt.Errorf("解析游戏路径 %q 失败: %w", path, err)
+		return "", fmt.Errorf("解析%s路径 %q 失败: %w", label, path, err)
 	}
 	abs = filepath.Clean(abs)
-
 	info, err := os.Stat(abs)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return "", fmt.Errorf("游戏程序不存在: %s", abs)
+			return "", fmt.Errorf("%s不存在: %s", label, abs)
 		}
-		return "", fmt.Errorf("无法访问游戏程序 %s: %w", abs, err)
+		return "", fmt.Errorf("无法访问%s %s: %w", label, abs, err)
 	}
 	if info.IsDir() {
-		return "", fmt.Errorf("选中的是文件夹，请选择游戏程序本身（.exe）: %s", abs)
+		return "", fmt.Errorf("选中的是文件夹，请选择%s文件本身: %s", label, abs)
 	}
 	return abs, nil
+}
+
+// normalizeMonitorPath 校验监视程序：空串表示清空；非空必须是存在的 .exe 文件。
+func normalizeMonitorPath(raw string) (string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return "", errors.New("监视程序为空")
+	}
+	abs, err := normalizeExistingFile(raw, "监视程序")
+	if err != nil || abs == "" {
+		return abs, err
+	}
+	if !strings.EqualFold(filepath.Ext(abs), ".exe") {
+		return "", fmt.Errorf("监视程序必须是 .exe 文件: %s", abs)
+	}
+	return abs, nil
+}
+
+// normalizeLaunchPath 校验启动程序：空串表示清空；非空必须是存在的文件（exe / bat / cmd / lnk / ps1 等）。
+func normalizeLaunchPath(raw string) (string, error) {
+	return normalizeExistingFile(raw, "启动程序")
+}
+
+// normalizeScriptPath 校验启动前 / 退出后脚本：空串表示清空；非空必须是存在的 .bat / .cmd / .ps1 文件。
+func normalizeScriptPath(raw, label string) (string, error) {
+	abs, err := normalizeExistingFile(raw, label)
+	if err != nil || abs == "" {
+		return abs, err
+	}
+	switch strings.ToLower(filepath.Ext(abs)) {
+	case ".bat", ".cmd", ".ps1":
+		return abs, nil
+	default:
+		return "", fmt.Errorf("%s只支持 .bat / .cmd / .ps1 文件: %s", label, abs)
+	}
 }
 
 // gameFileExists 判断记下的位置此刻是否仍是一个存在的文件。

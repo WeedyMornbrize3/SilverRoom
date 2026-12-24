@@ -12,7 +12,7 @@ import "time"
 // 独立成表而不是 library_works 的一列：
 //   - 一个游戏可能有多处存档（本地 _Data / Documents / AppData / 公司名目录…），
 //     还需要标记默认、手动增删；单列存不下多候选。
-//   - 与 game_path 同样的生命周期：作品删掉时一起删，改 source/work_id 时一起迁移。
+//   - 与 monitor_path 同样的生命周期：作品删掉时一起删，改 source/work_id 时一起迁移。
 //
 // Kind 取值：local / unity / godot / appdata / documents / mygames / manual（见 internal/service/save/detect.go）。
 // Exists 不进库：每次列出时现场 os.Stat 判断，避免把文件夹被删的状态存成脏数据。

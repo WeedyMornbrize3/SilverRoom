@@ -37,7 +37,7 @@ const (
 //
 //   - LaunchModeSteam：跑 steam://rungameid/<appid>，由 Steam 客户端拉起游戏
 //     （只有 steam 来源才有意义，steam 来源**默认**用它）；
-//   - LaunchModeExe：直接跑本机记录的游戏程序（game_path），其它来源默认用它。
+//   - LaunchModeExe：直接跑本机记录的启动程序（launch_path，空 = 监视程序 monitor_path），其它来源默认用它。
 //
 // 空串 = 还没选过，按来源取默认值（见 internal/service/game/game_service.go 的 resolveLaunchMode）。
 const (
@@ -101,12 +101,13 @@ func NormalizePlayStatus(status string) string {
 // 新列一律**追加在末尾**，这样 diff 最小、也不会有人改乱既有的对齐。
 const workColumns = `source, work_id, name, maker, maker_id, series, series_id,
 	work_type, age_rating, release_date, cover_url, source_url, raw_json, fetched_at,
-	cover_dir, cover_path, cover_abs_path, cover_bytes, cover_suffix, game_path, game_folder, launch_mode,
+	cover_dir, cover_path, cover_abs_path, cover_bytes, cover_suffix, game_folder, launch_mode,
 	play_status, hero_dir, hero_path, hero_abs_path, hero_bytes, hero_suffix, hero_url,
 	quit_game_time_stamp, last_launch_at, play_time_total_seconds,
 	web_rating, web_rating_count, user_rating,
 	created_at, updated_at,
-	web_rating_checked_day`
+	web_rating_checked_day,
+	monitor_path, launch_path, launch_args, run_as_admin, pre_launch_script, post_exit_script`
 
 // normalizeSource 统一来源标识：空值一律当 dlsite（历史数据/老调用都只可能是它）。
 func normalizeSource(source string) string {
@@ -154,9 +155,14 @@ func (s *SQLiteService) ensureLibraryTables(ctx context.Context) error {
 			cover_abs_path TEXT DEFAULT '',
 			cover_bytes INTEGER DEFAULT 0,
 			cover_suffix TEXT DEFAULT '',
-			game_path TEXT DEFAULT '',
 			game_folder TEXT DEFAULT '',
 			launch_mode TEXT DEFAULT '',
+			monitor_path TEXT DEFAULT '',
+			launch_path TEXT DEFAULT '',
+			launch_args TEXT DEFAULT '',
+			run_as_admin INTEGER DEFAULT 0,
+			pre_launch_script TEXT DEFAULT '',
+			post_exit_script TEXT DEFAULT '',
 			play_status TEXT DEFAULT 'wishlist',
 			hero_dir TEXT DEFAULT '',
 			hero_path TEXT DEFAULT '',
@@ -256,11 +262,22 @@ func (s *SQLiteService) ensureLibraryTables(ctx context.Context) error {
 		}
 	}
 
-	// 旧库文件里 library_works 可能缺后补的列（game_path、launch_mode、hero_*、游玩统计三列、评分、play_status 等）。
+	// 旧库文件里 library_works 可能缺后补的列（launch_mode、hero_*、游玩统计三列、评分、play_status 等）。
 	// CREATE TABLE IF NOT EXISTS 不会补列，所以这里显式迁移一次：
 	// 一条 PRAGMA 查清现有列，只 ALTER 缺的那几列（每次读写都要走，别做成一列一次）。
-	if err := s.ensureLibraryWorkColumns(ctx, libraryWorkColumns); err != nil {
+	existing, added, err := s.ensureLibraryWorkColumns(ctx, libraryWorkColumns)
+	if err != nil {
 		return err
+	}
+	// 旧库的 game_path 语义搬进 monitor_path；只在本次刚补上 monitor_path 且旧列存在时执行一次。
+	if _, ok := added["monitor_path"]; ok {
+		if _, legacy := existing["game_path"]; legacy {
+			if err := s.Execute(ctx,
+				`UPDATE library_works SET monitor_path = game_path
+				 WHERE TRIM(COALESCE(monitor_path, '')) = '' AND TRIM(COALESCE(game_path, '')) != ''`); err != nil {
+				return fmt.Errorf("迁移旧游戏路径失败: %w", err)
+			}
+		}
 	}
 	return s.ensureCollectionTables(ctx)
 }
@@ -274,9 +291,14 @@ type libraryColumn struct {
 // libraryWorkColumns 是 library_works 需要补列的列清单（幂等）。
 // 加新列时：这里的 ddl、上面的 CREATE TABLE、workColumns、rowToLibraryWork 四处一起改。
 var libraryWorkColumns = []libraryColumn{
-	{"game_path", `ALTER TABLE library_works ADD COLUMN game_path TEXT DEFAULT ''`},
 	{"game_folder", `ALTER TABLE library_works ADD COLUMN game_folder TEXT DEFAULT ''`},
 	{"launch_mode", `ALTER TABLE library_works ADD COLUMN launch_mode TEXT DEFAULT ''`},
+	{"monitor_path", `ALTER TABLE library_works ADD COLUMN monitor_path TEXT DEFAULT ''`},
+	{"launch_path", `ALTER TABLE library_works ADD COLUMN launch_path TEXT DEFAULT ''`},
+	{"launch_args", `ALTER TABLE library_works ADD COLUMN launch_args TEXT DEFAULT ''`},
+	{"run_as_admin", `ALTER TABLE library_works ADD COLUMN run_as_admin INTEGER DEFAULT 0`},
+	{"pre_launch_script", `ALTER TABLE library_works ADD COLUMN pre_launch_script TEXT DEFAULT ''`},
+	{"post_exit_script", `ALTER TABLE library_works ADD COLUMN post_exit_script TEXT DEFAULT ''`},
 	{"hero_dir", `ALTER TABLE library_works ADD COLUMN hero_dir TEXT DEFAULT ''`},
 	{"hero_path", `ALTER TABLE library_works ADD COLUMN hero_path TEXT DEFAULT ''`},
 	{"hero_abs_path", `ALTER TABLE library_works ADD COLUMN hero_abs_path TEXT DEFAULT ''`},
@@ -306,18 +328,19 @@ var libraryWorkColumns = []libraryColumn{
 // 既脆弱又吵；PRAGMA table_info 是一次极快的内存查询，先把事实问清楚更稳。
 // 并发首次读写时两个 goroutine 可能都判断"缺列"、都去 ALTER，后一个会报
 // duplicate column —— 这种竞争按已存在处理即可。
-func (s *SQLiteService) ensureLibraryWorkColumns(ctx context.Context, columns []libraryColumn) error {
+func (s *SQLiteService) ensureLibraryWorkColumns(ctx context.Context, columns []libraryColumn) (map[string]struct{}, map[string]struct{}, error) {
 	if s == nil || s.DB == nil {
-		return fmt.Errorf("数据库未就绪")
+		return nil, nil, fmt.Errorf("数据库未就绪")
 	}
 	rows, err := s.Query(ctx, `PRAGMA table_info(library_works)`)
 	if err != nil {
-		return fmt.Errorf("读取游戏库表结构失败: %w", err)
+		return nil, nil, fmt.Errorf("读取游戏库表结构失败: %w", err)
 	}
 	existing := make(map[string]struct{}, len(rows))
 	for _, row := range rows {
 		existing[textOf(row["name"])] = struct{}{}
 	}
+	added := make(map[string]struct{})
 	for _, column := range columns {
 		if _, ok := existing[column.name]; ok {
 			continue
@@ -327,10 +350,11 @@ func (s *SQLiteService) ensureLibraryWorkColumns(ctx context.Context, columns []
 			if strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
 				continue
 			}
-			return fmt.Errorf("为游戏库表添加 %s 列失败: %w", column.name, err)
+			return existing, added, fmt.Errorf("为游戏库表添加 %s 列失败: %w", column.name, err)
 		}
+		added[column.name] = struct{}{}
 	}
-	return nil
+	return existing, added, nil
 }
 
 // FindLibraryWork 按（来源, 编号）查一条。
@@ -553,7 +577,7 @@ func (s *SQLiteService) DeleteLibraryWork(ctx context.Context, source, workID st
 // 同时把同一作品的子表（封面记录 / 游玩日桶 / 游玩会话 / 用户标签 / 标签编辑标记）迁移到新键。
 //
 // 元数据列用 w 的最新值覆盖；**用户数据列保持原值**：
-// cover_* / hero_* / game_path / launch_mode / play_status / quit_game_time_stamp /
+// cover_* / hero_* / monitor_path / launch_path / launch_mode / play_status / quit_game_time_stamp /
 // last_launch_at / play_time_total_seconds / user_rating / created_at。
 // 整个过程在一个事务里；目标键已存在时返回错误（调用方需先删除冲突记录）。
 func (s *SQLiteService) ChangeLibraryWorkIdentity(ctx context.Context, oldSource, oldWorkID, newSource, newWorkID string, w *model.LibraryWork) error {
@@ -709,19 +733,34 @@ func (s *SQLiteService) ListCoverFiles(ctx context.Context, source, workID strin
 	return files, nil
 }
 
-// ===== 游戏启动位置 =====
+// ===== 游戏启动与监视位置 =====
 //
-// 位置就是 library_works 上的一列 game_path（不单开表）：一个库记录对应一个本机
-// 游戏程序，生命周期和这条记录绑在一起 —— 删库记录时自动消失，重新抓元数据时
-// 不会被 Upsert 覆盖（ON CONFLICT 的 SET 里刻意不含 game_path）。
+// 位置是 library_works 上的一组列（不单开表）：一个库记录对应一份启动配置，
+// 生命周期和这条记录绑在一起 —— 删库记录时自动消失，重新抓元数据时不会被 Upsert 覆盖。
+//   - monitor_path：监视程序（.exe），用于运行状态、计时与截图提醒；
+//   - launch_path：启动程序（exe / bat / cmd / lnk），空 = 与 monitor_path 相同；
+//   - launch_args：可选启动参数；run_as_admin：是否以管理员身份启动；
+//   - pre_launch_script / post_exit_script：可选启动前 / 退出后脚本。
 //
-// 旧库文件没有这一列，由 ensureLibraryWorkColumns 补齐。
+// 旧库文件没有这些列，由 ensureLibraryWorkColumns 补齐；旧 game_path 迁移到 monitor_path。
 
-// GetGamePath 读一个作品的游戏启动位置；没有记录/还没设置时返回空串 + nil。
+// LaunchConfig 是一个作品的启动与监视配置。
+type LaunchConfig struct {
+	WorkID          string `json:"workId"`
+	Mode            string `json:"mode"`
+	LaunchPath      string `json:"launchPath"`
+	LaunchArgs      string `json:"launchArgs"`
+	MonitorPath     string `json:"monitorPath"`
+	RunAsAdmin      bool   `json:"runAsAdmin"`
+	PreLaunchScript string `json:"preLaunchScript"`
+	PostExitScript  string `json:"postExitScript"`
+}
+
+// GetMonitorPath 读一个作品的监视程序位置；没有记录/还没设置时返回空串 + nil。
 //
 // 「没有设置」是正常状态（老库作品、只入了元数据还没指定程序），不是错误 ——
 // 前端据此决定第一次点「游戏启动」时要不要弹系统文件框让用户选 exe。
-func (s *SQLiteService) GetGamePath(ctx context.Context, source, workID string) (string, error) {
+func (s *SQLiteService) GetMonitorPath(ctx context.Context, source, workID string) (string, error) {
 	if s == nil || s.DB == nil {
 		return "", nil
 	}
@@ -734,32 +773,32 @@ func (s *SQLiteService) GetGamePath(ctx context.Context, source, workID string) 
 	}
 
 	rows, err := s.Query(ctx,
-		`SELECT game_path FROM library_works WHERE source = ? AND work_id = ?`,
+		`SELECT monitor_path FROM library_works WHERE source = ? AND work_id = ?`,
 		normalizeSource(source), workID)
 	if err != nil {
-		return "", fmt.Errorf("查询游戏位置失败: %w", err)
+		return "", fmt.Errorf("查询监视程序失败: %w", err)
 	}
 	if len(rows) == 0 {
 		return "", nil
 	}
-	return strings.TrimSpace(textOf(rows[0]["game_path"])), nil
+	return strings.TrimSpace(textOf(rows[0]["monitor_path"])), nil
 }
 
-// SetGamePath 写入/更新一个作品的游戏启动位置（幂等：重复设置就是覆盖那一格）。
+// SetMonitorPath 写入/更新一个作品的监视程序位置（幂等：重复设置就是覆盖那一格）。
 //
 // 只更新**已在游戏库里**的作品：库里没有这条记录时报错，而不是顺手插一条
 // 只有路径的空壳（那会让游戏库网格里冒出一个没有名字/封面的作品）。
-func (s *SQLiteService) SetGamePath(ctx context.Context, source, workID, path string) error {
+func (s *SQLiteService) SetMonitorPath(ctx context.Context, source, workID, path string) error {
 	if s == nil || s.DB == nil {
 		return fmt.Errorf("数据库未就绪")
 	}
 	workID = normalizeWorkID(workID)
 	path = strings.TrimSpace(path)
 	if workID == "" {
-		return fmt.Errorf("work_id 为空，无法记录游戏位置")
+		return fmt.Errorf("work_id 为空，无法记录监视程序")
 	}
 	if path == "" {
-		return fmt.Errorf("游戏位置为空")
+		return fmt.Errorf("监视程序为空")
 	}
 	source = normalizeSource(source)
 	if err := s.ensureLibraryTables(ctx); err != nil {
@@ -770,14 +809,88 @@ func (s *SQLiteService) SetGamePath(ctx context.Context, source, workID, path st
 		return err
 	}
 	if row == nil {
-		return fmt.Errorf("作品 %s 不在游戏库中，无法记录启动位置（请先入库）", workID)
+		return fmt.Errorf("作品 %s 不在游戏库中，无法记录监视程序（请先入库）", workID)
 	}
 
 	if err := s.Execute(ctx,
-		`UPDATE library_works SET game_path = ?, updated_at = CURRENT_TIMESTAMP
+		`UPDATE library_works SET monitor_path = ?, updated_at = CURRENT_TIMESTAMP
 		 WHERE source = ? AND work_id = ?`,
 		path, source, workID); err != nil {
-		return fmt.Errorf("记录游戏位置失败: %w", err)
+		return fmt.Errorf("记录监视程序失败: %w", err)
+	}
+	return nil
+}
+
+// GetLaunchConfig 读一个作品的启动配置；没有记录/未设置时返回零值（WorkID 为归一化编号）。
+func (s *SQLiteService) GetLaunchConfig(ctx context.Context, source, workID string) (LaunchConfig, error) {
+	workID = normalizeWorkID(workID)
+	cfg := LaunchConfig{WorkID: workID}
+	if s == nil || s.DB == nil || workID == "" {
+		return cfg, nil
+	}
+	if err := s.ensureLibraryTables(ctx); err != nil {
+		return cfg, err
+	}
+	rows, err := s.Query(ctx,
+		`SELECT launch_mode, launch_path, launch_args, monitor_path, run_as_admin,
+		        pre_launch_script, post_exit_script
+		 FROM library_works WHERE source = ? AND work_id = ?`,
+		normalizeSource(source), workID)
+	if err != nil {
+		return cfg, fmt.Errorf("查询启动配置失败: %w", err)
+	}
+	if len(rows) == 0 {
+		return cfg, nil
+	}
+	row := rows[0]
+	cfg.Mode = strings.ToLower(strings.TrimSpace(textOf(row["launch_mode"])))
+	cfg.LaunchPath = strings.TrimSpace(textOf(row["launch_path"]))
+	cfg.LaunchArgs = strings.TrimSpace(textOf(row["launch_args"]))
+	cfg.MonitorPath = strings.TrimSpace(textOf(row["monitor_path"]))
+	cfg.RunAsAdmin = intOf(row["run_as_admin"]) != 0
+	cfg.PreLaunchScript = strings.TrimSpace(textOf(row["pre_launch_script"]))
+	cfg.PostExitScript = strings.TrimSpace(textOf(row["post_exit_script"]))
+	return cfg, nil
+}
+
+// SetLaunchConfig 覆盖写入一个作品的启动配置；只更新已在游戏库里的作品。
+func (s *SQLiteService) SetLaunchConfig(ctx context.Context, source, workID string, cfg LaunchConfig) error {
+	if s == nil || s.DB == nil {
+		return fmt.Errorf("数据库未就绪")
+	}
+	workID = normalizeWorkID(workID)
+	if workID == "" {
+		return fmt.Errorf("work_id 为空，无法记录启动配置")
+	}
+	mode := strings.ToLower(strings.TrimSpace(cfg.Mode))
+	if mode != "" && mode != LaunchModeSteam && mode != LaunchModeExe {
+		return fmt.Errorf("不支持的启动方式: %q（只能是 steam / exe / 空）", cfg.Mode)
+	}
+	source = normalizeSource(source)
+	if err := s.ensureLibraryTables(ctx); err != nil {
+		return err
+	}
+	row, err := s.FindLibraryWork(ctx, source, workID)
+	if err != nil {
+		return err
+	}
+	if row == nil {
+		return fmt.Errorf("作品 %s 不在游戏库中，无法记录启动配置（请先入库）", workID)
+	}
+	runAsAdmin := 0
+	if cfg.RunAsAdmin {
+		runAsAdmin = 1
+	}
+	if err := s.Execute(ctx,
+		`UPDATE library_works
+		 SET launch_mode = ?, launch_path = ?, launch_args = ?, monitor_path = ?,
+		     run_as_admin = ?, pre_launch_script = ?, post_exit_script = ?, updated_at = CURRENT_TIMESTAMP
+		 WHERE source = ? AND work_id = ?`,
+		mode, strings.TrimSpace(cfg.LaunchPath), strings.TrimSpace(cfg.LaunchArgs),
+		strings.TrimSpace(cfg.MonitorPath), runAsAdmin,
+		strings.TrimSpace(cfg.PreLaunchScript), strings.TrimSpace(cfg.PostExitScript),
+		source, workID); err != nil {
+		return fmt.Errorf("记录启动配置失败: %w", err)
 	}
 	return nil
 }
@@ -807,7 +920,7 @@ func (s *SQLiteService) GetGameFolder(ctx context.Context, source, workID string
 	return strings.TrimSpace(textOf(rows[0]["game_folder"])), nil
 }
 
-// SetGameFolder 写入/更新一个作品的游戏安装目录（只更新已在库里的作品，口径同 SetGamePath）。
+// SetGameFolder 写入/更新一个作品的游戏安装目录（只更新已在库里的作品，口径同 SetMonitorPath）。
 func (s *SQLiteService) SetGameFolder(ctx context.Context, source, workID, folder string) error {
 	if s == nil || s.DB == nil {
 		return fmt.Errorf("数据库未就绪")
@@ -842,7 +955,7 @@ func (s *SQLiteService) SetGameFolder(ctx context.Context, source, workID, folde
 
 // ===== 游戏启动方式 =====
 //
-// launch_mode 和 game_path 同表同生命周期：空 = 没选过，按来源取默认值
+// launch_mode 和 monitor_path / launch_path 同表同生命周期：空 = 没选过，按来源取默认值
 // （steam 源默认走 steam://rungameid，其它源默认跑本地 exe）。
 
 // GetLaunchMode 读一个作品的启动方式；没选过时返回空串 + nil（不是错误）。
@@ -872,7 +985,7 @@ func (s *SQLiteService) GetLaunchMode(ctx context.Context, source, workID string
 
 // SetLaunchMode 写入/更新一个作品的启动方式（mode 只接受 steam / exe / 空串）。
 //
-// 与 SetGamePath 一样只更新**已在游戏库里**的作品：库里没有这条记录时报错，
+// 与 SetMonitorPath 一样只更新**已在游戏库里**的作品：库里没有这条记录时报错，
 // 不顺手插一条只有启动方式的空壳。
 func (s *SQLiteService) SetLaunchMode(ctx context.Context, source, workID, mode string) error {
 	if s == nil || s.DB == nil {
@@ -934,7 +1047,7 @@ func (s *SQLiteService) GetPlayStatus(ctx context.Context, source, workID string
 
 // SetPlayStatus 写一个作品的游玩状态（hero 右上角那颗胶囊点选后调用）。
 //
-// 与 SetLaunchMode / SetGamePath 同一条原则：只更新**已在游戏库里**的作品，
+// 与 SetLaunchMode / SetMonitorPath 同一条原则：只更新**已在游戏库里**的作品，
 // 库里没有就报错 —— 不顺手插一条只有状态的空壳记录（前端也按"未入库不显示胶囊"挡掉）。
 // 非法取值不报错而是归一化成「想玩」（NormalizePlayStatus 的语义，见那里注释）。
 func (s *SQLiteService) SetPlayStatus(ctx context.Context, source, workID, status string) (string, error) {
@@ -1133,7 +1246,7 @@ func NormalizeUserRating(value float64) float64 {
 
 // SetUserRating 写一个作品的**用户自定义评价**（0 = 清空评价）。
 //
-// 与 SetPlayStatus / SetGamePath 同一条原则：只更新**已在游戏库里**的作品，
+// 与 SetPlayStatus / SetMonitorPath 同一条原则：只更新**已在游戏库里**的作品，
 // 库里没有就报错 —— 用户评价跟着库记录走，不凭空造空壳行。
 // 返回归一化后的分值（前端据此校正星星）。
 func (s *SQLiteService) SetUserRating(ctx context.Context, source, workID string, rating float64) (float64, error) {
@@ -1168,7 +1281,7 @@ func (s *SQLiteService) SetUserRating(ctx context.Context, source, workID string
 
 // ===== 游玩统计（quitGameTimeStamp / lastLaunchAt / playTimeTotalSeconds）=====
 //
-// 三列都在 library_works 上（与 game_path / launch_mode 同一个思路：生命周期跟着
+// 三列都在 library_works 上（与 monitor_path / launch_mode 同一个思路：生命周期跟着
 // 库记录走，Upsert 刷新元数据不会碰它们）。日桶另起 work_play_time。
 //
 // 语义：
@@ -1409,35 +1522,40 @@ func (s *SQLiteService) ClearWorkHeroImage(ctx context.Context, source, workID s
 // 但可空列可能是 nil，所以逐列做安全取值（直接类型断言会在空列上 panic）。
 func rowToLibraryWork(row map[string]interface{}) model.LibraryWork {
 	return model.LibraryWork{
-		Source:       textOf(row["source"]),
-		WorkID:       textOf(row["work_id"]),
-		Name:         textOf(row["name"]),
-		Maker:        textOf(row["maker"]),
-		MakerID:      textOf(row["maker_id"]),
-		Series:       textOf(row["series"]),
-		SeriesID:     textOf(row["series_id"]),
-		WorkType:     textOf(row["work_type"]),
-		AgeRating:    textOf(row["age_rating"]),
-		ReleaseDate:  textOf(row["release_date"]),
-		CoverURL:     textOf(row["cover_url"]),
-		SourceURL:    textOf(row["source_url"]),
-		RawJSON:      textOf(row["raw_json"]),
-		FetchedAt:    textOf(row["fetched_at"]),
-		CoverDir:     textOf(row["cover_dir"]),
-		CoverPath:    textOf(row["cover_path"]),
-		CoverAbsPath: textOf(row["cover_abs_path"]),
-		CoverBytes:   intOf(row["cover_bytes"]),
-		CoverSuffix:  textOf(row["cover_suffix"]),
-		GamePath:     textOf(row["game_path"]),
-		GameFolder:   textOf(row["game_folder"]),
-		LaunchMode:   strings.ToLower(strings.TrimSpace(textOf(row["launch_mode"]))),
-		PlayStatus:   NormalizePlayStatus(textOf(row["play_status"])),
-		HeroDir:      textOf(row["hero_dir"]),
-		HeroPath:     textOf(row["hero_path"]),
-		HeroAbsPath:  textOf(row["hero_abs_path"]),
-		HeroBytes:    intOf(row["hero_bytes"]),
-		HeroSuffix:   textOf(row["hero_suffix"]),
-		HeroURL:      textOf(row["hero_url"]),
+		Source:          textOf(row["source"]),
+		WorkID:          textOf(row["work_id"]),
+		Name:            textOf(row["name"]),
+		Maker:           textOf(row["maker"]),
+		MakerID:         textOf(row["maker_id"]),
+		Series:          textOf(row["series"]),
+		SeriesID:        textOf(row["series_id"]),
+		WorkType:        textOf(row["work_type"]),
+		AgeRating:       textOf(row["age_rating"]),
+		ReleaseDate:     textOf(row["release_date"]),
+		CoverURL:        textOf(row["cover_url"]),
+		SourceURL:       textOf(row["source_url"]),
+		RawJSON:         textOf(row["raw_json"]),
+		FetchedAt:       textOf(row["fetched_at"]),
+		CoverDir:        textOf(row["cover_dir"]),
+		CoverPath:       textOf(row["cover_path"]),
+		CoverAbsPath:    textOf(row["cover_abs_path"]),
+		CoverBytes:      intOf(row["cover_bytes"]),
+		CoverSuffix:     textOf(row["cover_suffix"]),
+		MonitorPath:     textOf(row["monitor_path"]),
+		GameFolder:      textOf(row["game_folder"]),
+		LaunchMode:      strings.ToLower(strings.TrimSpace(textOf(row["launch_mode"]))),
+		LaunchPath:      textOf(row["launch_path"]),
+		LaunchArgs:      textOf(row["launch_args"]),
+		RunAsAdmin:      intOf(row["run_as_admin"]) != 0,
+		PreLaunchScript: textOf(row["pre_launch_script"]),
+		PostExitScript:  textOf(row["post_exit_script"]),
+		PlayStatus:      NormalizePlayStatus(textOf(row["play_status"])),
+		HeroDir:         textOf(row["hero_dir"]),
+		HeroPath:        textOf(row["hero_path"]),
+		HeroAbsPath:     textOf(row["hero_abs_path"]),
+		HeroBytes:       intOf(row["hero_bytes"]),
+		HeroSuffix:      textOf(row["hero_suffix"]),
+		HeroURL:         textOf(row["hero_url"]),
 
 		QuitGameTimeStamp:    textOf(row["quit_game_time_stamp"]),
 		LastLaunchAt:         textOf(row["last_launch_at"]),

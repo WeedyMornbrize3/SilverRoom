@@ -63,19 +63,16 @@ import { computed, h } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { NCollapseTransition, NButton, NMenu, type MenuNodeProps, type MenuOption } from 'naive-ui'
 import { useSidebarStore } from '../../stores/Sidebar'
+import { useLayoutStore } from '../../stores/layoutStore'
+import { getPageById, getPages } from '../../extensions/registry'
+import type { PageManifest } from '../../extensions/types'
 import SidebarBrand from './SidebarBrand.vue'
 
 const sidebarStore = useSidebarStore()
 const router = useRouter()
 const route = useRoute()
 
-interface MenuItem {
-  /** 路由路径直接当菜单 key：选中态 = 当前路由，不需要额外的映射表 */
-  path: string
-  label: string
-  /** UnoCSS 图标类名（presetIcons 构建期内联）；不用 emoji——跨平台渲染不一致，且没法跟主题色 */
-  icon: string
-}
+const layoutStore = useLayoutStore()
 
 /** 图标尺寸：同时喂给 n-menu 的 icon-size / collapsed-icon-size（折叠态靠它居中） */
 const ICON_SIZE = 20
@@ -88,21 +85,28 @@ const MENU_COLLAPSED_WIDTH = 56
 /** 展开态项左内边距：8px 容器内边距 + 12px */
 const MENU_INDENT = 12
 
-// 上导航菜单项（从上到下排列）
-// 注意：**作品库（/works）刻意不放进侧栏** —— 它只从游戏库点封面进入
-// （见 frontend/src/views/LibraryPage.vue 的 openWork），免得导航里出现两个"库"让人分不清。
-const menuItemsUp: MenuOption[] = [
-  { path: '/', label: '首页', icon: 'i-lucide-house' },
-  { path: '/library', label: '游戏库', icon: 'i-lucide-gamepad-2' },
-  // 数据分析：柱状图图标，与「游戏库」图标同档（20px icon-md）
-  { path: '/stats', label: '数据分析', icon: 'i-lucide-chart-column' },
-  { path: '/todo', label: 'TODO', icon: 'i-lucide-list-todo' },
-].map(toMenuOption)
+/**
+ * 可见页面（按布局表顺序）：侧栏菜单与文字映射都由页面注册表 + 布局偏好生成，
+ * 隐藏的页面只在布局设置里出现。
+ */
+const visiblePages = computed<PageManifest[]>(() =>
+  layoutStore.navOrder
+    .map((id) => getPageById(id))
+    .filter(
+      (page): page is PageManifest =>
+        Boolean(page) && page!.nav !== 'hidden' && !layoutStore.isHidden('nav', page!.id),
+    ),
+)
 
-// 下导航菜单项（沉在底部）
-const menuItemsDown: MenuOption[] = [
-  { path: '/settings', label: '设置', icon: 'i-lucide-settings' },
-].map(toMenuOption)
+/** 上导航菜单项（主页面，按用户顺序） */
+const menuItemsUp = computed<MenuOption[]>(() =>
+  visiblePages.value.filter((page) => page.nav === 'main').map(toMenuOption),
+)
+
+/** 下导航菜单项（沉在底部，如设置） */
+const menuItemsDown = computed<MenuOption[]>(() =>
+  visiblePages.value.filter((page) => page.nav === 'bottom').map(toMenuOption),
+)
 
 /**
  * MenuItem → n-menu 的 option。
@@ -118,11 +122,11 @@ const menuItemsDown: MenuOption[] = [
  * icon 用渲染函数而不是内置图标组件：项目图标是 UnoCSS 的 `i-lucide-*` 类（构建期内联成
  * data URI），图标盒子（宽高 / 字号 / 右外边距）由 naive 的 `.n-menu-item-content__icon` 负责。
  */
-function toMenuOption(item: MenuItem): MenuOption {
+function toMenuOption(page: PageManifest): MenuOption {
   return {
-    key: item.path,
+    key: page.path,
     // 不写 label（写了就会触发折叠态 tooltip）；显示文字由 renderLabel 统一渲染
-    icon: () => h('span', { class: item.icon, 'aria-hidden': 'true' }),
+    icon: () => h('span', { class: page.icon, 'aria-hidden': 'true' }),
   }
 }
 
@@ -152,15 +156,11 @@ const menuNodeProps = ((option: MenuOption) => ({
  * naive 的 `renderLabel(rawNode)` 拿到的是 option 原对象，所以直接用 `key → 文案` 映射查表：
  * 这样 option 里就能彻底不写 `label`（写了会触发折叠态 tooltip），文字仍然正常显示。
  */
-const MENU_LABELS = new Map<string, string>([
-  ['/', '首页'],
-  ['/library', '游戏库'],
-  ['/stats', '数据分析'],
-  ['/todo', 'TODO'],
-  ['/settings', '设置'],
-])
+const MENU_LABELS = computed(
+  () => new Map(getPages().filter((page) => page.nav !== 'hidden').map((page) => [page.path, page.title])),
+)
 
-const renderMenuLabel = (option: MenuOption) => MENU_LABELS.get(String(option.key)) ?? ''
+const renderMenuLabel = (option: MenuOption) => MENU_LABELS.value.get(String(option.key)) ?? ''
 
 /** 上下两个 n-menu 共用的 props（选中值、折叠配置、文字渲染、跳转回调） */
 const menuProps = computed(() => ({

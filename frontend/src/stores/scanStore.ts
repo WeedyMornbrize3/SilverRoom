@@ -483,7 +483,7 @@ export const useScanStore = defineStore('scan', () => {
           const saved = await libraryApi.storeIn(
             match.workId,
             {
-              gamePath: match.entry.origin === 'exe' ? (match.entry.path ?? '') : '',
+              monitorPath: match.entry.origin === 'exe' ? (match.entry.path ?? '') : '',
               gameFolder: match.entry.origin === 'folder' ? folder : '',
               gameFolderName: match.entry.origin === 'folder' ? folderBaseName(folder) || match.entry.name : '',
               supplements,
@@ -497,7 +497,7 @@ export const useScanStore = defineStore('scan', () => {
           match.cover = saved.coverUrl || match.cover
           match.info = describeWork(saved)
           stored += 1
-          if (!saved.gamePath) exeMissing += 1
+          if (!saved.monitorPath) exeMissing += 1
           if (saved.saveMissing) saveMissing += 1
         } catch (err) {
           failed += 1

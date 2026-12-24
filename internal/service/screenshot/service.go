@@ -472,6 +472,8 @@ func (s *ScreenshotService) handleHotkey() {
 			WorkID: result.WorkID,
 			Name:   filepath.Base(result.Path),
 		})
+		// 异步在游戏窗口内显示提醒；找不到窗口或独占全屏下静默跳过，不影响已保存的截图。
+		s.showSavedOSD(result.Source, result.WorkID)
 		return
 	}
 	if strings.TrimSpace(result.Message) != "" {

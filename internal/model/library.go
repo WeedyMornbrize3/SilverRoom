@@ -33,18 +33,25 @@ type LibraryWork struct {
 	CoverAbsPath string `json:"coverAbsPath,omitempty"`
 	CoverBytes   int64  `json:"coverBytes"`
 	CoverSuffix  string `json:"coverSuffix,omitempty"`
-	// GamePath 是这个作品在本机上的游戏程序（.exe）位置：游戏库的「游戏启动」用它。
-	// 与元数据同表但独立维护 —— 重新抓取/重新入库不会覆盖它，只有用户选程序或
-	// 扫描添加带路径入库时才写；空 = 还没设置。
-	GamePath string `json:"gamePath,omitempty"`
+	// MonitorPath 是监视程序（.exe）位置：运行状态、计时与截图提醒用它。
+	// 与元数据同表但独立维护 —— 重新抓取/重新入库不会覆盖它；空 = 还没设置。
+	MonitorPath string `json:"monitorPath,omitempty"`
 	// GameFolder 是游戏安装目录：扫描添加时带入的文件夹，或「存档 → 重新搜索」里选择的游戏安装文件夹。
-	// game_path 是递归找到的深层 exe 时，仅凭 exe 所在目录不一定能回到游戏根目录，所以单独记一份给本地存档扫描用。
-	// 与 GamePath 一样由独立 setter 维护，Upsert 不会覆盖它。
+	// monitor_path 是递归找到的深层 exe 时，仅凭 exe 所在目录不一定能回到游戏根目录，所以单独记一份给本地存档扫描用。
+	// 与 MonitorPath 一样由独立 setter 维护，Upsert 不会覆盖它。
 	GameFolder string `json:"gameFolder,omitempty"`
 	// LaunchMode 是启动方式：空 = 默认（Steam 源走 Steam URL，其它源直接跑游戏程序）；
 	// "steam" = steam://rungameid/<appid>；"exe" = 本地 exe。
-	// 与 GamePath 一样单独维护，Upsert 不会覆盖它。
+	// 与 MonitorPath 一样单独维护，Upsert 不会覆盖它。
 	LaunchMode string `json:"launchMode,omitempty"`
+	// LaunchPath 是启动程序（exe / bat / cmd / lnk）位置；空 = 直接启动 MonitorPath。
+	LaunchPath string `json:"launchPath,omitempty"`
+	// LaunchArgs 是可选启动参数；RunAsAdmin 表示以管理员身份启动。
+	LaunchArgs string `json:"launchArgs,omitempty"`
+	RunAsAdmin bool   `json:"runAsAdmin,omitempty"`
+	// PreLaunchScript / PostExitScript 是可选启动前 / 退出后脚本（bat / cmd / ps1）位置。
+	PreLaunchScript string `json:"preLaunchScript,omitempty"`
+	PostExitScript  string `json:"postExitScript,omitempty"`
 	// PlayStatus 是游玩状态：想玩 / 在玩 / 玩过 / 搁置 / 弃坑，
 	// 取值见 internal/database/library_repo.go 的 PlayStatus* 常量，界面在作品详情 hero 右上角。
 	// 注意：独立于标签（work_tags 由标签编辑器整份覆盖写），状态混进标签会在整理标签时被冲掉；

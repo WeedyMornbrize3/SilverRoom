@@ -520,7 +520,7 @@ async function launch() {
     if (result.missing && mode === 'exe') {
       const picked = await gameApi.pickExecutable(`选择「${target.name}」的游戏程序`)
       if (!picked) return // 用户取消：什么都不做，也不报错
-      await gameApi.setPath(target.workId, picked, source)
+      await gameApi.setMonitorPath(target.workId, picked, source)
       result = await gameApi.launch(target.workId, source)
     }
     if (!result.started) throw new Error(result.message || '启动失败')

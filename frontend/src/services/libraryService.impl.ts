@@ -110,7 +110,7 @@ export const libraryApi: LibraryApi = {
    * 搜索与打开详情（fetch）都只读不写，所以游戏库里只会出现"点过入库"的作品。
    *
    * options 描述入库时记录的启动位置来源：
-   *   - gamePath：按 exe 名扫到 / 手动搜索时用户选了程序 → 直接记录；
+   *   - monitorPath：按 exe 名扫到 / 手动搜索时用户选了程序 → 直接记录；
    *   - gameFolder + gameFolderName：按文件夹名扫到 → 后端进文件夹挑主程序；
    *   - 全空：手动搜索且用户取消选择 → 位置留空，第一次启动时再问。
    */
@@ -122,7 +122,7 @@ export const libraryApi: LibraryApi = {
     const result = await LibraryService.Store({
       workId,
       source,
-      gamePath: options.gamePath ?? '',
+      monitorPath: options.monitorPath ?? '',
       gameFolder: options.gameFolder ?? '',
       gameFolderName: options.gameFolderName ?? '',
       supplements: options.supplements ?? [],

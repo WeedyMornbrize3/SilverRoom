@@ -40,8 +40,8 @@ type DetectInput struct {
 	Name       string // 元数据里的作品名
 	Maker      string // 元数据里的开发商/社团（可能是 "A / B"）
 	RawJSON    string // library_works.raw_json（提取原名/英文名/开发商）
-	GamePath   string // 游戏 exe 路径（用所在目录当游戏安装目录）
-	GameFolder string // 已知的游戏安装目录（可选，优先于 GamePath）
+	MonitorPath   string // 游戏 exe 路径（用所在目录当游戏安装目录）
+	GameFolder string // 已知的游戏安装目录（可选，优先于 MonitorPath）
 }
 
 // DetectEnv 是探测用到的本机目录（测试里注入临时目录；生产用 DefaultDetectEnv）。
@@ -303,10 +303,10 @@ func collectNamesAndCompanies(input DetectInput) (names, companies []string) {
 	return names, companies
 }
 
-// resolveInstallFolder 找出游戏安装目录：优先显式 GameFolder/GamePath；Steam 源再按
+// resolveInstallFolder 找出游戏安装目录：优先显式 GameFolder/MonitorPath；Steam 源再按
 // appid 的 appmanifest 找，最后用游戏名匹配 Steam common 目录。
 func resolveInstallFolder(input DetectInput, names []string) (string, bool) {
-	// Steam 源：appmanifest 给的 installdir 才是游戏根目录（game_path 可能是
+	// Steam 源：appmanifest 给的 installdir 才是游戏根目录（monitor_path 可能是
 	// 递归找到的 Binaries\Win64\xxx.exe，直接用它的目录会错过根目录的 *_Data 等线索）。
 	if strings.EqualFold(strings.TrimSpace(input.Source), "steam") {
 		if folder, ok := scan.ResolveSteamAppFolder(input.WorkID); ok {
@@ -318,7 +318,7 @@ func resolveInstallFolder(input DetectInput, names []string) (string, bool) {
 			return filepath.Clean(folder), false
 		}
 	}
-	if path := strings.TrimSpace(input.GamePath); path != "" {
+	if path := strings.TrimSpace(input.MonitorPath); path != "" {
 		folder := climbToGameRoot(filepath.Dir(filepath.Clean(path)))
 		if info, err := os.Stat(folder); err == nil && info.IsDir() {
 			return folder, false
@@ -336,7 +336,7 @@ func resolveInstallFolder(input DetectInput, names []string) (string, bool) {
 }
 
 // nestedExeDirNames 是常见「主程序放在下一级」的目录名（Steam 递归找 exe 后，
-// game_path 的所在目录往往不是游戏根目录，需要往上退几层找本地存档线索）。
+// monitor_path 的所在目录往往不是游戏根目录，需要往上退几层找本地存档线索）。
 var nestedExeDirNames = map[string]struct{}{
 	"win64":    {},
 	"win32":    {},

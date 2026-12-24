@@ -12,7 +12,8 @@
 
 **SilverRoom**（原名 WeedyBox，远程仓库 `WeedyMornbrize3/WeedyBox`）：
 Wails v3 (Go) + Vue 3 + Pinia + UnoCSS + naive-ui + 本地 SQLite 的 Windows 桌面应用，
-功能域：`/todo` 待办、`/library` 游戏库、`/works` 作品详情、`/stats` 数据分析、`/settings` 设置、`/` 首页。
+功能域：`/` 首页（组件网格：最近游玩 / 日历时钟 / 应用启动时长热力图 / TODO）、`/library` 游戏库、`/works` 作品详情、`/stats` 数据分析、`/settings` 设置。
+TODO 不再有独立路由与侧栏入口，完整 TodoList 作为首页组件；页面路由由扩展点注册表（`frontend/src/extensions/`）生成。
 
 - Go 1.26+（`go.mod` 要求 1.26.0），Wails CLI `v3.1.0`
 - 前端 Vue 3.5 + Vue Router 4 + Pinia + UnoCSS 66 + naive-ui 2.45 + echarts 6 / vue-echarts 8 + vue-advanced-cropper 2.8
@@ -72,12 +73,15 @@ SilverRoom/
 main.ts / App.vue / router/index.ts
 layouts/MainLayout.vue          壳层（TitleBar + Sidebar + router-view；fullBleed 页 p-0）
 views/                          页面只排布：
-  HomePage / TodoPage / SettingPage / LibraryPage / WorksPage / StatsPage
-stores/                         Pinia 唯一状态层：App / Sidebar / Theme / autoHeightStore /
+  HomePage / SettingPage / LibraryPage / WorksPage / StatsPage
+stores/                         Pinia 唯一状态层：App / Sidebar / Theme / layoutStore / autoHeightStore /
                                 todoStore / metaStore / libraryStore / scanStore / statsStore / workPlayStatsStore
+extensions/                     扩展点注册表：types / registry / builtins（页面 / 首页组件 / 作品 tab / 设置分组）/
+                                pluginApi（registerPage·registerRoute / registerHomeWidget / registerWorkTab /
+                                registerSettingsSection / registerSourceMeta / registerThemePreset；外部插件加载暂未实现）
 services/                       唯一 Wails 入口：<domain>Service.ts 声明（类型 + XxxApi 接口 + 再导出）
                                 + <domain>Service.impl.ts 实现（todo / meta / library / scan / game / stats / save /
-                                screenshot / settings / windowService）；sources.ts = LIBRARY_SOURCES + sourceMeta/sourceLabelOf
+                                screenshot / settings / window / appRuntime）；sources.ts = LIBRARY_SOURCES + sourceMeta/sourceLabelOf
 composables/                    useLibraryFilter（筛选状态+算法+localStorage）、useLibrarySearch（1.5s 防抖/回车/清空同步）、
                                 useGameStatusPolling（5s 轮询）、useResizeObserver、useWorkPalette、useWorkHeroImage、useWorkInfo
 components/
@@ -86,16 +90,18 @@ components/
   meta/                         元数据通用积木：MetaSection / MetaSubsection / MetaKeyValueList / MetaEmptyState / MetaPager /
                                 MetaRatingStars / MetaTags / MetaTagEditor / MetaTextBlock / MetaSearchBar / MetaCandidateList /
                                 MetaCover / MetaRawJson / MetaSampleChips / MetaCoversPath
-  works/                        WorksPage 专用：WorkHero / WorkTopBar / WorkActions / WorkStatus / WorkPlayStats / WorkEditorForm /
+  home/                         HomeWidgetCard（卡片壳：拖拽手柄/菜单/缩放手柄）/ HomeClockCalendar / HomeHeatmap /
+                                HomeLibraryHeroWidget / HomeTodoWidget
+  works/                        WorksPage 专用：WorkHero / WorkTopBar / WorkActions / WorkStatus / WorkPlayStats / WorkLaunchSettings / WorkEditorForm /
                                 WorkDetails / WorkOverview / WorkVndbDetails / WorkSteamStats / WorkDownloadButton / WorkSavedNotice /
                                 WorkCoverFigure / WorkImageConfirmModal / WorkImageCropModal / WorkSubnav / WorkInfoSidebar / WorkInfoPanel
   library/                      LibraryHeroCarousel / LibraryToolbar / LibraryGrid / LibraryCard / LibraryBatchBar /
                                 LibraryAddGameModal / LibraryContextMenu / LibraryFilterDrawer / ScanPanel / TagFilterInput / FilterChipMultiGroup
   stats/                        StatsChart（唯一图表出口）/ StatsCard / StatsStatCell / StatsTimeAnalysisCard / StatsDayDurationCard /
-                                DayDurationChart / DayHeatmapChart / HourDistributionChart / WeekdayDurationChart /
+                                DayDurationChart / HourDistributionChart / WeekdayDurationChart /
                                 TagSharePieChart / WorkSharePieChart / TagWordCloud / WorkRankList / StatsSplitBar
   todo/                         TodoList / TodoInput / TodoItem / TodoStats / FilterBar / FilterChipGroup
-  settings/                     SettingsPage(壳) / SettingsSection / SettingsItem / ThemePalettePicker / ThemeModeSelector /
+  settings/                     SettingsPage(壳) / SettingsSection / SettingsItem / LayoutSettingsPanel / sections/（按分组拆出的组件）/ ThemePalettePicker / ThemeModeSelector /
                                 ThemeToggle / CloseActionSelect / LanguageSelect(占位) / TagLimitInput / CacheCleanup / VersionInfo
 utils/                          storage（localStorage 封装）、ripple（全站按钮波纹）、scrollFade（v-scroll-fade）、
                                 dropdownMenu（richOption + 富行渲染）、toast、color、clipboard、metaFormat、
@@ -111,7 +117,7 @@ styles/                         global.css（全局规则/动画/naive 覆盖）
 
 - **TodoService**：list / add / update / delete / toggle / reorder / stats（优先级已彻底删除，改为 sort_order 排序；序号 = 当前显示顺序）。
 - **LibraryService**：List（附封面 data URL）/ Fetch（缓存优先）/ Store（唯一写库）/ UpdateMeta（打补丁）/ Remove / RemoveMany /
-  SetGamePath / SetLaunchMode / SetUserRating / SetPlayStatus / GetFavorite·SetFavorite（空接口占位）/
+  SetMonitorPath / SetLaunchMode / SetUserRating / SetPlayStatus / GetFavorite·SetFavorite（空接口占位）/
   SetWorkImage·SetWorkImageData·RemoveWorkImage（换图/裁剪写 covers/、原图备份 `.orig`）/ WorkImageCropSource /
   PickImageFile / UpdateTags 等。
 - **MetaApiService**：fetch / search / multiSearch（流式：谁先返回先显示）/ fetchSteamStats / fetchVndb 等；
@@ -189,7 +195,7 @@ styles/                         global.css（全局规则/动画/naive 覆盖）
 
 - `fullBleed` 页面，`max-width` 无；整页滚动 `.work-scroll`（隐藏滚动条，`workpage` 容器）。
 - 布局：`WorkHero`（全幅 hero，平均色 → `--work-dyn-base/bg/card/border` 动态配色；左叠层信息 + 右 2:3 封面 260px；#actions 插槽放 `WorkTopBar` + 收藏占位按钮；右键菜单换/裁剪 hero）
-  → `WorkSubnav`（sticky 58px 下划线 tab：作品信息/游戏统计/编辑/截图；无迷你封面/无状态徽章）
+  → `WorkSubnav`（sticky 58px 下划线 tab：作品信息/游戏统计/启动设置/编辑/截图；顺序与显隐由布局偏好控制；无迷你封面/无状态徽章）
   → 截图 tab = `WorkScreenshots`（缩略图网格 + 灯箱：FLIP 放大 300ms / 关闭 240ms / 切图 180ms 淡入、← → 切换、Esc、删除二次确认、打开文件夹；数据来自 `screenshotService.ts`）
   → `.work-below`（info tab 为 300px 左栏 + 右主栏；其它 tab 单栏）：
     - `WorkInfoSidebar`（作品信息表 / 库与游玩 / 标签 / 同社团作品 / 制作信息 VNDB；sticky，超长内部滚）
@@ -199,14 +205,15 @@ styles/                         global.css（全局规则/动画/naive 覆盖）
 - 切 tab 保持滚动位置（记 scrollTop → nextTick + rAF 写回）；换作品时清动态配色/菜单状态并回顶。
 - 评分口径：`ratingStars` 0.5 粒度向上取整（Steam 好评率 /20 向上取整，或 webRating/raw rating）；hero 大评分优先用户评分（`userRating>0`，文案「我的评分」），否则网络评分。
 - 收藏：后端空接口 + 前端 service 封装 + hero 占位按钮（toast「收藏功能开发中」）。
-- 启动方式 `launch_mode: steam | exe`；运行状态 5s 轮询（`useGameStatusPolling`，enabled = meta.stored）。
+- 启动设置 tab（`WorkLaunchSettings`）：启动方式（Steam / 本地程序）、启动程序（exe/bat/cmd/lnk，空=跟随监视程序）、启动参数、监视程序（.exe，用于运行状态/计时/截图提醒）、以管理员身份运行、启动前/退出后脚本（.bat/.cmd/.ps1），整份保存走 `GameService.UpdateLaunchConfig`；顶部动作栏保留「选择/更换监视程序」快捷按钮。
+- 启动/监视字段：`launch_mode: steam | exe`、`launch_path`、`launch_args`、`monitor_path`（旧 `game_path` 迁移而来）、`run_as_admin`、`pre_launch_script`、`post_exit_script`；运行状态 5s 轮询（`useGameStatusPolling`，enabled = meta.stored）。
 - hero 抓图：后端 VNDB/Steam 只留第 1 张截图、DLsite 留封面+第一张预览图；hero 用后端的单张图，不轮播。
 
 ### /stats
 
 - 页面 `max-width 1280px` 整页滚动；`stats-body` 容器查询。卡片顺序：
   ① 游玩统计（工具条：SegmentedControl 本周/本月/今年/全部 + AppDatePicker(capsule) 区间 + SourceSelect(include-all) 来源 + 刷新）
-  ② 单日运行时长（StatsDayDurationCard：柱状/热力图切换）
+  ② 单日运行时长（StatsDayDurationCard：只有柱状图；热力图改到首页「应用启动时长」组件，数据来自 AppRuntimeService 统计的 SilverRoom 自身运行时长）
   ③ 标签分布 | 时长占比（左右 n-split，中间 StatsSplitBar；标签分布饼图/词云切换）
   ④ 时间运行分析 | 最长游戏时长排名（左右 n-split；左栏上下两张图同一张卡；排名每行 40×60 2:3 小封面、点击进 /works）
 - 总览格子：`StatsStatCell` + `utils/statsFormat.ts`（零值口径：全零「暂时没有游玩记录」、hour=0 只画 min、不足 1 分钟「不到 1 分」）；
@@ -216,11 +223,11 @@ styles/                         global.css（全局规则/动画/naive 覆盖）
 - 图表数据口径：日桶给时长（权威）、会话表给次数/时段；区间补洞后端做；split 用 px 默认 (hostWidth-1)/2、min/max 写死并夹 15%~85%。
 - 排名/标签分布为空时显示文字空态，不画空环图。
 
-### /todo
+### 首页 / TODO
 
-- 列表卡片 10px 圆角、整卡拖拽排序（sort_order + Reorder）、草稿 localStorage `todo-draft`、筛选面板开合 `todo-tool-panel`。
-- 优先级已彻底删除（后端字段/接口/DB 列）；序号 = 当前显示顺序（拖拽/筛选后对可见项从 1 编）/ 等宽淡色数字。
-- 筛选：完成状态（默认未完成）+ 时间（FilterChipGroup 单选组）。
+- 首页 2 列组件网格（`grid-auto-rows: 156px`，宽窗两列、窄窗 `@container home-page (max-width: 720px)` 回落单列但保留尺寸设置）：默认最近游玩（`LibraryHeroCarousel` 不带封面）/ 日历与时间 / 应用启动时长热力图 / TODO；卡片左上手柄拖拽换位、右下角按网格吸附改宽（1/2 列）高（1–4 行），布局存 `app_settings` 的 `ui.layout`。
+- TODO 组件复用完整 `TodoList`（hide-header），/todo 路由与 `TodoPage.vue` 已删除；数据仍在 todoStore / todos 表。
+- 应用启动时长：`AppRuntimeService`（`internal/service/appruntime`）在启动时开一条 `app_runtime_sessions`（unix 秒），每 30 秒心跳，关闭时结算；上次未结算记录用心跳时间收尾；`DayTotals(from,to)` 按本地日切分汇总。
 
 ---
 
@@ -271,5 +278,6 @@ styles/                         global.css（全局规则/动画/naive 覆盖）
 
 - 收藏真正功能（后端 GetFavorite/SetFavorite 仍是空接口）；VNDB 补缺只对带 VNDB supplement 的入库生效（老 Steam/DLsite 作品未自动补）。
 - `components/meta/` 里仍有几个仅被旧 /testing 调试页组合使用、当前无引用的积木（MetaRawJson / MetaSampleChips / MetaCoversPath 等），保留待重做浏览入口时复用。
-- `LanguageSelect.vue` 仅占位（未接 i18n）；`views/HomePage.vue` 仍是旧版引导页。
+- `LanguageSelect.vue` 仅占位（未接 i18n）。
+- 插件化：本版完成内部模块化与扩展点注册表（页面 / 首页组件 / 作品 tab / 设置分组可排序显隐，见 `doc/plugin-architecture.md`）；外部插件接口已定稿（`doc/plugin-interface.md`：`<当前数据目录>/plugins/<id>/`、manifest v1、`definePlugin`、`PluginContext`、`host.invoke`、权限、事件、数据文件 `plugin-data/<id>.json`、`silverroom-ui` SDK），**插件框架实现留待新对话按该文档落地**；`frontend/src/extensions/pluginApi.ts` 的 `loadExternalPlugins` 仍是「暂未实现」占位。
 - 图表/工具条宽度类断点较多，新增页面请复用现有容器查询口径。

@@ -13,13 +13,13 @@ import (
 	"testing"
 )
 
-func TestResolveStoreGamePath(t *testing.T) {
+func TestResolveStoreMonitorPath(t *testing.T) {
 	ctx := context.Background()
 	svc := &LibraryService{}
 
 	t.Run("直接给 exe 时原样使用", func(t *testing.T) {
 		exe := `D:\Games\RJ01234567\game.exe`
-		if got := svc.resolveStoreGamePath(ctx, StoreRequest{GamePath: exe}); got != exe {
+		if got := svc.resolveStoreMonitorPath(ctx, StoreRequest{MonitorPath: exe}); got != exe {
 			t.Fatalf("期望 %q，实际 %q", exe, got)
 		}
 	})
@@ -36,7 +36,7 @@ func TestResolveStoreGamePath(t *testing.T) {
 			}
 		}
 
-		got := svc.resolveStoreGamePath(ctx, StoreRequest{GameFolder: folder, GameFolderName: "MyGame"})
+		got := svc.resolveStoreMonitorPath(ctx, StoreRequest{GameFolder: folder, GameFolderName: "MyGame"})
 		want := filepath.Join(folder, "MyGame.exe")
 		if got != want {
 			t.Fatalf("期望挑中 %q，实际 %q", want, got)
@@ -48,13 +48,13 @@ func TestResolveStoreGamePath(t *testing.T) {
 		if err := os.MkdirAll(folder, 0o755); err != nil {
 			t.Fatalf("建目录失败: %v", err)
 		}
-		if got := svc.resolveStoreGamePath(ctx, StoreRequest{GameFolder: folder, GameFolderName: "Empty"}); got != "" {
+		if got := svc.resolveStoreMonitorPath(ctx, StoreRequest{GameFolder: folder, GameFolderName: "Empty"}); got != "" {
 			t.Fatalf("没有 exe 时应留空，实际 %q", got)
 		}
 	})
 
 	t.Run("什么都不给时留空（启动时再问）", func(t *testing.T) {
-		if got := svc.resolveStoreGamePath(ctx, StoreRequest{}); got != "" {
+		if got := svc.resolveStoreMonitorPath(ctx, StoreRequest{}); got != "" {
 			t.Fatalf("应留空，实际 %q", got)
 		}
 	})

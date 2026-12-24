@@ -31,7 +31,7 @@ func newTestSaveService(t *testing.T) (*SaveService, DetectEnv) {
 	return svc, env
 }
 
-func seedSaveWork(t *testing.T, svc *SaveService, gamePath string) {
+func seedSaveWork(t *testing.T, svc *SaveService, monitorPath string) {
 	t.Helper()
 	work := &model.LibraryWork{
 		Source:   database.SourceDLsite,
@@ -43,8 +43,8 @@ func seedSaveWork(t *testing.T, svc *SaveService, gamePath string) {
 	if err := svc.DB.UpsertLibraryWork(context.Background(), work); err != nil {
 		t.Fatalf("准备作品失败: %v", err)
 	}
-	if gamePath != "" {
-		if err := svc.DB.SetGamePath(context.Background(), database.SourceDLsite, "RJ01234567", gamePath); err != nil {
+	if monitorPath != "" {
+		if err := svc.DB.SetMonitorPath(context.Background(), database.SourceDLsite, "RJ01234567", monitorPath); err != nil {
 			t.Fatalf("设置游戏位置失败: %v", err)
 		}
 	}
@@ -158,8 +158,8 @@ func TestOpenSaveFolder_Missing(t *testing.T) {
 	}
 }
 
-// 库里没有 game_path / game_folder 时，重新搜索要提示选游戏安装目录；
-// 选定后自动扫出游戏目录里的 SaveData、记住游戏目录，并顺手补上 game_path。
+// 库里没有 monitor_path / game_folder 时，重新搜索要提示选游戏安装目录；
+// 选定后自动扫出游戏目录里的 SaveData、记住游戏目录，并顺手补上 monitor_path。
 func TestRescanSavePathsFromFolder(t *testing.T) {
 	svc, _ := newTestSaveService(t)
 	ctx := context.Background()
@@ -169,7 +169,7 @@ func TestRescanSavePathsFromFolder(t *testing.T) {
 	writeTestFile(t, filepath.Join(saveDir, "Save.dat"), "x")
 	exe := filepath.Join(gameDir, "Tsukiniyorisou.exe")
 	writeTestFile(t, exe, "MZ")
-	seedSaveWork(t, svc, "") // 没有 game_path、没有 game_folder
+	seedSaveWork(t, svc, "") // 没有 monitor_path、没有 game_folder
 
 	first, err := svc.RescanSavePaths(ctx, "RJ01234567", "")
 	if err != nil {
@@ -199,8 +199,8 @@ func TestRescanSavePathsFromFolder(t *testing.T) {
 	if row.GameFolder != gameDir {
 		t.Errorf("应记住 game_folder=%q，实际 %q", gameDir, row.GameFolder)
 	}
-	if row.GamePath != exe {
-		t.Errorf("应顺手补 game_path=%q，实际 %q", exe, row.GamePath)
+	if row.MonitorPath != exe {
+		t.Errorf("应顺手补 monitor_path=%q，实际 %q", exe, row.MonitorPath)
 	}
 
 	// 之后普通的「重新搜索」不需要再次选择游戏目录

@@ -57,30 +57,30 @@ func seedLibraryWork(t *testing.T, s *GameService, workID string) {
 	}
 }
 
-func TestNormalizeGamePath(t *testing.T) {
+func TestNormalizeMonitorPath(t *testing.T) {
 	exe := writeTempExe(t)
 	dir := filepath.Dir(exe)
 
 	t.Run("空路径报错", func(t *testing.T) {
-		if _, err := normalizeGamePath("  "); err == nil {
+		if _, err := normalizeMonitorPath("  "); err == nil {
 			t.Fatal("空路径应该报错")
 		}
 	})
 
 	t.Run("不存在的文件报错", func(t *testing.T) {
-		if _, err := normalizeGamePath(filepath.Join(dir, "nope.exe")); err == nil {
+		if _, err := normalizeMonitorPath(filepath.Join(dir, "nope.exe")); err == nil {
 			t.Fatal("不存在的文件应该报错")
 		}
 	})
 
 	t.Run("文件夹报错", func(t *testing.T) {
-		if _, err := normalizeGamePath(dir); err == nil {
+		if _, err := normalizeMonitorPath(dir); err == nil {
 			t.Fatal("文件夹不是游戏程序，应该报错")
 		}
 	})
 
 	t.Run("存在的文件归一化成绝对路径", func(t *testing.T) {
-		got, err := normalizeGamePath(exe)
+		got, err := normalizeMonitorPath(exe)
 		if err != nil {
 			t.Fatalf("合法 exe 不该报错: %v", err)
 		}
@@ -97,7 +97,7 @@ func TestSetPath_WritesLibraryWorkColumn(t *testing.T) {
 	exe := writeTempExe(t)
 
 	// 编号故意用小写：入库/查询都会归一化成大写
-	state, err := s.SetPath(ctx, SetGamePathRequest{WorkID: "rj01234567", Path: exe})
+	state, err := s.SetMonitorPath(ctx, SetMonitorPathRequest{WorkID: "rj01234567", Path: exe})
 	if err != nil {
 		t.Fatalf("设置游戏位置失败: %v", err)
 	}
@@ -108,8 +108,8 @@ func TestSetPath_WritesLibraryWorkColumn(t *testing.T) {
 		t.Fatalf("设置后的状态不对: %+v", state)
 	}
 
-	// 位置与元数据同表：从 library_works 的 game_path 列读得出来
-	got, err := s.DB.GetGamePath(ctx, database.SourceDLsite, "RJ01234567")
+	// 位置与元数据同表：从 library_works 的 monitor_path 列读得出来
+	got, err := s.DB.GetMonitorPath(ctx, database.SourceDLsite, "RJ01234567")
 	if err != nil {
 		t.Fatalf("读取游戏位置失败: %v", err)
 	}
@@ -119,11 +119,11 @@ func TestSetPath_WritesLibraryWorkColumn(t *testing.T) {
 
 	// 再设置一次（同一个作品换 exe）：覆盖那一格，而不是另起一行
 	second := writeTempExe(t)
-	if _, err := s.SetPath(ctx, SetGamePathRequest{WorkID: "RJ01234567", Path: second}); err != nil {
+	if _, err := s.SetMonitorPath(ctx, SetMonitorPathRequest{WorkID: "RJ01234567", Path: second}); err != nil {
 		t.Fatalf("更新游戏位置失败: %v", err)
 	}
 	rows, err := s.DB.Query(ctx,
-		`SELECT game_path FROM library_works WHERE source = ? AND work_id = ?`,
+		`SELECT monitor_path FROM library_works WHERE source = ? AND work_id = ?`,
 		database.SourceDLsite, "RJ01234567")
 	if err != nil {
 		t.Fatalf("查询游戏库失败: %v", err)
@@ -131,19 +131,19 @@ func TestSetPath_WritesLibraryWorkColumn(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("同一作品应该只有一行库记录，实际 %d 行", len(rows))
 	}
-	if textOf(rows[0]["game_path"]) != filepath.Clean(second) {
-		t.Fatalf("位置没有被更新，实际 %v", rows[0]["game_path"])
+	if textOf(rows[0]["monitor_path"]) != filepath.Clean(second) {
+		t.Fatalf("位置没有被更新，实际 %v", rows[0]["monitor_path"])
 	}
 }
 
 // 重新抓取/重新入库（UpsertLibraryWork）不能把已经设置好的启动位置冲掉。
-func TestUpsertLibraryWork_KeepsGamePath(t *testing.T) {
+func TestUpsertLibraryWork_KeepsMonitorPath(t *testing.T) {
 	s := newTestGameService(t)
 	ctx := context.Background()
 	seedLibraryWork(t, s, "RJ01234567")
 	exe := writeTempExe(t)
 
-	if _, err := s.SetPath(ctx, SetGamePathRequest{WorkID: "RJ01234567", Path: exe}); err != nil {
+	if _, err := s.SetMonitorPath(ctx, SetMonitorPathRequest{WorkID: "RJ01234567", Path: exe}); err != nil {
 		t.Fatalf("设置游戏位置失败: %v", err)
 	}
 
@@ -157,7 +157,7 @@ func TestUpsertLibraryWork_KeepsGamePath(t *testing.T) {
 		t.Fatalf("刷新元数据失败: %v", err)
 	}
 
-	got, err := s.DB.GetGamePath(ctx, database.SourceDLsite, "RJ01234567")
+	got, err := s.DB.GetMonitorPath(ctx, database.SourceDLsite, "RJ01234567")
 	if err != nil {
 		t.Fatalf("读取游戏位置失败: %v", err)
 	}
@@ -171,7 +171,7 @@ func TestSetPath_RejectsWorkNotInLibrary(t *testing.T) {
 	s := newTestGameService(t)
 	exe := writeTempExe(t)
 
-	if _, err := s.SetPath(context.Background(), SetGamePathRequest{WorkID: "RJ01234567", Path: exe}); err == nil {
+	if _, err := s.SetMonitorPath(context.Background(), SetMonitorPathRequest{WorkID: "RJ01234567", Path: exe}); err == nil {
 		t.Fatal("没入库的作品不该能记录启动位置")
 	}
 }
@@ -198,7 +198,7 @@ func TestLaunch_FileGoneIsMissing(t *testing.T) {
 	exe := writeTempExe(t)
 
 	// 直接写库（绕过 SetPath 的存在性校验），模拟"记录还在、文件已经没了"
-	if err := s.DB.SetGamePath(ctx, database.SourceDLsite, "RJ01234567", exe); err != nil {
+	if err := s.DB.SetMonitorPath(ctx, database.SourceDLsite, "RJ01234567", exe); err != nil {
 		t.Fatalf("写位置失败: %v", err)
 	}
 	if err := os.Remove(exe); err != nil {
@@ -387,7 +387,7 @@ func TestStatus_NoPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("没有位置不该报错: %v", err)
 	}
-	if status.Path != "" || status.Exists || status.Running {
+	if status.MonitorPath != "" || status.MonitorExists || status.Running {
 		t.Fatalf("没有位置时状态应全 false，实际 %+v", status)
 	}
 }
@@ -398,7 +398,7 @@ func TestStatus_ExistingNotRunning(t *testing.T) {
 	ctx := context.Background()
 	seedLibraryWork(t, s, "RJ01234567")
 	exe := writeTempExe(t)
-	if err := s.DB.SetGamePath(ctx, database.SourceDLsite, "RJ01234567", exe); err != nil {
+	if err := s.DB.SetMonitorPath(ctx, database.SourceDLsite, "RJ01234567", exe); err != nil {
 		t.Fatalf("写位置失败: %v", err)
 	}
 
@@ -406,7 +406,7 @@ func TestStatus_ExistingNotRunning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读状态失败: %v", err)
 	}
-	if !status.Exists {
+	if !status.MonitorExists {
 		t.Fatalf("文件存在，Exists 应为 true: %+v", status)
 	}
 	if status.Running {
@@ -420,7 +420,7 @@ func TestStatus_FileGoneClearsRunningCache(t *testing.T) {
 	ctx := context.Background()
 	seedLibraryWork(t, s, "RJ01234567")
 	exe := writeTempExe(t)
-	if err := s.DB.SetGamePath(ctx, database.SourceDLsite, "RJ01234567", exe); err != nil {
+	if err := s.DB.SetMonitorPath(ctx, database.SourceDLsite, "RJ01234567", exe); err != nil {
 		t.Fatalf("写位置失败: %v", err)
 	}
 	s.rememberRunning(exe, 4242) // 模拟"上次查询时还在运行"
@@ -433,7 +433,7 @@ func TestStatus_FileGoneClearsRunningCache(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读状态失败: %v", err)
 	}
-	if status.Exists || status.Running {
+	if status.MonitorExists || status.Running {
 		t.Fatalf("文件已删除，应 Exists=false / Running=false: %+v", status)
 	}
 	if _, ok := s.cachedRunning(normalizePathKey(exe)); ok {

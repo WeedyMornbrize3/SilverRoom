@@ -66,7 +66,7 @@ func TestDetect_UnityAppInfoAndLocalSave(t *testing.T) {
 	cands := Detect(context.Background(), DetectInput{
 		Source:   "dlsite",
 		Name:     "游戏中文名",
-		GamePath: filepath.Join(gameDir, "Game.exe"),
+		MonitorPath: filepath.Join(gameDir, "Game.exe"),
 	}, env)
 
 	if !hasCandidate(cands, saveDir, KindLocal) {
@@ -99,7 +99,7 @@ func TestDetect_LocalDataSavFile(t *testing.T) {
 
 	cands := Detect(context.Background(), DetectInput{
 		Name:     "RpgGame",
-		GamePath: filepath.Join(gameDir, "RpgGame.exe"),
+		MonitorPath: filepath.Join(gameDir, "RpgGame.exe"),
 	}, env)
 	if !hasCandidate(cands, dataDir, KindLocal) {
 		t.Fatalf("应把含 .sav 文件的 _Data 目录当本地存档，实际 %+v", cands)
@@ -193,7 +193,7 @@ func TestDetect_LocalRecursiveSaveFoldersAndSavFiles(t *testing.T) {
 
 	cands := Detect(context.Background(), DetectInput{
 		Name:     "Tsuki ni Yorisou Otome no Sahou",
-		GamePath: filepath.Join(gameDir, "Tsukiniyorisou.exe"),
+		MonitorPath: filepath.Join(gameDir, "Tsukiniyorisou.exe"),
 	}, env)
 
 	if !hasCandidate(cands, rootSave, KindLocal) {

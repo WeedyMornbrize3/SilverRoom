@@ -8,6 +8,7 @@ import (
 	"SilverRoom/internal/applog"
 	"SilverRoom/internal/database"
 	"SilverRoom/internal/service"
+	"SilverRoom/internal/service/appruntime"
 	"SilverRoom/internal/service/game"
 	"SilverRoom/internal/service/getMeta"
 	"SilverRoom/internal/service/save"
@@ -105,6 +106,9 @@ func main() {
 	// 应用设置服务：主题与数据源配置存 app_settings 表。
 	settingsService := &service.SettingsService{DB: dbService}
 
+	// 应用运行时长服务：启动时开会话、定时写心跳，首页热力图按天读取。
+	appRuntimeService := &appruntime.AppRuntimeService{DB: dbService}
+
 	applicationServices := []application.Service{
 		application.NewService(windowService),
 		application.NewService(todoService),
@@ -118,6 +122,7 @@ func main() {
 		application.NewService(statsService),
 		application.NewService(saveService),
 		application.NewService(settingsService),
+		application.NewService(appRuntimeService),
 		application.NewService(logService),
 	}
 

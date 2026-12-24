@@ -100,7 +100,7 @@ func (s *SaveService) RescanSavePaths(ctx context.Context, workID, source string
 		Name:       row.Name,
 		Maker:      row.Maker,
 		RawJSON:    row.RawJSON,
-		GamePath:   row.GamePath,
+		MonitorPath:   row.MonitorPath,
 		GameFolder: row.GameFolder,
 	}, s.env())
 	applog.Info("save", "存档探测: %s/%s 候选=%d", source, workID, len(candidates))
@@ -168,7 +168,7 @@ func (s *SaveService) RescanSavePaths(ctx context.Context, workID, source string
 	result.Found = len(result.Paths) > 0
 	if !result.Found {
 		if !hasKnownGameFolder(row, source, workID) {
-			// 库里既没有 game_path 也没有 game_folder：探测链无法进入游戏目录找 SaveData，
+			// 库里既没有 monitor_path 也没有 game_folder：探测链无法进入游戏目录找 SaveData，
 			// 让前端引导用户选一次游戏安装文件夹。
 			result.NeedGameFolder = true
 			result.Message = "还没有记录游戏安装目录，无法检查游戏目录内的 SaveData 等本地存档；请选择游戏安装文件夹"
@@ -181,7 +181,7 @@ func (s *SaveService) RescanSavePaths(ctx context.Context, workID, source string
 
 // RescanSavePathsFromFolder 用户指定/确认游戏安装文件夹后重新搜索：
 //  1. 把文件夹写入 library_works.game_folder，之后再点「重新搜索」也能直接定位游戏目录；
-//  2. game_path 为空或已失效时，按递归找主程序规则挑一个 exe 写进 game_path；
+//  2. monitor_path 为空或已失效时，按递归找主程序规则挑一个 exe 写进 monitor_path；
 //  3. 用这个游戏目录重新跑完整探测链（本地 SaveData + AppData/Documents 等）。
 //
 // 前端在 RescanSavePaths 返回 NeedGameFolder=true 时弹「选择游戏安装文件夹」，
@@ -223,22 +223,22 @@ func (s *SaveService) RescanSavePathsFromFolder(ctx context.Context, workID, sou
 	}
 
 	// 没有可用游戏程序时顺手挑一个主程序（不阻断搜索：挑不到也能只记录 game_folder）。
-	needPickExe := strings.TrimSpace(row.GamePath) == ""
+	needPickExe := strings.TrimSpace(row.MonitorPath) == ""
 	if !needPickExe {
-		if info, serr := os.Stat(row.GamePath); serr != nil || info.IsDir() {
+		if info, serr := os.Stat(row.MonitorPath); serr != nil || info.IsDir() {
 			needPickExe = true
 		}
 	}
 	if needPickExe {
 		if picked, perr := scan.PickGameExecutable(ctx, folder, filepath.Base(folder)); perr == nil && picked != "" {
-			_ = s.DB.SetGamePath(ctx, source, workID, picked)
+			_ = s.DB.SetMonitorPath(ctx, source, workID, picked)
 		}
 	}
 	return s.RescanSavePaths(ctx, workID, source)
 }
 
 // hasKnownGameFolder 判断库里是否已经有可用于本地存档扫描的游戏目录信息：
-// game_folder 存在，或 game_path 所在目录存在，或 Steam 源能从 appmanifest 找到安装目录。
+// game_folder 存在，或 monitor_path 所在目录存在，或 Steam 源能从 appmanifest 找到安装目录。
 func hasKnownGameFolder(row *model.LibraryWork, source, workID string) bool {
 	if row == nil {
 		return false
@@ -248,7 +248,7 @@ func hasKnownGameFolder(row *model.LibraryWork, source, workID string) bool {
 			return true
 		}
 	}
-	if path := strings.TrimSpace(row.GamePath); path != "" {
+	if path := strings.TrimSpace(row.MonitorPath); path != "" {
 		if info, err := os.Stat(filepath.Dir(path)); err == nil && info.IsDir() {
 			return true
 		}

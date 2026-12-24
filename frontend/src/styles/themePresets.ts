@@ -27,7 +27,7 @@ export interface ThemePreset {
   dark: ThemePalette
 }
 
-export const THEME_PRESETS: readonly ThemePreset[] = [
+export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'ember',
     name: '默认',
@@ -46,6 +46,12 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
     },
   },
 ]
+
+/** 注册一个主题预设（插件贡献主题时调用）；同 id 已存在则忽略 */
+export function registerThemePreset(preset: ThemePreset): void {
+  if (THEME_PRESETS.some((item) => item.id === preset.id)) return
+  THEME_PRESETS.push(preset)
+}
 
 export const DEFAULT_THEME_ID = 'nightfall'
 

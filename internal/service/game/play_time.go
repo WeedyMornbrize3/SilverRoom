@@ -416,6 +416,8 @@ func (s *GameService) settlePlaySession(sess *playSession, quitAt time.Time) {
 	if sess == nil || s.DB == nil {
 		return
 	}
+	// 退出后脚本：结算时异步触发，不阻塞计时落库。
+	defer s.runPostExitScriptFor(sess)
 	if quitAt.Before(sess.started) {
 		quitAt = sess.started
 	}
@@ -438,6 +440,22 @@ func (s *GameService) settlePlaySession(sess *playSession, quitAt time.Time) {
 		return
 	}
 	applog.Info("game", "记录游玩时长: %s/%s 时长=%ds 开始=%s 结束=%s", sess.source, sess.workID, seconds, sess.started.Format("2006-01-02 15:04:05"), quitAt.Format("2006-01-02 15:04:05"))
+}
+
+// runPostExitScriptFor 按作品配置异步执行退出后脚本；没配置或读取失败时什么都不做。
+func (s *GameService) runPostExitScriptFor(sess *playSession) {
+	if s == nil || s.DB == nil || sess == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cfg, err := s.DB.GetLaunchConfig(ctx, sess.source, sess.workID)
+	if err != nil {
+		return
+	}
+	if script := strings.TrimSpace(cfg.PostExitScript); script != "" {
+		startPostExitScript(script)
+	}
 }
 
 // splitPlayDays 把一次会话按本地日历日切成日桶。

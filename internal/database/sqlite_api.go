@@ -17,21 +17,25 @@ import (
 type SQLiteApi interface {
 	ChangeLibraryWorkIdentity(ctx context.Context, oldSource, oldWorkID, newSource, newWorkID string, w *model.LibraryWork) error
 	ClearWorkHeroImage(ctx context.Context, source, workID string) error
+	CloseStaleAppRuntimeSessions(ctx context.Context) error
 	DeleteLibraryWork(ctx context.Context, source, workID string) error
 	DeleteSavePathByID(ctx context.Context, id int64) error
+	EndAppRuntimeSession(ctx context.Context, id int64, at time.Time) error
 	Execute(ctx context.Context, query string, args ...interface{}) error
 	FindLibraryWork(ctx context.Context, source, workID string) (*model.LibraryWork, error)
 	GetAllSettings(ctx context.Context) (map[string]string, error)
 	GetGameFolder(ctx context.Context, source, workID string) (string, error)
-	GetGamePath(ctx context.Context, source, workID string) (string, error)
 	GetGamePlayStats(ctx context.Context, source, workID string) (GamePlayStats, error)
 	GetLastInsertID(ctx context.Context) (int64, error)
+	GetLaunchConfig(ctx context.Context, source, workID string) (LaunchConfig, error)
 	GetLaunchMode(ctx context.Context, source, workID string) (string, error)
+	GetMonitorPath(ctx context.Context, source, workID string) (string, error)
 	GetPlayOverview(ctx context.Context, r StatsRange) (model.PlayOverview, error)
 	GetPlayStatus(ctx context.Context, source, workID string) (string, error)
 	GetSetting(ctx context.Context, key string) (string, error)
 	GetWebRatingCheckedDay(ctx context.Context, source, workID string) (string, error)
 	GetWebRatingState(ctx context.Context, source, workID string) (rating float64, count int64, day string, err error)
+	ListAppRuntimeDays(ctx context.Context, from, to string) ([]AppRuntimeDay, error)
 	ListCoverFiles(ctx context.Context, source, workID string) ([]model.CoverFile, error)
 	ListLibraryWorks(ctx context.Context, source string) ([]model.LibraryWork, error)
 	ListPlayDayTotals(ctx context.Context, r StatsRange) ([]model.PlayDayTotal, error)
@@ -53,14 +57,17 @@ type SQLiteApi interface {
 	ServiceStartup(ctx context.Context, options application.ServiceOptions) error
 	SetDefaultSavePath(ctx context.Context, source, workID, path string) error
 	SetGameFolder(ctx context.Context, source, workID, folder string) error
-	SetGamePath(ctx context.Context, source, workID, path string) error
+	SetLaunchConfig(ctx context.Context, source, workID string, cfg LaunchConfig) error
 	SetLaunchMode(ctx context.Context, source, workID, mode string) error
+	SetMonitorPath(ctx context.Context, source, workID, path string) error
 	SetPlayStatus(ctx context.Context, source, workID, status string) (string, error)
 	SetSetting(ctx context.Context, key, value string) error
 	SetUserRating(ctx context.Context, source, workID string, rating float64) (float64, error)
 	SetWebRating(ctx context.Context, source, workID string, rating float64, count int64) error
 	SetWebRatingCheckedDay(ctx context.Context, source, workID, day string) error
 	SetWorkHeroImage(ctx context.Context, source, workID string, rec *model.HeroImageFile) error
+	StartAppRuntimeSession(ctx context.Context, startedAt time.Time) (int64, error)
+	TouchAppRuntimeSession(ctx context.Context, id int64, at time.Time) error
 	Transaction(ctx context.Context, fn func(ctx context.Context) error) error
 	UpsertLibraryWork(ctx context.Context, w *model.LibraryWork) error
 	UpsertSavePath(ctx context.Context, source, workID, path, kind, label string) error

@@ -2,7 +2,7 @@
      游戏库顶部「最近游玩」hero 轮播：按 last_launch_at 降序取前 5（见 libraryStore.recentQueue），一次只显示队列顶部一张，
      左右箭头 + 圆点手动切换、不自动轮播；用 <Transition> 做 opacity 交叉淡入（不用位移，避免宽幅露黑边）；卡片圆角边框，与 /works 满幅 hero 相反。 -->
 <template>
-  <section class="lib-hero">
+  <section class="lib-hero" :class="{ 'lib-hero--fill': fill, 'lib-hero--no-cover': !showCover }">
     <!-- 队列为空（一次都没启动过游戏）：不画空轮播，直接说明白为什么没有 -->
     <div v-if="!queue.length" class="lib-hero-empty">
       <span class="i-lucide-history icon-lg text-tertiary" aria-hidden="true" />
@@ -58,7 +58,7 @@
         </div>
 
         <!-- 右侧 2:3 竖版封面（浮在 hero 上，16px 圆角） -->
-        <div v-if="currentCover" class="lib-hero-cover">
+        <div v-if="showCover && currentCover" class="lib-hero-cover">
           <img :src="currentCover" alt="" draggable="false" referrerpolicy="no-referrer" />
         </div>
 
@@ -108,6 +108,16 @@ import SourceIcon from '../ui/SourceIcon.vue'
 
 const library = useLibraryStore()
 
+withDefaults(
+  defineProps<{
+    /** 是否展示右侧 2:3 竖版封面（首页组件占位用不带封面的形式） */
+    showCover?: boolean
+    /** 是否撑满父容器高度（首页组件卡片内使用） */
+    fill?: boolean
+  }>(),
+  { showCover: true, fill: false },
+)
+
 /** 当前显示队列里的第几个（0 = 队列顶部，也就是最近启动的那个） */
 const index = ref(0)
 const launching = ref(false)
@@ -116,7 +126,7 @@ const launching = ref(false)
  * 当前这张的运行状态，判据与 WorkDownloadButton 一致：
  *   - running → 按钮显示「运行中」并禁用（防重复启动）；
  *   - launchBlocked → exe 方式记录了路径但文件已不在 → 禁用并提示换位置；
- *   - !gamePath → 不拦（第一次点会弹选择框）。
+ *   - !monitorPath → 不拦（第一次点会弹选择框）。
  * 不直接复用组件（那是入库/启动复合按钮，还带入库态与启动方式下拉），只复用判断口径；
  * 状态来自 gameApi.status（与 /works 同一个后端方法）。
  */
@@ -144,11 +154,14 @@ const launchBlocked = computed(() => {
   const work = current.value
   if (!work) return false
   if (effectiveLaunchMode.value === 'steam') return false
-  // GameStatus 的字段名是 exists（不是 pathExists）；列表里也没有 gamePathExists 这个概念，
-  // 只有 /works 页的 store 单独算过一个。所以这里只认后端刚查回来的 exists。
-  const path = status.value?.path ?? work.gamePath ?? ''
-  const exists = status.value?.exists
-  return Boolean(path) && exists === false
+  const target =
+    status.value?.launchPath ||
+    work.launchPath ||
+    status.value?.monitorPath ||
+    work.monitorPath ||
+    ''
+  const exists = status.value ? status.value.launchExists : undefined
+  return Boolean(target) && exists === false
 })
 
 /** 按钮文案：启动中 > 运行中 > 开始游戏 */
@@ -166,7 +179,7 @@ const launchHint = computed(() => {
   if (launchBlocked.value) return '游戏程序不存在（可能已被删除或移动），请到作品详情页更换位置'
   if (running.value) return '游戏正在运行'
   if (effectiveLaunchMode.value === 'steam') return '通过 Steam 启动（steam://rungameid/<appid>）'
-  const path = status.value?.path ?? work.gamePath ?? ''
+  const path = status.value?.launchPath || status.value?.monitorPath || work.monitorPath || ''
   if (!path) return '开始游戏（还没记录游戏位置，点击后选择游戏程序）'
   return `开始游戏：${path}`
 })
@@ -175,7 +188,7 @@ const launchHint = computed(() => {
  * 读一次当前这张的运行状态（切换轮播 / 启动之后都要刷）。
  *
  * 失败静默：状态查不到不该让按钮变灰 —— 那就成了"因为查不到所以不能玩"。
- * 拿不到就把 status 清空，判据回落到列表里已有的 gamePath/gamePathExists。
+ * 拿不到就把 status 清空，判据回落到列表里已有的 monitorPath/monitorPathExists。
  */
 async function refreshStatus() {
   const work = current.value
@@ -329,7 +342,7 @@ async function launch() {
     if (result.missing && mode === 'exe') {
       const picked = await gameApi.pickExecutable(`选择「${work.name}」的游戏程序`)
       if (!picked) return
-      await gameApi.setPath(work.workId, picked, source)
+      await gameApi.setMonitorPath(work.workId, picked, source)
       result = await gameApi.launch(work.workId, source)
     }
     if (!result.started) throw new Error(result.message || '启动失败')
@@ -375,6 +388,18 @@ onMounted(async () => {
   border-radius: 16px;
   background: var(--color-bg-secondary);
   isolation: isolate;
+}
+
+/* 首页组件卡片内：高度交给卡片，去掉外层边框圆角 */
+.lib-hero--fill {
+  height: 100%;
+  min-height: 200px;
+  border: 0;
+  border-radius: 0;
+}
+
+.lib-hero--no-cover .lib-hero-body {
+  right: 28px;
 }
 
 .lib-hero-slide {

@@ -5,7 +5,7 @@
 | 函数 / 代码 | 说明 |
 | --- | --- |
 | `main()` | 启动时先识别 `silverroom://` OAuth 回调参数并转发给等待中的实例后退出；随后注册服务 → `application.New` → 建窗口与托盘 → `app.Run()` |
-| 服务注册段 | 依次注册 `WindowService`、`TodoService`、`database.SQLiteService`、`getmeta.MetaApiService`、`LibraryService`、`scan.ScanService`、`DialogService`、`game.GameService`、`screenshot.ScreenshotService`、`stats.StatsService`、`save.SaveService`、`SettingsService` |
+| 服务注册段 | 依次注册 `WindowService`、`TodoService`、`database.SQLiteService`、`getmeta.MetaApiService`、`LibraryService`、`scan.ScanService`、`DialogService`、`game.GameService`、`screenshot.ScreenshotService`、`stats.StatsService`、`save.SaveService`、`SettingsService`、`LogService`、`appruntime.AppRuntimeService` |
 | 窗口参数 | 1200×741，无边框，最小 900×556；标题 `SilverRoom`，`EnableFileDrop` 开启；`windowService.Window` 指向该窗口 |
 | `assets` 变量 | `//go:embed all:frontend/dist` 嵌入前端产物，作为 `AssetOptions.Handler` 的资源来源 |
 | 托盘与事件 | `trayIcon` 嵌入 `build/windows/icon.ico`；托盘图标唤回窗口、菜单提供「显示主窗口」「退出程序」；注册 `time`、`screenshot-saved`、`screenshot-error` 事件；系统文件拖放转发为 `files-dropped` 事件 |
@@ -113,14 +113,21 @@ SQLite 数据源为工作目录下的 `SilverRoomDB.db`。
 
 | 文件 | 说明 |
 | --- | --- |
-| `game_service.go` | 启动 / 状态 / 设置路径 / 启动方式 / 打开游戏文件夹 |
+| `game_service.go` | 启动 / 状态 / 设置监视程序 / 启动方式 / 启动配置 / 打开游戏文件夹 |
 | `play_time.go` | 游玩会话跟踪、时长落库与关闭结算（`ServiceShutdown`） |
-| `launch_windows.go` / `launch_other.go` | 启动游戏进程 |
+| `launch_windows.go` / `launch_other.go` | 按扩展名启动程序（exe / bat / cmd / ps1 / lnk）、启动参数、管理员身份、启动前 / 退出后脚本 |
 | `process_windows.go` / `process_other.go` | 运行状态与进程检测 |
 | `open_folder_windows.go` / `open_folder_other.go` | 打开游戏文件夹 |
 | `open_url.go` / `open_url_windows.go` / `open_url_other.go` | 用系统浏览器打开外部链接 |
 
-导出方法：`SetPath`、`Status`、`Launch`、`OpenGameFolder`、`SetLaunchMode`、`OpenExternalURL`；请求 / 返回类型见 `SetGamePathRequest`、`SetLaunchModeRequest`、`GameStatus`、`GameLaunchResult`、`GamePathState`、`GameFolderResult`、`GameLaunchModeState`。
+导出方法：`SetMonitorPath`、`Status`、`Launch`、`OpenGameFolder`、`SetLaunchMode`、`UpdateLaunchConfig`、`OpenExternalURL`；请求 / 返回类型见 `SetMonitorPathRequest`、`SetLaunchModeRequest`、`UpdateLaunchConfigRequest`、`GameStatus`、`GameLaunchResult`、`MonitorPathState`、`GameFolderResult`、`GameLaunchModeState`、`GameLaunchConfigState`。
+
+启动与监视分离：`launch_path` 是启动程序（exe/bat/cmd/lnk，空 = 跟随监视程序），`monitor_path` 是监视程序（.exe，用于运行状态、计时与截图提醒；旧 `game_path` 迁移而来）；`launch_args`、`run_as_admin`、`pre_launch_script`、`post_exit_script` 同表存储。启动前脚本同步执行（60 秒超时，失败不启动），退出后脚本在会话结算时异步执行。
+
+## 应用运行时长 `internal/service/appruntime/`（`AppRuntimeService`）
+
+- 表 `app_runtime_sessions(id, started_at, ended_at, heartbeat_at)`（unix 秒，`ended_at=0` 表示进行中）；`ServiceStartup` 先按心跳结算上次未结束会话再插入新会话，后台每 30 秒更新心跳；`ServiceShutdown` 结算当前会话。
+- 导出方法：`DayTotals(ctx, from, to string) ([]AppRuntimeDay, error)`：本地日期闭区间，按本地日切分会话累加秒数（首页热力图数据源）。
 
 ## 获取元数据 `internal/service/getMeta/`（package `getmeta`）
 
@@ -246,6 +253,7 @@ fixtures 在 `internal/service/getMeta/testdata/`：`work_new_RJ01232863.html`�
 - 口径：F11 全局热键仅在本应用通过 `GameService.Launch` 启动的游戏运行期间注册（`GameTracker` 接口回调，游戏退出 / 会话结算 / 关闭时注销）；只截当前游戏窗口客户区（PrintWindow `PW_RENDERFULLCONTENT` 优先，失败 / 全黑回退屏幕 BitBlt）；保存到 `工作目录\screenshots\<作品标题>\<标题>_YYYYMMDD_HHmmss.png`（与 `SilverRoomDB.db`、`covers/`、`cache/` 同级；标题清洗 + `app_settings` 记录 `screenshots.dir.<source>|<workID>` 文件夹映射，标题改名不丢旧图；启动时把旧目录 `%USERPROFILE%\Pictures\SilverRoom` 的截图迁移到新目录）。
 - 导出方法：`ServiceStartup`、`List(ctx, workID, source)`（缩略图 360px JPEG data URL + 原图宽高）、`Read(ctx, path)`（原图 data URL，校验路径在根目录内）、`Delete(ctx, path)`、`OpenFolder(ctx, workID, source)`、`CaptureNow(ctx)`（调试 / 测试用；无运行中游戏返回 `saved=false`）；`TrackRunningGame` / `UntrackRunningGame` / `ClearTrackedGames` / `ServiceShutdown` 供 `GameService` 与 Wails 关闭钩子调用。
 - 事件：`screenshot-saved`（`{path,title,source,workId,name}`）、`screenshot-error`（`{message}`）；前端 `App.vue` 监听弹 toast，`WorkScreenshots` 监听刷新列表。
+- 游戏内 OSD：截图保存成功后异步在游戏窗口右上角显示约 2.5 秒「截图已保存」置顶提示（`osd_windows.go`：分层窗、不激活、不抢焦点、鼠标穿透，独占全屏下不可见属系统行为）；无游戏窗口或失败只记日志，不影响保存与事件。
 - 依赖：`golang.org/x/sys/windows`（RegisterHotKey / EnumWindows / GDI）与 `golang.org/x/image/draw`（缩略图缩放）；非 Windows 用 `*_other.go` 空实现。
 - 文件：`service.go`（服务与生命周期）、`capture_logic.go` / `capture_windows.go` / `capture_other.go`、`hotkey_windows.go` / `hotkey_other.go`、`tracking.go`、`files.go`、`pixels.go`、`thumb.go`、`open_folder_windows.go` / `open_folder_other.go`。
 
@@ -261,6 +269,7 @@ fixtures 在 `internal/service/getMeta/testdata/`：`work_new_RJ01232863.html`�
 - `ScanService.*`（`scan/`）：见「本地扫描」
 - `DialogService.*`：`PickDirectory, PickExecutable`
 - `GameService.*`（`game/`）：见「游戏启动服务」
+- `AppRuntimeService.*`（`appruntime/`）：见「应用运行时长」
 - `ScreenshotService.*`（`screenshot/`）：见「截图服务」
 - `StatsService.*`（`stats/`）：见「数据分析服务」
 - `SaveService.*`（`save/`）：见「存档服务」

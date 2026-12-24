@@ -11,6 +11,7 @@ import router from './router'
 import { useThemeStore } from './stores/Theme'
 import { useSidebarStore } from './stores/Sidebar'
 import { useAppStore } from './stores/App'
+import { useLayoutStore } from './stores/layoutStore'
 import { syncNaiveTheme } from './styles/naive'
 import { vScrollFade } from './utils/scrollFade'
 import { installButtonRipple } from './utils/ripple'
@@ -51,6 +52,9 @@ const sidebarStore = useSidebarStore()
 sidebarStore.restoreState()
 const appStore = useAppStore()
 appStore.restoreState()
+// 界面布局（侧栏 / 首页组件 / 作品 tab / 设置分组顺序与显隐）来自 SQLite app_settings
+const layoutStore = useLayoutStore()
+void layoutStore.restore()
 
 themeStore.setupSystemListener()
 

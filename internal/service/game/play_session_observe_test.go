@@ -52,7 +52,7 @@ func TestStatus_ExternalProcessNotTakenOver(t *testing.T) {
 	s := newTestGameService(t)
 	ctx := context.Background()
 	seedLibraryWork(t, s, "RJ01234567")
-	if err := s.DB.SetGamePath(ctx, database.SourceDLsite, "RJ01234567", exe); err != nil {
+	if err := s.DB.SetMonitorPath(ctx, database.SourceDLsite, "RJ01234567", exe); err != nil {
 		t.Fatalf("写位置失败: %v", err)
 	}
 
@@ -60,7 +60,7 @@ func TestStatus_ExternalProcessNotTakenOver(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Status 失败: %v", err)
 	}
-	if !status.Exists {
+	if !status.MonitorExists {
 		t.Fatalf("exe 存在，Exists 应为 true: %+v", status)
 	}
 	if status.Running {
@@ -77,7 +77,7 @@ func TestStatus_AppSessionRunning(t *testing.T) {
 	s := newTestGameService(t)
 	ctx := context.Background()
 	seedLibraryWork(t, s, "RJ01234567")
-	if err := s.DB.SetGamePath(ctx, database.SourceDLsite, "RJ01234567", exe); err != nil {
+	if err := s.DB.SetMonitorPath(ctx, database.SourceDLsite, "RJ01234567", exe); err != nil {
 		t.Fatalf("写位置失败: %v", err)
 	}
 

@@ -119,7 +119,7 @@ func TestUpdateMetaKeepsLocalInfo(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("记录封面失败: %v", err)
 	}
-	if err := db.SetGamePath(ctx, database.SourceDLsite, workID, "/games/a.exe"); err != nil {
+	if err := db.SetMonitorPath(ctx, database.SourceDLsite, workID, "/games/a.exe"); err != nil {
 		t.Fatalf("记录游戏位置失败: %v", err)
 	}
 	if err := db.SetLaunchMode(ctx, database.SourceDLsite, workID, database.LaunchModeExe); err != nil {
@@ -137,9 +137,9 @@ func TestUpdateMetaKeepsLocalInfo(t *testing.T) {
 	if err != nil || row == nil {
 		t.Fatalf("重新读取作品失败: %v", err)
 	}
-	if row.CoverAbsPath != "/tmp/a.webp" || row.GamePath != "/games/a.exe" || row.LaunchMode != database.LaunchModeExe {
+	if row.CoverAbsPath != "/tmp/a.webp" || row.MonitorPath != "/games/a.exe" || row.LaunchMode != database.LaunchModeExe {
 		t.Errorf("本地信息被元数据编辑冲掉了: cover=%q path=%q mode=%q",
-			row.CoverAbsPath, row.GamePath, row.LaunchMode)
+			row.CoverAbsPath, row.MonitorPath, row.LaunchMode)
 	}
 }
 

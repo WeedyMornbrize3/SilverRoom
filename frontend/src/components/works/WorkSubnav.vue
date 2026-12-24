@@ -6,14 +6,14 @@
     <div class="work-subnav-inner">
       <nav class="work-subnav-tabs" role="tablist" aria-label="作品详情分栏">
         <button
-          v-for="tab in TABS"
-          :key="tab.value"
+          v-for="tab in tabs"
+          :key="tab.id"
           type="button"
           role="tab"
           class="work-tab-btn"
-          :class="{ 'work-tab-btn--on': activeTab === tab.value }"
-          :aria-selected="activeTab === tab.value"
-          @click="emit('select', tab.value)"
+          :class="{ 'work-tab-btn--on': activeTab === tab.id }"
+          :aria-selected="activeTab === tab.id"
+          @click="emit('select', tab.id)"
         >
           {{ tab.label }}
         </button>
@@ -22,24 +22,18 @@
   </div>
 </template>
 
-<script lang="ts">
-export type WorkTab = 'info' | 'stats' | 'edit' | 'screenshots'
-</script>
-
 <script setup lang="ts">
-const TABS: ReadonlyArray<{ value: WorkTab; label: string }> = [
-  { value: 'info', label: '作品信息' },
-  { value: 'stats', label: '游戏统计' },
-  { value: 'edit', label: '编辑' },
-  { value: 'screenshots', label: '截图' },
-]
-
-defineProps<{
-  activeTab: WorkTab
-}>()
+withDefaults(
+  defineProps<{
+    activeTab: string
+    /** 可见 tab 列表（由扩展点注册表 + 布局偏好生成） */
+    tabs?: Array<{ id: string; label: string }>
+  }>(),
+  { tabs: () => [] },
+)
 
 const emit = defineEmits<{
-  select: [tab: WorkTab]
+  select: [tab: string]
 }>()
 </script>
 

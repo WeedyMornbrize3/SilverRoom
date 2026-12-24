@@ -1,15 +1,17 @@
 // frontend/src/services/gameService.impl.ts
 // 实现文件：声明见 ./gameService.ts。
-// 游戏启动前端封装（Wails 服务 GameService）：位置存 library_works.game_path，启动方式存 launch_mode；缺位置时启动返回 missing，由调用方引导选择 exe。
+// 游戏启动前端封装（Wails 服务 GameService）：监视程序存 monitor_path，启动程序存 launch_path；缺位置时启动返回 missing，由调用方引导选择。
 
 import { GameService } from '../../bindings/SilverRoom/internal/service/game'
 import { DialogService } from '../../bindings/SilverRoom/internal/service'
 import type {
   GameApi,
   GameFolderResult,
+  GameLaunchConfigInput,
+  GameLaunchConfigState,
   GameLaunchModeState,
   GameLaunchResult,
-  GamePathState,
+  MonitorPathState,
   GameStatus,
   LibraryLaunchMode,
 } from './gameService'
@@ -17,7 +19,7 @@ import { LIBRARY_SOURCE_DLSITE } from './libraryService.impl'
 
 export const gameApi: GameApi = {
   /**
-   * 读游戏状态：位置、exe 是否还存在、是否正在运行。
+   * 读游戏状态：监视程序、启动程序、是否还存在、是否正在运行。
    * 后端会用运行缓存加速，并在游戏退出/文件被删时把缓存清掉。
    */
   async status(workId: string, source = LIBRARY_SOURCE_DLSITE): Promise<GameStatus> {
@@ -27,12 +29,12 @@ export const gameApi: GameApi = {
   },
 
   /**
-   * 记录/更换游戏程序位置。
-   * 后端会校验文件确实存在且不是文件夹，并把路径归一化成绝对路径。
+   * 记录/更换监视程序位置。
+   * 后端会校验文件确实存在、是 .exe 且不是文件夹，并把路径归一化成绝对路径。
    */
-  async setPath(workId: string, path: string, source = LIBRARY_SOURCE_DLSITE): Promise<GamePathState> {
-    const result = await GameService.SetPath({ workId, path, source })
-    if (!result) throw new Error('记录游戏位置失败：后端未返回结果')
+  async setMonitorPath(workId: string, path: string, source = LIBRARY_SOURCE_DLSITE): Promise<MonitorPathState> {
+    const result = await GameService.SetMonitorPath({ workId, path, source })
+    if (!result) throw new Error('记录监视程序失败：后端未返回结果')
     return result
   },
 
@@ -50,6 +52,27 @@ export const gameApi: GameApi = {
     return result
   },
 
+  /** 整份保存启动设置；后端校验路径、脚本类型与启动方式后写库。 */
+  async updateLaunchConfig(
+    workId: string,
+    config: GameLaunchConfigInput,
+    source = LIBRARY_SOURCE_DLSITE,
+  ): Promise<GameLaunchConfigState> {
+    const result = await GameService.UpdateLaunchConfig({
+      workId,
+      source,
+      mode: config.mode,
+      launchPath: config.launchPath,
+      launchArgs: config.launchArgs,
+      monitorPath: config.monitorPath,
+      runAsAdmin: config.runAsAdmin,
+      preLaunchScript: config.preLaunchScript,
+      postExitScript: config.postExitScript,
+    })
+    if (!result) throw new Error('保存启动设置失败：后端未返回结果')
+    return result
+  },
+
   /**
    * 用库里记录的启动方式启动游戏。
    * 返回 missing=true 表示「没有位置 / 文件已不在」——调用方应让用户选一次程序；
@@ -64,6 +87,16 @@ export const gameApi: GameApi = {
   /** 系统「选择文件」对话框，只筛 .exe；用户取消返回空串（不是错误） */
   async pickExecutable(title = '选择游戏程序'): Promise<string> {
     return (await DialogService.PickExecutable(title)) ?? ''
+  },
+
+  /** 系统「选择文件」对话框，筛启动程序（exe / bat / cmd / lnk）；取消返回空串 */
+  async pickLaunchFile(title = '选择启动程序'): Promise<string> {
+    return (await DialogService.PickAnyFile(title, '启动程序', '*.exe;*.bat;*.cmd;*.lnk')) ?? ''
+  },
+
+  /** 系统「选择文件」对话框，筛脚本（bat / cmd / ps1）；取消返回空串 */
+  async pickScriptFile(title = '选择脚本'): Promise<string> {
+    return (await DialogService.PickAnyFile(title, '脚本', '*.bat;*.cmd;*.ps1')) ?? ''
   },
 
   /**

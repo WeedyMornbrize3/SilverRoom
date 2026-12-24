@@ -8,8 +8,10 @@
         :disabled="disabled"
         :downloading="downloading"
         :stored="stored"
-        :game-path="gamePath"
-        :game-path-exists="gamePathExists"
+        :game-path="monitorPath"
+        :game-path-exists="monitorPathExists"
+        :launch-path="launchPath"
+        :launch-path-exists="launchPathExists"
         :launch-mode="launchMode"
         :steam-source="steamSource"
         :running="running"
@@ -123,8 +125,10 @@ const props = withDefaults(
     disabled?: boolean
     downloading?: boolean
     stored?: boolean
-    gamePath?: string
-    gamePathExists?: boolean
+    monitorPath?: string
+    monitorPathExists?: boolean
+    launchPath?: string
+    launchPathExists?: boolean
     launchMode?: 'steam' | 'exe'
     steamSource?: boolean
     running?: boolean
@@ -140,8 +144,10 @@ const props = withDefaults(
     disabled: false,
     downloading: false,
     stored: false,
-    gamePath: '',
-    gamePathExists: true,
+    monitorPath: '',
+    monitorPathExists: true,
+    launchPath: '',
+    launchPathExists: true,
     launchMode: 'exe',
     steamSource: false,
     running: false,

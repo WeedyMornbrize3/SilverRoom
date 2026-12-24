@@ -50,7 +50,7 @@ export interface LibraryMeta extends WorkMeta {
   coverBytes?: number
   coverSuffix?: string
   /** 库里记录的游戏程序绝对路径（空 = 还没设置；与元数据同表，重新抓取不会丢） */
-  gamePath?: string
+  monitorPath?: string
   /**
    * 库里记录的启动方式：'' = 还没选过（按来源取默认 ——
    * steam 源走 Steam URL，其它源跑本地 exe）；'steam' / 'exe' = 用户显式选过。
@@ -93,7 +93,7 @@ export interface LibraryMeta extends WorkMeta {
 /** 入库时要记录的游戏程序位置：扫描添加会带 exe 或文件夹，手动搜索由用户选 exe */
 export interface StoreInOptions {
   /** exe 绝对路径（按 exe 名扫到 / 手动搜索时用户选了程序） */
-  gamePath?: string
+  monitorPath?: string
   /** 游戏文件夹绝对路径（按文件夹名扫到，后端进文件夹挑主程序） */
   gameFolder?: string
   /** 文件夹名，用来在多个 exe 里挑与它匹配最多的主程序 */

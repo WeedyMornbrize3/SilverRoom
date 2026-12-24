@@ -4,23 +4,24 @@
 
 ## 启动 `src/main.ts`
 
-- `createPinia()` 注册 Pinia；`themeStore.restoreState()` / `sidebarStore.restoreState()` / `appStore.restoreState()` 恢复 localStorage；`themeStore.setupSystemListener()` 跟随系统明暗，启动后 `themeStore.syncFromDb()` 从 SQLite `app_settings` 同步主题配置。
+- `createPinia()` 注册 Pinia；`themeStore.restoreState()` / `sidebarStore.restoreState()` / `appStore.restoreState()` 恢复 localStorage；`layoutStore.restore()` 从 SQLite `app_settings` 的 `ui.layout` 恢复界面布局；`themeStore.setupSystemListener()` 跟随系统明暗，启动后 `themeStore.syncFromDb()` 从 SQLite `app_settings` 同步主题配置。
 - `syncNaiveTheme(themeStore.isDark)` 首帧前把设计 token 喂给 naive-ui；`App.vue` 里 watch `themeSignature` 换肤后同步。
 - 全站指令与全局行为：`app.directive('scroll-fade', vScrollFade)`（滚动边缘渐隐）、`installButtonRipple()`（n-button / 下拉触发器波纹）、`installExternalLinkHandler()`（http(s) 外链交给系统默认浏览器）。
 - `echartsSetup` 按需注册 ECharts（`main.ts` 与图表组件都会 import，幂等）。
 
 `src/App.vue` 是 `n-config-provider`（主题 / 覆盖 / 中文 locale）+ `<router-view />`，并监听 `screenshot-saved` / `screenshot-error` / `library-auto-supplement` 事件（toast 提示、当前作品页同步后台补源字段）；全局 `user-select: none`（输入类元素放开）。
 
-## 路由 `src/router/index.ts`（hash 模式，父级 `/` → `MainLayout`）
+## 路由 `src/router/index.ts`（hash 模式，父级 `/` → `MainLayout`，由扩展点注册表生成）
 
 | path | name | 组件 | 备注 |
 | --- | --- | --- | --- |
-| `/` | Home | `views/HomePage.vue` | 引导页 |
-| `/todo` | Todo | `views/TodoPage.vue` | 待办 |
+| `/` | Home | `views/HomePage.vue` | 首页组件网格（最近游玩 / 日历时钟 / 应用启动时长热力图 / TODO） |
 | `/library` | Library | `views/LibraryPage.vue` | 游戏库 |
 | `/stats` | Stats | `views/StatsPage.vue` | 数据分析 |
-| `/works` | Works | `views/WorksPage.vue` | 作品详情（`meta.fullBleed: true`） |
-| `/settings` | Settings | `views/SettingPage.vue` | 设置 |
+| `/works` | Works | `views/WorksPage.vue` | 作品详情（`meta.fullBleed: true`，不进侧栏） |
+| `/settings` | Settings | `views/SettingPage.vue` | 设置（分组来自注册表） |
+
+页面 / 首页组件 / 作品 tab / 设置分组在 `frontend/src/extensions/builtins.ts` 注册；侧栏菜单、路由、作品 tab 条、设置分组与首页网格都按注册表 + `layoutStore` 的排序/显隐生成。`/todo` 路由与 `TodoPage.vue` 已移除，TODO 作为首页组件复用 `TodoList`。扩展接口与外部插件规划见 `doc/plugin-architecture.md`。
 
 ## Stores（`src/stores/`，Pinia setup store）
 
@@ -29,8 +30,9 @@
 | `App.ts` (`useAppStore`) | 关闭行为 `close-action`、标签显示数 `tag-limit`、历史 `works-split` 兼容字段；偏好走 `utils/storage.ts` |
 | `Sidebar.ts` (`useSidebarStore`) | 折叠状态（`sidebar-collapsed`）、宽度常量 72 / 250 |
 | `Theme.ts` (`useThemeStore`) | 主题模式 `theme-mode`、四色主题 `theme-id`、自定义四色 `theme-custom` / 命名自定义主题 `theme-custom-themes`；`applyTheme` 写 CSS 变量；SQLite `app_settings` 的 `ui.theme` 为权威存储、localStorage 做启动缓存；`themeSignature` 供图表/naive 响应换肤 |
+| `layoutStore.ts` | `ui.layout`：侧栏导航 / 作品 tab / 设置分组的顺序与隐藏，首页组件顺序、显隐与宽高（w 1~2 列、h 1~4 行），读写 SQLite `app_settings` |
 | `todoStore.ts` | TODO 列表/统计/筛选/创建/更新/删除/批量删除/拖拽排序（`sort_order`）、草稿由 TodoInput 自己读写 `todo-draft` |
-| `metaStore.ts` | 元数据抓取/搜索（流式多源）/入库/启动/评分/游玩状态/图片替换/hero、封面、Steam 动态；状态唯一来源 |
+| `metaStore.ts` | 元数据抓取/搜索（流式多源）/入库/启动/启动配置/评分/游玩状态/图片替换/hero、封面、Steam 动态；状态唯一来源 |
 | `libraryStore.ts` | 游戏库列表 / 封面与 hero data URL 缓存 `coverFor` / `heroFor` / 刷新 / 删除 / 批量移除 / 封面回填 |
 | `scanStore.ts` | 目录/Steam 扫描、层级 depth、拖入 exe 列表、扫描结果入库 |
 | `statsStore.ts` | /stats 区间（本周/本月/今年/全部/自定义）、来源过滤、总览/日桶/小时桶/标签计数/作品排名 |
@@ -47,10 +49,11 @@
 | 元数据 | `metaService.ts` | 抓取 / 搜索 / 多源匹配 / Steam / VNDB / Bangumi / Hikarinagi / 封面缓存 |
 | 游戏库 | `libraryService.ts` | 库列表 / 入库 / 更新元数据 / 图片 / 评分 / 游玩状态 / 标签 / 补源 / 收藏占位、来源与游玩状态常量 |
 | 扫描 | `scanService.ts` | 目录 / Steam 扫描、层级扫描、选择目录 |
-| 游戏 | `gameService.ts` | 启动 / 状态 / 路径 / 文件夹 / 启动方式 / 选择 exe |
+| 游戏 | `gameService.ts` | 启动 / 状态 / 监视程序 / 文件夹 / 启动方式 / 启动配置（`updateLaunchConfig`）/ 选择 exe / 启动文件 / 脚本 |
 | 统计 | `statsService.ts` | 区间统计 |
 | 存档 | `saveService.ts` | 存档路径列出 / 重新搜索 / 增删 / 默认项 / 打开目录 |
 | 截图 | `screenshotService.ts` | 截图列表 / 读取 / 删除 / 打开目录 / 事件类型 |
+| 应用运行时长 | `appRuntimeService.ts` | 首页热力图 `dayTotals(from, to)`（SilverRoom 自身每日运行秒数） |
 | 设置 | `settingsService.ts` | 设置项读写 / 数据源配置 / OAuth 授权状态与操作 |
 | 窗口 | `windowService.ts` | 最小化 / 最大化 / 关闭 / 隐藏与显示 / 可见性 / 指针移动 |
 | 数据源元数据 | `sources.ts`（单文件） | `LIBRARY_SOURCES`、`sourceMeta` / `sourceLabelOf` / `sourceIconOf` |

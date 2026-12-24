@@ -35,8 +35,10 @@
                 :disabled="!meta.work.coverUrl"
                 :downloading="meta.downloading"
                 :stored="meta.stored"
-                :game-path="meta.gamePath"
-                :game-path-exists="meta.gamePathExists"
+                :game-path="meta.monitorPath"
+                :game-path-exists="meta.monitorPathExists"
+                :launch-path="meta.launchPath"
+                :launch-path-exists="meta.launchPathExists"
                 :launch-mode="meta.effectiveLaunchMode"
                 :steam-source="meta.source === 'steam'"
                 :running="meta.gameRunning"
@@ -46,7 +48,7 @@
                 :source-label="sourceLabel"
                 @download="handleStoreIn"
                 @launch="handleLaunch"
-                @change-path="meta.changeGamePath"
+                @change-path="meta.changeMonitorPath"
                 @set-launch-mode="meta.setGameLaunchMode"
                 @refetch="refetch"
                 @open-folder="handleOpenGameFolder"
@@ -81,7 +83,7 @@
 
         <!-- 吸顶子导航 + 下方两栏 -->
         <div class="work-tabs-wrap">
-          <WorkSubnav :active-tab="activeTab" @select="switchTab" />
+          <WorkSubnav :active-tab="activeTab" :tabs="visibleTabs" @select="switchTab" />
 
           <div class="work-below" :class="{ 'work-below--info': activeTab === 'info' }">
             <!-- 左窄栏：只在「作品信息」tab 显示 -->
@@ -98,6 +100,11 @@
               </div>
 
               <!-- ③ 编辑：元数据表单 + 标签（都先改草稿，点各自的「保存」才写库） -->
+              <div v-else-if="activeTab === 'launch'" class="work-panel" role="tabpanel" aria-label="启动设置">
+                <WorkLaunchSettings />
+              </div>
+
+              <!-- 编辑：元数据表单 + 标签（都先改草稿，点各自的「保存」才写库） -->
               <div v-else-if="activeTab === 'edit'" class="work-panel" role="tabpanel" aria-label="编辑">
                 <!-- 数据源卡片：来源+编号、更换数据源重抓、手动补全缺失字段 -->
                 <WorkDataSourceCard />
@@ -114,8 +121,8 @@
                 </p>
               </div>
 
-              <!-- ④ 截图：F11 截取的本地截图列表 + 灯箱 -->
-              <div v-else class="work-panel" role="tabpanel" aria-label="截图">
+              <!-- 截图：F11 截取的本地截图列表 + 灯箱 -->
+              <div v-else-if="activeTab === 'screenshots'" class="work-panel" role="tabpanel" aria-label="截图">
                 <WorkScreenshots :work-id="meta.work.id" :source="meta.source" />
               </div>
             </main>
@@ -197,6 +204,9 @@ import { toastError, toastSuccess, toastWarning } from '../utils/toast'
 import { renderRichDropdownRow } from '../utils/dropdownMenu'
 import { useLibraryStore } from '../stores/libraryStore'
 import { useCollectionStore, collectionWorkKey } from '../stores/collectionStore'
+import { useLayoutStore } from '../stores/layoutStore'
+import { getWorkTabs } from '../extensions/registry'
+import type { WorkTabManifest } from '../extensions/types'
 import { useGameStatusPolling } from '../composables/useGameStatusPolling'
 import { useWorkPalette } from '../composables/useWorkPalette'
 import { useWorkHeroImage } from '../composables/useWorkHeroImage'
@@ -210,7 +220,8 @@ import WorkInfoPanel from '../components/works/WorkInfoPanel.vue'
 import WorkInfoSidebar from '../components/works/WorkInfoSidebar.vue'
 import WorkPlayStats from '../components/works/WorkPlayStats.vue'
 import WorkScreenshots from '../components/works/WorkScreenshots.vue'
-import WorkSubnav, { type WorkTab } from '../components/works/WorkSubnav.vue'
+import WorkLaunchSettings from '../components/works/WorkLaunchSettings.vue'
+import WorkSubnav from '../components/works/WorkSubnav.vue'
 import WorkTopBar from '../components/works/WorkTopBar.vue'
 import WorkImageConfirmModal from '../components/works/WorkImageConfirmModal.vue'
 import WorkImageCropModal from '../components/works/WorkImageCropModal.vue'
@@ -222,6 +233,7 @@ const router = useRouter()
 const meta = useMetaStore()
 const library = useLibraryStore()
 const collectionStore = useCollectionStore()
+const layoutStore = useLayoutStore()
 
 /** 收藏按钮：当前作品所在的收藏库 */
 const favoriteCollections = computed(() => {
@@ -253,7 +265,25 @@ function openFavoritePicker() {
  * 当前选中的 tab。
  * 默认「作品信息」而不是「游戏统计」：从游戏库点封面进来时先看简介与元数据。
  */
-const activeTab = ref<WorkTab>('info')
+const activeTab = ref<string>('info')
+
+/** 可见作品 tab：注册表顺序 + 布局偏好的显隐 */
+const visibleTabs = computed<WorkTabManifest[]>(() =>
+  layoutStore.workTabOrder
+    .map((id) => getWorkTabs().find((tab) => tab.id === id))
+    .filter(
+      (tab): tab is WorkTabManifest =>
+        Boolean(tab) && !layoutStore.isHidden('workTabs', tab!.id),
+    ),
+)
+
+// 当前 tab 被隐藏（或切换作品时）回落到第一个可见 tab
+watch(visibleTabs, (tabs) => {
+  if (!tabs.length) return
+  if (!tabs.some((tab) => tab.id === activeTab.value)) {
+    activeTab.value = tabs[0].id
+  }
+})
 
 /** 存档管理弹窗（顶部栏「打开存档」发现没有可用存档时打开） */
 const saveManagerOpen = ref(false)
@@ -266,7 +296,7 @@ const scrollEl = ref<HTMLElement | null>(null)
  * 面板卸载时子树塌缩，浏览器会把 .work-scroll 的 scrollTop 夹回 0，新面板插入后也回不去，
  * 所以切 tab 前先记住位置，DOM 更新后写回去，并在 rAF 再兜一次。
  */
-function switchTab(next: WorkTab) {
+function switchTab(next: string) {
   if (activeTab.value === next) return
   const top = scrollEl.value?.scrollTop ?? 0
   activeTab.value = next
@@ -340,7 +370,7 @@ async function handleOpenGameFolder() {
       toastWarning('未找到游戏文件夹', { description: result.message || undefined })
       const picked = await gameApi.pickExecutable(`选择「${current.name}」的游戏程序`)
       if (!picked) return
-      await gameApi.setPath(current.id, picked, meta.source)
+      await gameApi.setMonitorPath(current.id, picked, meta.source)
       void meta.refreshGameStatus()
       result = await gameApi.openGameFolder(current.id, meta.source)
     }

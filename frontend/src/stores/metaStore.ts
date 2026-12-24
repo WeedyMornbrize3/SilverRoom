@@ -25,7 +25,7 @@ import {
   playStatusLabel,
 } from '../services/libraryService'
 import { gameApi } from '../services/gameService'
-import type { LibraryLaunchMode } from '../services/gameService'
+import type { GameLaunchConfigInput, LibraryLaunchMode } from '../services/gameService'
 import { looksLikeWorkId, toMessage } from '../utils/metaFormat'
 import { toastError, toastSuccess, toastWarning } from '../utils/toast'
 
@@ -77,13 +77,22 @@ export const useMetaStore = defineStore('meta', () => {
    * 位置就是 library_works 上的 game_path 列，随 Fetch/Store 的返回一起带回来；
    * 入库后「游戏启动」按钮按它启动，为空时第一次点击会弹系统文件框让用户选 exe。
    */
-  const gamePath = ref('')
+  const monitorPath = ref('')
   /**
    * 库里记录的启动方式：'' = 没选过（按来源取默认），
    * 'steam' = steam://rungameid/<appid>，'exe' = 本地程序。
-   * 与 gamePath 同表（library_works.launch_mode），随 Fetch/Store 带回来。
+   * 与 monitorPath 同表（library_works.launch_mode），随 Fetch/Store 带回来。
    */
   const launchMode = ref<LibraryLaunchMode>('')
+  /** 启动程序（launch_path，空 = 跟随监视程序）；与启动设置 tab 双向对应 */
+  const launchPath = ref('')
+  /** 启动参数（原样传给启动程序） */
+  const launchArgs = ref('')
+  /** 是否以管理员身份启动（触发 UAC） */
+  const runAsAdmin = ref(false)
+  /** 启动前 / 退出后脚本位置（.bat / .cmd / .ps1，空 = 未设置） */
+  const preLaunchScript = ref('')
+  const postExitScript = ref('')
   /**
    * 游玩状态（hero 右上角）：想玩 / 在玩 / 玩过 / 搁置 / 弃坑。
    * 存在 library_works.play_status，与标签完全独立；
@@ -101,9 +110,13 @@ export const useMetaStore = defineStore('meta', () => {
   /** 正在写用户评价（星星 loading + 防连点） */
   const userRatingSaving = ref(false)
   /** 记录的 exe 文件此刻是否还在（进入详情时由后端检测；false = 已删除/变更位置） */
-  const gamePathExists = ref(true)
+  const monitorPathExists = ref(true)
+  /** 生效的启动程序（launchPath 为空时回落 monitorPath）此刻是否还在 */
+  const launchPathExists = ref(true)
   /** 游戏此刻是否正在运行（进入详情时检测 + 页面定时轮询） */
   const gameRunning = ref(false)
+  /** 正在运行的监视进程 PID（0 = 没在运行 / 未知） */
+  const gamePid = ref(0)
   /** 正在查询游戏状态（防轮询重叠） */
   const gameStatusLoading = ref(false)
   /** exe 不存在时的提示文案（提示游戏已删除或变更位置） */
@@ -189,12 +202,14 @@ export const useMetaStore = defineStore('meta', () => {
    * 启动按钮是否该禁用：exe 方式下已经记了位置、但 exe 文件不存在了（被删除或移走）。
    * Steam 方式不需要本地 exe（游戏装没装、装在哪由 Steam 客户端管），所以不禁用。
    */
+  /** 生效的启动目标：本地方式下优先 launch_path，空则回落监视程序 */
+  const launchTarget = computed(() => launchPath.value || monitorPath.value)
   const launchBlocked = computed(
     () =>
       stored.value &&
       effectiveLaunchMode.value === 'exe' &&
-      Boolean(gamePath.value) &&
-      !gamePathExists.value,
+      Boolean(launchTarget.value) &&
+      !launchPathExists.value,
   )
   /**
    * 标签是否有未保存的改动（决定「保存」按钮显不显示）。
@@ -340,14 +355,21 @@ export const useMetaStore = defineStore('meta', () => {
     cached.value = false
     libraryUpdatedAt.value = ''
     coverAbsPath.value = ''
-    gamePath.value = ''
+    monitorPath.value = ''
     launchMode.value = ''
+    launchPath.value = ''
+    launchArgs.value = ''
+    runAsAdmin.value = false
+    preLaunchScript.value = ''
+    postExitScript.value = ''
     playStatus.value = LIBRARY_PLAY_STATUS_DEFAULT
     playStatusSaving.value = false
     userRating.value = 0
     userRatingSaving.value = false
-    gamePathExists.value = true
+    monitorPathExists.value = true
+    launchPathExists.value = true
     gameRunning.value = false
+    gamePid.value = 0
     gameStatusLoading.value = false
     gameWarning.value = ''
     launching.value = false
@@ -559,16 +581,24 @@ export const useMetaStore = defineStore('meta', () => {
     coverAbsPath.value = meta.coverAbsPath ?? ''
     // 游戏启动位置就在库记录上（与元数据同表），随 Fetch/Store 一起带回来。
     // 先按"文件存在/未运行"占位，避免按钮闪一下禁用态；紧接着再问后端真实状态。
-    gamePath.value = meta.gamePath ?? ''
+    monitorPath.value = meta.monitorPath ?? ''
     const storedMode = (meta.launchMode ?? '').toLowerCase()
     launchMode.value = storedMode === 'steam' || storedMode === 'exe' ? storedMode : ''
+    const extra = meta as unknown as Record<string, unknown>
+    launchPath.value = typeof extra.launchPath === 'string' ? extra.launchPath : ''
+    launchArgs.value = typeof extra.launchArgs === 'string' ? extra.launchArgs : ''
+    runAsAdmin.value = Boolean(extra.runAsAdmin)
+    preLaunchScript.value = typeof extra.preLaunchScript === 'string' ? extra.preLaunchScript : ''
+    postExitScript.value = typeof extra.postExitScript === 'string' ? extra.postExitScript : ''
     // 游玩状态随库记录一起带回来（后端归一化过，老记录读回来就是「想玩」）。
     // 未入库的作品没有库记录，这里拿到的是兜底默认值；hero 右上角按 stored 决定显不显示。
     playStatus.value = normalizePlayStatus(meta.playStatus)
     // 用户自定义评价（0 = 没评价）：后端每次都带回来；取不到就按 0（没评）
     userRating.value = Number.isFinite(meta.userRating) ? Number(meta.userRating) : 0
-    gamePathExists.value = Boolean(gamePath.value)
+    monitorPathExists.value = Boolean(monitorPath.value)
+    launchPathExists.value = Boolean(launchPath.value || monitorPath.value)
     gameRunning.value = false
+    gamePid.value = 0
     gameWarning.value = ''
     // 游玩统计随库记录一起带回来（动作栏「上次启动时间 / 运行总时长」先用它，
     // 紧接着 refreshGameStatus 会用后端的实时值覆盖）
@@ -682,8 +712,8 @@ export const useMetaStore = defineStore('meta', () => {
     error.value = ''
     try {
       // 手动搜索入库不再弹 exe 选择框：沿用已有位置，否则留空（之后在作品页/首次启动时再选）。
-      const pickedPath = gamePath.value && gamePathExists.value ? gamePath.value : ''
-      const data = await libraryApi.storeIn(current.id, { gamePath: pickedPath }, source.value)
+      const pickedPath = monitorPath.value && monitorPathExists.value ? monitorPath.value : ''
+      const data = await libraryApi.storeIn(current.id, { monitorPath: pickedPath }, source.value)
       applyWork(data)
       saved.value = {
         id: data.id,
@@ -706,7 +736,7 @@ export const useMetaStore = defineStore('meta', () => {
       }
       // 找不到监控 exe / 存档位置要提醒用户去作品页手动处理。
       const manualNotes: string[] = []
-      if (source.value === LIBRARY_SOURCE_STEAM && !data.gamePath) {
+      if (source.value === LIBRARY_SOURCE_STEAM && !data.monitorPath) {
         manualNotes.push('未找到用于计时的游戏程序，请到作品页点「选择游戏程序」手动指定')
       }
       if (data.saveMissing) {
@@ -743,9 +773,16 @@ export const useMetaStore = defineStore('meta', () => {
     try {
       const status = await gameApi.status(current.id, source.value)
       if (work.value?.id !== current.id) return // 期间换作品了，丢弃旧响应
-      gamePath.value = status.path || gamePath.value
-      gamePathExists.value = status.exists
+      monitorPath.value = status.monitorPath ?? ''
+      monitorPathExists.value = status.monitorExists
+      launchPath.value = status.launchPath ?? ''
+      launchPathExists.value = status.launchExists
+      launchArgs.value = status.launchArgs ?? ''
+      runAsAdmin.value = Boolean(status.runAsAdmin)
+      preLaunchScript.value = status.preLaunchScript ?? ''
+      postExitScript.value = status.postExitScript ?? ''
       gameRunning.value = status.running
+      gamePid.value = status.pid ?? 0
       // 游玩统计以后端为准（总时长里含当前正在跑的这一段，5 秒轮询能看到它在涨）
       lastLaunchAt.value = status.lastLaunchAt ?? ''
       playTimeTotalSeconds.value = status.playTimeTotalSeconds ?? 0
@@ -755,9 +792,9 @@ export const useMetaStore = defineStore('meta', () => {
       if (reportedMode === 'steam' || reportedMode === 'exe') launchMode.value = reportedMode
       // Steam 方式不依赖本地 exe：没装/换了目录都不该提示"程序已被删除"
       const warning =
-        effectiveLaunchMode.value === 'steam' || status.exists || !status.path
+        effectiveLaunchMode.value === 'steam' || status.launchExists || !launchTarget.value
           ? ''
-          : '游戏程序已被删除或移动了位置，请点「更换位置」重新选择游戏程序'
+          : '启动程序已被删除或移动了位置，请到「启动设置」重新选择启动程序'
       // 只在「从无到有」时提示一次，别让 5 秒轮询反复弹同一条
       if (warning && warning !== gameWarning.value) {
         toastError('游戏程序不可用', { description: warning })
@@ -788,19 +825,20 @@ export const useMetaStore = defineStore('meta', () => {
       if (result.missing && effectiveLaunchMode.value === 'exe') {
         const picked = await gameApi.pickExecutable(`选择「${current.name}」的游戏程序`)
         if (!picked) return // 用户取消：什么都不做
-        const savedPath = await gameApi.setPath(current.id, picked, source.value)
-        gamePath.value = savedPath.path
-        gamePathExists.value = true
+        const savedPath = await gameApi.setMonitorPath(current.id, picked, source.value)
+        monitorPath.value = savedPath.path
+        monitorPathExists.value = true
+        launchPathExists.value = true
         result = await gameApi.launch(current.id, source.value)
       }
       if (!result.started) throw new Error(result.message || '启动失败')
-      if (result.path) {
-        gamePath.value = result.path
-        gamePathExists.value = true
+      if (result.monitorPath) {
+        monitorPathExists.value = true
       }
+      if (result.launchPath && result.monitorPath) launchPathExists.value = true
       gameRunning.value = result.running
       gameWarning.value = ''
-      status.value = result.message || `已启动游戏：${result.path}`
+      status.value = result.message || `已启动游戏：${result.launchPath || result.monitorPath}`
       done(status.value)
       // 稍后复核一次（进程可能秒退；Steam 方式下 Steam 客户端拉起游戏也需要几秒）
       void refreshGameStatus()
@@ -814,16 +852,17 @@ export const useMetaStore = defineStore('meta', () => {
   }
 
   /** 更换游戏程序（已经设置过位置、但选错了 exe / 换了安装目录时用；选择框沿用原来的） */
-  async function changeGamePath(): Promise<void> {
+  async function changeMonitorPath(): Promise<void> {
     const current = work.value
     if (!current || !stored.value || launching.value) return
     error.value = ''
     try {
       const picked = await gameApi.pickExecutable(`选择「${current.name}」的游戏程序`)
       if (!picked) return
-      const savedPath = await gameApi.setPath(current.id, picked, source.value)
-      gamePath.value = savedPath.path
-      gamePathExists.value = true
+      const savedPath = await gameApi.setMonitorPath(current.id, picked, source.value)
+      monitorPath.value = savedPath.path
+      monitorPathExists.value = true
+      launchPathExists.value = true
       gameRunning.value = false
       gameWarning.value = ''
       status.value = `已记录游戏位置：${savedPath.path}`
@@ -844,16 +883,17 @@ export const useMetaStore = defineStore('meta', () => {
     const current = work.value
     if (!current || !stored.value || launching.value) return
     // 已经在目标方式上（且 exe 方式下已经有程序）就不必重复写库
-    if (effectiveLaunchMode.value === mode && (mode === 'steam' || Boolean(gamePath.value))) return
+    if (effectiveLaunchMode.value === mode && (mode === 'steam' || Boolean(monitorPath.value))) return
 
     error.value = ''
     try {
-      if (mode === 'exe' && !gamePath.value) {
+      if (mode === 'exe' && !monitorPath.value) {
         const picked = await gameApi.pickExecutable(`选择「${current.name}」的游戏程序`)
         if (!picked) return // 用户取消：保持原启动方式
-        const savedPath = await gameApi.setPath(current.id, picked, source.value)
-        gamePath.value = savedPath.path
-        gamePathExists.value = true
+        const savedPath = await gameApi.setMonitorPath(current.id, picked, source.value)
+        monitorPath.value = savedPath.path
+        monitorPathExists.value = true
+        launchPathExists.value = true
         gameWarning.value = ''
       }
       const state = await gameApi.setLaunchMode(current.id, mode, source.value)
@@ -862,11 +902,39 @@ export const useMetaStore = defineStore('meta', () => {
       status.value =
         mode === 'steam'
           ? `启动方式已切换：通过 Steam 启动（steam://rungameid/${current.id}）`
-          : `启动方式已切换：本地程序启动（${gamePath.value}）`
+          : `启动方式已切换：本地程序启动（${monitorPath.value}）`
       done(status.value)
       void refreshGameStatus()
     } catch (err) {
       fail(`切换启动方式失败：${toMessage(err)}`)
+    }
+  }
+
+  /**
+   * 保存「启动设置」tab 的整份配置（方式 / 启动程序 / 参数 / 监视程序 / 管理员 / 脚本）。
+   * 成功后用后端归一化结果回填，并刷新运行状态；失败提示并返回 false。
+   */
+  async function saveLaunchConfig(config: GameLaunchConfigInput): Promise<boolean> {
+    const current = work.value
+    if (!current || !stored.value) return false
+    try {
+      const state = await gameApi.updateLaunchConfig(current.id, config, source.value)
+      launchPath.value = state.launchPath ?? ''
+      launchArgs.value = state.launchArgs ?? ''
+      monitorPath.value = state.monitorPath ?? ''
+      runAsAdmin.value = Boolean(state.runAsAdmin)
+      preLaunchScript.value = state.preLaunchScript ?? ''
+      postExitScript.value = state.postExitScript ?? ''
+      const reported = (state.mode ?? '').toLowerCase()
+      if (reported === 'steam' || reported === 'exe') launchMode.value = reported
+      launchPathExists.value = true
+      monitorPathExists.value = Boolean(monitorPath.value)
+      await refreshGameStatus()
+      done('启动设置已保存')
+      return true
+    } catch (err) {
+      fail(`保存启动设置失败：${toMessage(err)}`)
+      return false
     }
   }
 
@@ -1295,14 +1363,22 @@ export const useMetaStore = defineStore('meta', () => {
     source,
     libraryUpdatedAt,
     coverAbsPath,
-    gamePath,
+    monitorPath,
     launchMode,
+    launchPath,
+    launchArgs,
+    runAsAdmin,
+    preLaunchScript,
+    postExitScript,
     playStatus,
     playStatusSaving,
     userRating,
     userRatingSaving,
-    gamePathExists,
+    monitorPathExists,
+    launchPathExists,
+    launchTarget,
     gameRunning,
+    gamePid,
     gameWarning,
     launching,
     tagList,
@@ -1346,8 +1422,9 @@ export const useMetaStore = defineStore('meta', () => {
     searchBySample,
     storeIn,
     launchGame,
-    changeGamePath,
+    changeMonitorPath,
     setGameLaunchMode,
+    saveLaunchConfig,
     setPlayStatus,
     setUserRating,
     refreshGameStatus,

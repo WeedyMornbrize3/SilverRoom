@@ -362,10 +362,10 @@ func TestLibraryRepo_ConcurrentFirstUse(t *testing.T) {
 // ===== 游戏启动位置（library_works.game_path，与元数据同表） =====
 
 // 全新库第一次就「读位置」：表还不存在，返回空串而不是报错。
-func TestGetGamePath_FirstReadCreatesTables(t *testing.T) {
+func TestGetMonitorPath_FirstReadCreatesTables(t *testing.T) {
 	s := newTestService(t)
 
-	path, err := s.GetGamePath(context.Background(), SourceDLsite, "RJ01721474")
+	path, err := s.GetMonitorPath(context.Background(), SourceDLsite, "RJ01721474")
 	if err != nil {
 		t.Fatalf("首次读取不该报错，实际: %v", err)
 	}
@@ -378,7 +378,7 @@ func TestGetGamePath_FirstReadCreatesTables(t *testing.T) {
 }
 
 // 位置写在同一行上：作品入库后设置 → 读得回来；重新刷新元数据不丢。
-func TestSetGamePath_SameRowAsLibraryWork(t *testing.T) {
+func TestSetMonitorPath_SameRowAsLibraryWork(t *testing.T) {
 	s := newTestService(t)
 	ctx := context.Background()
 
@@ -386,7 +386,7 @@ func TestSetGamePath_SameRowAsLibraryWork(t *testing.T) {
 	if err := s.UpsertLibraryWork(ctx, &work); err != nil {
 		t.Fatalf("准备作品失败: %v", err)
 	}
-	if err := s.SetGamePath(ctx, SourceDLsite, "rj01721474", `D:\Games\RJ01721474\game.exe`); err != nil {
+	if err := s.SetMonitorPath(ctx, SourceDLsite, "rj01721474", `D:\Games\RJ01721474\game.exe`); err != nil {
 		t.Fatalf("写入位置失败: %v", err)
 	}
 
@@ -394,8 +394,8 @@ func TestSetGamePath_SameRowAsLibraryWork(t *testing.T) {
 	if err != nil || got == nil {
 		t.Fatalf("读取作品失败: work=%+v err=%v", got, err)
 	}
-	if got.GamePath != `D:\Games\RJ01721474\game.exe` {
-		t.Fatalf("位置应挂在作品行上，实际 %q", got.GamePath)
+	if got.MonitorPath != `D:\Games\RJ01721474\game.exe` {
+		t.Fatalf("位置应挂在作品行上，实际 %q", got.MonitorPath)
 	}
 
 	// 刷新元数据（名称变了）：位置不能被 Upsert 冲掉
@@ -407,16 +407,16 @@ func TestSetGamePath_SameRowAsLibraryWork(t *testing.T) {
 	if err != nil || got == nil {
 		t.Fatalf("刷新后读取失败: work=%+v err=%v", got, err)
 	}
-	if got.Name != "改名了" || got.GamePath != `D:\Games\RJ01721474\game.exe` {
-		t.Fatalf("刷新后应为「新名字 + 原位置」，实际 name=%q gamePath=%q", got.Name, got.GamePath)
+	if got.Name != "改名了" || got.MonitorPath != `D:\Games\RJ01721474\game.exe` {
+		t.Fatalf("刷新后应为「新名字 + 原位置」，实际 name=%q monitorPath=%q", got.Name, got.MonitorPath)
 	}
 }
 
 // 作品不在库里时不许写位置（避免凭空造一条只有路径的空壳记录）。
-func TestSetGamePath_RequiresLibraryWork(t *testing.T) {
+func TestSetMonitorPath_RequiresLibraryWork(t *testing.T) {
 	s := newTestService(t)
 
-	if err := s.SetGamePath(context.Background(), SourceDLsite, "RJ01721474", `D:\game.exe`); err == nil {
+	if err := s.SetMonitorPath(context.Background(), SourceDLsite, "RJ01721474", `D:\game.exe`); err == nil {
 		t.Fatal("没入库的作品不该能写位置")
 	}
 	if got, _ := s.FindLibraryWork(context.Background(), SourceDLsite, "RJ01721474"); got != nil {
@@ -464,10 +464,10 @@ func TestEnsureLibraryColumns_MigratesOldTable(t *testing.T) {
 	if err := s.UpsertLibraryWork(ctx, &work); err != nil {
 		t.Fatalf("旧库入库失败: %v", err)
 	}
-	if err := s.SetGamePath(ctx, SourceDLsite, work.WorkID, `D:\old\game.exe`); err != nil {
+	if err := s.SetMonitorPath(ctx, SourceDLsite, work.WorkID, `D:\old\game.exe`); err != nil {
 		t.Fatalf("旧库写位置失败（迁移没生效？）: %v", err)
 	}
-	got, err := s.GetGamePath(ctx, SourceDLsite, work.WorkID)
+	got, err := s.GetMonitorPath(ctx, SourceDLsite, work.WorkID)
 	if err != nil {
 		t.Fatalf("旧库读位置失败: %v", err)
 	}
@@ -535,7 +535,7 @@ func TestLaunchMode_SameRowAsLibraryWork(t *testing.T) {
 	}
 }
 
-// 作品不在库里时不许写启动方式（与 SetGamePath 同一条约束）。
+// 作品不在库里时不许写启动方式（与 SetMonitorPath 同一条约束）。
 func TestSetLaunchMode_RequiresLibraryWork(t *testing.T) {
 	s := newTestService(t)
 	if err := s.SetLaunchMode(context.Background(), SourceDLsite, "RJ01721474", LaunchModeExe); err == nil {
@@ -617,7 +617,7 @@ func TestPlayStatus_SameRowAsLibraryWork(t *testing.T) {
 	}
 }
 
-// 作品不在库里时不许写状态（与 SetGamePath / SetLaunchMode 同一条约束）。
+// 作品不在库里时不许写状态（与 SetMonitorPath / SetLaunchMode 同一条约束）。
 func TestSetPlayStatus_RequiresLibraryWork(t *testing.T) {
 	s := newTestService(t)
 	if _, err := s.SetPlayStatus(context.Background(), SourceDLsite, "RJ01721474", PlayStatusFinished); err == nil {

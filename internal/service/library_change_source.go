@@ -105,7 +105,7 @@ func (s *LibraryService) ChangeSource(ctx context.Context, req ChangeSourceReque
 		newWork["userEdited"] = value
 	}
 
-	// 写库：库记录改键 + 元数据列换成新值；用户列（封面/hero/game_path/launch_mode/
+	// 写库：库记录改键 + 元数据列换成新值；用户列（封面/hero/monitor_path/launch_mode/
 	// play_status/游玩统计/user_rating/created_at/quit 时间）由 SQL 保持原值。
 	next := rowFromWork(newSource, newWork)
 	if err := s.DB.ChangeLibraryWorkIdentity(ctx, oldSource, oldID, newSource, newID, &next); err != nil {
