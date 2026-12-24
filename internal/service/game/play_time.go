@@ -440,7 +440,6 @@ func (s *GameService) settlePlaySession(sess *playSession, quitAt time.Time) {
 		return
 	}
 	applog.Info("game", "记录游玩时长: %s/%s 时长=%ds 开始=%s 结束=%s", sess.source, sess.workID, seconds, sess.started.Format("2006-01-02 15:04:05"), quitAt.Format("2006-01-02 15:04:05"))
-	s.emitGameExited(sess.source, sess.workID, seconds)
 }
 
 // runPostExitScriptFor 按作品配置异步执行退出后脚本；没配置或读取失败时什么都不做。

@@ -11,7 +11,7 @@ info:
   description: "SilverRoom 桌面客户端" # The application description
   copyright: "(c) 2026, SilverRoom" # Copyright text
   comments: "由 Wails v3 构建" # Comments
-  version: "0.2.0-beta" # The application version（长期 beta；与 internal/service/plugin.AppVersion 保持一致）
+  version: "0.1.0" # The application version
   # cfBundleIconName: "appicon" # The macOS icon name in Assets.car icon bundles (optional)
   #                               # Should match the name of your .icon file without the extension
   #                               # If not set and Assets.car exists, defaults to "appicon"

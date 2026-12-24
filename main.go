@@ -11,7 +11,6 @@ import (
 	"SilverRoom/internal/service/appruntime"
 	"SilverRoom/internal/service/game"
 	"SilverRoom/internal/service/getMeta"
-	pluginservice "SilverRoom/internal/service/plugin"
 	"SilverRoom/internal/service/save"
 	"SilverRoom/internal/service/scan"
 	"SilverRoom/internal/service/screenshot"
@@ -40,9 +39,6 @@ func init() {
 	// 截图热键事件：成功/失败时通知前端弹 toast、刷新截图列表。
 	application.RegisterEvent[screenshot.SavedEvent]("screenshot-saved")
 	application.RegisterEvent[screenshot.ErrorEvent]("screenshot-error")
-	// 游戏生命周期事件：前端转发给插件事件总线（game.launched / game.exited）。
-	application.RegisterEvent[game.GameLaunchedEvent](game.EventGameLaunched)
-	application.RegisterEvent[game.GameExitedEvent](game.EventGameExited)
 }
 
 // main 是应用入口：注册服务、创建窗口与托盘并运行应用。
@@ -112,8 +108,6 @@ func main() {
 
 	// 应用运行时长服务：启动时开会话、定时写心跳，首页热力图按天读取。
 	appRuntimeService := &appruntime.AppRuntimeService{DB: dbService}
-	// 插件服务：扫描插件目录、启停与权限状态、plugin-data 存储与代理 HTTP。
-	pluginService := &pluginservice.PluginService{DB: dbService}
 
 	applicationServices := []application.Service{
 		application.NewService(windowService),
@@ -129,7 +123,6 @@ func main() {
 		application.NewService(saveService),
 		application.NewService(settingsService),
 		application.NewService(appRuntimeService),
-		application.NewService(pluginService),
 		application.NewService(logService),
 	}
 

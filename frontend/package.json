@@ -7,7 +7,6 @@
     "dev": "vite",
     "build:dev": "vue-tsc && vite build --minify false --mode development",
     "build": "vue-tsc && vite build --mode production",
-    "build:example-plugin": "vite build --config plugin-samples/example.clock/vite.config.ts",
     "preview": "vite preview",
     "check:tokens": "node scripts/check-unocss-tokens.mjs",
     "check:build": "node scripts/check-build-css.mjs"

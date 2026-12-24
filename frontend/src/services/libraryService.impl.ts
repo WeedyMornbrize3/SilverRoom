@@ -22,12 +22,6 @@ import type {
   WorkImageResult,
 } from './libraryService'
 import { sourceLabelOf } from './sources'
-import { emitHostEvent } from '../extensions/plugin/events'
-
-/** 作品数据发生变化后广播插件事件 library.updated（插件未启用时无订阅者，无副作用） */
-function emitLibraryUpdated(source: string, workId: string): void {
-  emitHostEvent('library.updated', { source, workId })
-}
 
 export const LIBRARY_SOURCE_DLSITE: LibrarySource = 'dlsite'
 export const LIBRARY_SOURCE_STEAM: LibrarySource = 'steam'
@@ -133,9 +127,7 @@ export const libraryApi: LibraryApi = {
       gameFolderName: options.gameFolderName ?? '',
       supplements: options.supplements ?? [],
     })
-    const meta = ensure<LibraryMeta>(result as LibraryMeta | null, '入库失败：后端未返回作品数据')
-    emitLibraryUpdated(source, workId)
-    return meta
+    return ensure<LibraryMeta>(result as LibraryMeta | null, '入库失败：后端未返回作品数据')
   },
 
   /** 列出游戏库里已入库的作品（最近入库的在前）；source 传空串 = 所有来源 */
@@ -157,9 +149,7 @@ export const libraryApi: LibraryApi = {
     source: LibrarySource = LIBRARY_SOURCE_DLSITE,
   ): Promise<LibraryMeta> {
     const result = await LibraryService.UpdateMeta({ workId, source, fields })
-    const meta = ensure<LibraryMeta>(result as LibraryMeta | null, '保存失败：后端未返回作品数据')
-    emitLibraryUpdated(source, workId)
-    return meta
+    return ensure<LibraryMeta>(result as LibraryMeta | null, '保存失败：后端未返回作品数据')
   },
 
   /**
@@ -178,10 +168,7 @@ export const libraryApi: LibraryApi = {
       newSource,
       newWorkId,
     })
-    const meta = ensure<LibraryMeta>(result as LibraryMeta | null, '更换数据源失败：后端未返回作品数据')
-    emitLibraryUpdated(newSource, newWorkId)
-    emitLibraryUpdated(oldSource, oldWorkId)
-    return meta
+    return ensure<LibraryMeta>(result as LibraryMeta | null, '更换数据源失败：后端未返回作品数据')
   },
 
   /**
@@ -199,9 +186,7 @@ export const libraryApi: LibraryApi = {
       supplementSource: options.supplementSource,
       supplementWorkId: options.supplementWorkId,
     })
-    const meta = ensure<LibraryMeta>(result as LibraryMeta | null, '补全缺失字段失败：后端未返回作品数据')
-    emitLibraryUpdated(options.source ?? LIBRARY_SOURCE_DLSITE, options.workId)
-    return meta
+    return ensure<LibraryMeta>(result as LibraryMeta | null, '补全缺失字段失败：后端未返回作品数据')
   },
 
   /**
@@ -236,7 +221,6 @@ export const libraryApi: LibraryApi = {
     force = false,
   ): Promise<{ checked: number; filled: number; skipped: number; failed: number; details: string }> {
     const result = await LibraryService.EnsureWorkImages(workId, source, force)
-    if (workId && result && (result.filled ?? 0) > 0) emitLibraryUpdated(source, workId)
     return (result ?? { checked: 0, filled: 0, skipped: 0, failed: 0, details: '' }) as {
       checked: number
       filled: number
@@ -249,7 +233,6 @@ export const libraryApi: LibraryApi = {
   /** 从游戏库删掉一条记录（磁盘上的图片不动） */
   async remove(workId: string, source: LibrarySource = LIBRARY_SOURCE_DLSITE): Promise<void> {
     await LibraryService.Remove(workId, source)
-    emitLibraryUpdated(source, workId)
   },
 
   /**
@@ -274,17 +257,14 @@ export const libraryApi: LibraryApi = {
    * 换完图要立刻能显示，不能等重新拉整页。
    */
   async setWorkImage(options: SetWorkImageOptions): Promise<WorkImageResult> {
-    const source = options.source ?? LIBRARY_SOURCE_DLSITE
     const result = await LibraryService.SetWorkImage({
       workId: options.workId,
-      source,
+      source: options.source ?? LIBRARY_SOURCE_DLSITE,
       kind: options.kind,
       absPath: options.absPath,
       copyInto: options.copyInto ?? false,
     })
-    const image = ensure<WorkImageResult>(result as WorkImageResult | null, '换图失败：后端未返回结果')
-    emitLibraryUpdated(source, options.workId)
-    return image
+    return ensure<WorkImageResult>(result as WorkImageResult | null, '换图失败：后端未返回结果')
   },
 
   /**
@@ -292,16 +272,13 @@ export const libraryApi: LibraryApi = {
    * `.orig` 副本，再把裁剪结果写入规范文件名并替换指针（外部原图不删）。
    */
   async setWorkImageData(options: SetWorkImageDataOptions): Promise<WorkImageResult> {
-    const source = options.source ?? LIBRARY_SOURCE_DLSITE
     const result = await LibraryService.SetWorkImageData({
       workId: options.workId,
-      source,
+      source: options.source ?? LIBRARY_SOURCE_DLSITE,
       kind: options.kind,
       dataUrl: options.dataUrl,
     })
-    const image = ensure<WorkImageResult>(result as WorkImageResult | null, '保存裁剪图片失败：后端未返回结果')
-    emitLibraryUpdated(source, options.workId)
-    return image
+    return ensure<WorkImageResult>(result as WorkImageResult | null, '保存裁剪图片失败：后端未返回结果')
   },
 
   /**
@@ -368,9 +345,7 @@ export const libraryApi: LibraryApi = {
     tags: string[],
     source: LibrarySource = LIBRARY_SOURCE_DLSITE,
   ): Promise<TagSet> {
-    const tagSet = ensure<TagSet>(await LibraryService.SetTags(workId, source, tags), '保存标签失败：后端未返回结果')
-    emitLibraryUpdated(source, workId)
-    return tagSet
+    return ensure<TagSet>(await LibraryService.SetTags(workId, source, tags), '保存标签失败：后端未返回结果')
   },
 
   /**
@@ -386,9 +361,7 @@ export const libraryApi: LibraryApi = {
     source: LibrarySource = LIBRARY_SOURCE_DLSITE,
   ): Promise<LibraryPlayStatus> {
     const result = await LibraryService.SetPlayStatus(workId, source, status)
-    const normalized = normalizePlayStatus(result)
-    emitLibraryUpdated(source, workId)
-    return normalized
+    return normalizePlayStatus(result)
   },
 
   /**
@@ -405,9 +378,7 @@ export const libraryApi: LibraryApi = {
     source: LibrarySource = LIBRARY_SOURCE_DLSITE,
   ): Promise<number> {
     const result = await LibraryService.SetUserRating(workId, source, rating)
-    const saved = typeof result === 'number' && Number.isFinite(result) ? result : 0
-    emitLibraryUpdated(source, workId)
-    return saved
+    return typeof result === 'number' && Number.isFinite(result) ? result : 0
   },
 
   // ===== 收藏（预留接口）=====
@@ -429,7 +400,6 @@ export const libraryApi: LibraryApi = {
     source: LibrarySource = LIBRARY_SOURCE_DLSITE,
   ): Promise<void> {
     await LibraryService.SetFavorite(source, workId, favorite)
-    emitLibraryUpdated(source, workId)
   },
 
   // ===== 收藏库与首页陈列架 =====

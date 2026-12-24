@@ -1,7 +1,6 @@
 # 插件化调研与学习资料
 
 > 调研快照：面向 SilverRoom（Wails v3 + Vue 3 + Go）的插件化可行性。先看现有实现怎么做的，再看能用的技术和学习路径，最后是本项目的分阶段落地方案。
-> 当前状态：v1 插件框架已按 [`plugin-interface.md`](./plugin-interface.md) 落地；插件开发、构建、示例与调试见 [`plugin-development.md`](./plugin-development.md)。
 
 ## 1. 结论先行
 

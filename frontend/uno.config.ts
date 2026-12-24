@@ -39,7 +39,7 @@ export default defineConfig({
   // presetIcons 是**静态扫描**，看不到 config/brand.ts 里 LOGO_ICON 的值，
   // 不加这里就会出现「logo 盒子有 20×20 的尺寸但图形是空的」（2026-11-28 实测踩到）。
   // 换 logo 图标时把新类名一起加进来。
-  safelist: ['i-lucide-package', 'i-lucide-puzzle'],
+  safelist: ['i-lucide-package'],
 
   rules: [
     // 背景

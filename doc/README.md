@@ -13,7 +13,6 @@ Wails v3 (Go) + Vue 3 + Pinia + UnoCSS + naive-ui 桌面应用。`doc/` 存放�
 | [i18n-migration.md](./i18n-migration.md) | i18n 迁移调研（带日期的调研快照） |
 | [plugin-architecture.md](./plugin-architecture.md) | 插件化调研与学习资料（现有实现、运行时加载技术、分阶段落地方案） |
 | [plugin-interface.md](./plugin-interface.md) | 插件接口 v1 定稿（包结构、manifest、PluginContext、host.invoke、权限、事件、版本与信任策略） |
-| [plugin-development.md](./plugin-development.md) | 插件开发教程：构建与加载、manifest、PluginContext / host.invoke / 事件、示例插件与调试 |
 
 ## 目录速查
 

@@ -32,11 +32,7 @@
         @hide="hideWidget(item.layout.id)"
         @reset-size="resetSize(item.layout.id)"
       >
-        <!-- 插件首页组件可读取宿主分配的尺寸（可选 props w / h，只读；内置组件不传） -->
-        <component
-          :is="item.manifest.component"
-          v-bind="item.layout.id.includes(':') ? { w: item.layout.w, h: item.layout.h } : {}"
-        />
+        <component :is="item.manifest.component" />
       </HomeWidgetCard>
     </div>
   </div>

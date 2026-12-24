@@ -62,23 +62,20 @@ function defaultLayout(): UiLayout {
   }
 }
 
-/** 把保存过的顺序与当前注册表对齐：补上新注册的 id、保留暂时不存在的 id（插件停用时的偏好） */
+/** 把保存过的顺序与当前注册表对齐：去掉已不存在的 id、补上新注册的 id */
 function normalizeGroup(
   kind: LayoutKind,
   saved: Partial<OrderLayout> | undefined,
   fill: 'start' | 'end' = 'end',
 ): OrderLayout {
   const registered = defaultIds(kind)
+  const known = new Set(registered)
   const savedOrder = Array.isArray(saved?.order) ? saved!.order : []
   const savedHidden = Array.isArray(saved?.hidden) ? saved!.hidden : []
-  // 保留未知 id（插件被禁用 / 未加载时其贡献项不在注册表里）：
-  // 布局偏好不能因插件暂时停用而丢失，重新启用后按原顺序 / 显隐恢复。
-  // 读取方（Sidebar / HomePage / SettingPage / LayoutSettingsPanel）会按注册表过滤，
-  // 不在注册表里的 id 不会渲染，也不会出现在布局设置里。
-  const kept = savedOrder.filter((id, index) => savedOrder.indexOf(id) === index)
+  const kept = savedOrder.filter((id, index) => known.has(id) && savedOrder.indexOf(id) === index)
   const missing = registered.filter((id) => !kept.includes(id))
   const order = fill === 'start' ? [...missing, ...kept] : [...kept, ...missing]
-  const hidden = savedHidden.filter((id, index) => savedHidden.indexOf(id) === index)
+  const hidden = savedHidden.filter((id, index) => known.has(id) && savedHidden.indexOf(id) === index)
   return { order, hidden }
 }
 
@@ -87,11 +84,11 @@ function normalizeLayout(saved: Partial<UiLayout> | undefined): UiLayout {
   if (!saved) return base
   const savedHome = saved.home
   const registeredWidgets = getHomeWidgets()
+  const widgetMap = new Map(registeredWidgets.map((w) => [w.id, w]))
   const seen = new Set<string>()
   const widgets: HomeWidgetLayout[] = []
   for (const item of Array.isArray(savedHome?.widgets) ? savedHome!.widgets : []) {
-    // 保留未知组件（插件停用时的贡献项）的尺寸偏好，重新启用后按原尺寸恢复
-    if (!item || typeof item.id !== 'string' || !item.id || seen.has(item.id)) continue
+    if (!item || !widgetMap.has(item.id) || seen.has(item.id)) continue
     seen.add(item.id)
     widgets.push({
       id: item.id,
@@ -105,7 +102,9 @@ function normalizeLayout(saved: Partial<UiLayout> | undefined): UiLayout {
     widgets.push({ id: manifest.id, w: manifest.defaultSize.w, h: manifest.defaultSize.h })
   }
   const savedHidden = Array.isArray(savedHome?.hidden) ? savedHome!.hidden : []
-  const hidden = savedHidden.filter((id, index) => savedHidden.indexOf(id) === index)
+  const hidden = savedHidden.filter(
+    (id, index) => widgetMap.has(id) && savedHidden.indexOf(id) === index,
+  )
   // 被隐藏的组件不出现在可见列表里；新注册的组件默认可见
   const visibleWidgets = widgets.filter((w) => !hidden.includes(w.id))
   for (const manifest of registeredWidgets) {
@@ -224,14 +223,6 @@ export const useLayoutStore = defineStore('layout', () => {
     Object.assign(layout, defaultLayout())
   }
 
-  /**
-   * 注册表变化（插件启用 / 禁用）后按当前注册表重新对齐布局：
-   * 新增的贡献项追加到末尾 / 默认可见；已消失的 id 保留在偏好里（等重新启用后恢复）。
-   */
-  function syncFromRegistry(): void {
-    Object.assign(layout, normalizeLayout(layout))
-  }
-
   return {
     layout,
     loaded,
@@ -253,6 +244,5 @@ export const useLayoutStore = defineStore('layout', () => {
     hideHomeWidget,
     showHomeWidget,
     reset,
-    syncFromRegistry,
   }
 })
