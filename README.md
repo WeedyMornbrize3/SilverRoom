@@ -4,7 +4,7 @@
 
 **Wails v3 + Vue 3 + UnoCSS + naive-ui + SQLite 桌面应用**
 
-本地优先的个人游戏库 / 游玩时长分析 / 待办工具（练手与学习项目）。
+本地优先的个人游戏库 / 游玩时长分析（练手与学习项目）。
 
 </div>
 
@@ -12,7 +12,7 @@
 
 ## 项目简介
 
-SilverRoom 是一个基于 **Wails v3** 的 Windows 桌面应用（原名 WeedyBox）。
+SilverRoom 是一个基于 **Wails v3** 的 Windows 桌面应用。
 后端 Go 直连本地 SQLite（`SilverRoomDB.db`，位于可执行文件同目录；纯 Go、无需 CGO），
 前端 Vue 3 + Pinia + UnoCSS + naive-ui + ECharts，界面为无边框窗口 + 自绘标题栏。
 
