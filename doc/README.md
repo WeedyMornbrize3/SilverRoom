@@ -20,12 +20,13 @@ internal/model/                数据结构（Todo / Library / PlayStats / SaveP
 internal/database/             SQLite 执行层与仓储（todo、library_works、play_time、save_paths、app_settings 等）
 internal/service/              业务服务（Todo / Window / Library / MetaApi / Scan / Dialog / Game / Screenshot / Stats / Save / Settings）
 frontend/src/router/           路由表（hash）
-frontend/src/stores/           Pinia 状态（App / Sidebar / Theme / todo / meta / library / scan / stats / workPlayStats / autoHeight）
+frontend/src/stores/           Pinia 状态（App / Sidebar / Theme / collection / todo / meta / library / scan / stats / workPlayStats / autoHeight）
 frontend/src/services/         Wails 绑定封装（xxxService.ts 声明 + xxxService.impl.ts 实现）+ sources.ts 数据源元数据表
-frontend/src/views/            页面（Home / Setting / Library / Works / Stats；路由与侧栏由 extensions 注册表生成）
+frontend/src/views/            页面（Home / Library / Works / Stats / Setting；路由与侧栏由 extensions 注册表生成）
+frontend/src/extensions/       扩展点注册表（页面 / 作品 tab / 设置分组；首页固定写死）
 frontend/src/composables/      可复用逻辑（useLibraryFilter / useLibrarySearch / useGameStatusPolling / useResizeObserver /
                                useStatsSplit / useWorkPalette / useWorkHeroImage / useWorkInfo / useChartReplay）
-frontend/src/components/       组件（layout / ui / meta / works / library / stats / todo / settings）
+frontend/src/components/       组件（layout / ui / meta / works / library / stats / todo / home / settings）
 frontend/src/utils/            工具（storage / ripple / scrollFade / dropdownMenu / toast / metaFormat / statsChart / chartColors / chartOptions / statsFormat / echartsSetup / color / clipboard / externalLink / motion）
 frontend/src/styles/           四色主题 + 推导 + naive 主题覆盖 + global.css
 frontend/bindings/             自动生成，勿手改

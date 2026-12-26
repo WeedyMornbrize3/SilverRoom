@@ -4,7 +4,7 @@
 
 ## 启动 `src/main.ts`
 
-- `createPinia()` 注册 Pinia；`themeStore.restoreState()` / `sidebarStore.restoreState()` / `appStore.restoreState()` 恢复 localStorage；`layoutStore.restore()` 从 SQLite `app_settings` 的 `ui.layout` 恢复界面布局；`themeStore.setupSystemListener()` 跟随系统明暗，启动后 `themeStore.syncFromDb()` 从 SQLite `app_settings` 同步主题配置。
+- `createPinia()` 注册 Pinia；`themeStore.restoreState()` / `sidebarStore.restoreState()` / `appStore.restoreState()` 恢复 localStorage；`themeStore.setupSystemListener()` 跟随系统明暗，启动后 `themeStore.syncFromDb()` 从 SQLite `app_settings` 同步主题配置。
 - `syncNaiveTheme(themeStore.isDark)` 首帧前把设计 token 喂给 naive-ui；`App.vue` 里 watch `themeSignature` 换肤后同步。
 - 全站指令与全局行为：`app.directive('scroll-fade', vScrollFade)`（滚动边缘渐隐）、`installButtonRipple()`（n-button / 下拉触发器波纹）、`installExternalLinkHandler()`（http(s) 外链交给系统默认浏览器）。
 - `echartsSetup` 按需注册 ECharts（`main.ts` 与图表组件都会 import，幂等）。
@@ -15,13 +15,13 @@
 
 | path | name | 组件 | 备注 |
 | --- | --- | --- | --- |
-| `/` | Home | `views/HomePage.vue` | 首页组件网格（最近游玩 / 日历时钟 / 应用启动时长热力图 / TODO） |
+| `/` | Home | `views/HomePage.vue` | 首页固定两列（左上最近游玩 hero / 左下应用启动时长热力图 / 右侧 TODO） |
 | `/library` | Library | `views/LibraryPage.vue` | 游戏库 |
 | `/stats` | Stats | `views/StatsPage.vue` | 数据分析 |
 | `/works` | Works | `views/WorksPage.vue` | 作品详情（`meta.fullBleed: true`，不进侧栏） |
 | `/settings` | Settings | `views/SettingPage.vue` | 设置（分组来自注册表） |
 
-页面 / 首页组件 / 作品 tab / 设置分组在 `frontend/src/extensions/builtins.ts` 注册；侧栏菜单、路由、作品 tab 条、设置分组与首页网格都按注册表 + `layoutStore` 的排序/显隐生成。`/todo` 路由与 `TodoPage.vue` 已移除，TODO 作为首页组件复用 `TodoList`。
+页面 / 作品 tab / 设置分组在 `frontend/src/extensions/builtins.ts` 注册；路由、侧栏菜单、作品 tab 条与设置分组按注册表顺序生成。首页不注册组件，`HomePage.vue` 固定三块（`LibraryHeroCarousel` 不带封面 / `HomeHeatmap` / `TodoList`）；布局自定义（`layoutStore` 与「界面与导航」设置分组）已移除。`/todo` 路由与 `TodoPage.vue` 已移除，TODO 复用 `TodoList`。
 
 ## Stores（`src/stores/`，Pinia setup store）
 
@@ -30,7 +30,6 @@
 | `App.ts` (`useAppStore`) | 关闭行为 `close-action`、标签显示数 `tag-limit`、历史 `works-split` 兼容字段；偏好走 `utils/storage.ts` |
 | `Sidebar.ts` (`useSidebarStore`) | 折叠状态（`sidebar-collapsed`）、宽度常量 72 / 250 |
 | `Theme.ts` (`useThemeStore`) | 主题模式 `theme-mode`、四色主题 `theme-id`、自定义四色 `theme-custom` / 命名自定义主题 `theme-custom-themes`；`applyTheme` 写 CSS 变量；SQLite `app_settings` 的 `ui.theme` 为权威存储、localStorage 做启动缓存；`themeSignature` 供图表/naive 响应换肤 |
-| `layoutStore.ts` | `ui.layout`：侧栏导航 / 作品 tab / 设置分组的顺序与隐藏，首页组件顺序、显隐与宽高（w 1~2 列、h 1~4 行），读写 SQLite `app_settings` |
 | `todoStore.ts` | TODO 列表/统计/筛选/创建/更新/删除/批量删除/拖拽排序（`sort_order`）、草稿由 TodoInput 自己读写 `todo-draft` |
 | `metaStore.ts` | 元数据抓取/搜索（流式多源）/入库/启动/启动配置/评分/游玩状态/图片替换/hero、封面、Steam 动态；状态唯一来源 |
 | `libraryStore.ts` | 游戏库列表 / 封面与 hero data URL 缓存 `coverFor` / `heroFor` / 刷新 / 删除 / 批量移除 / 封面回填 |
@@ -98,7 +97,7 @@
 | `WorkPlayStats.vue` | 游戏统计 tab（总览 4 格 + 时间运行分析 + 单日运行时长 split） |
 | `WorkEditorForm.vue`、`MetaTagEditor.vue` | 编辑 tab：元数据表单（打补丁保存）、标签编辑 |
 | `WorkVndbDetails.vue` | VNDB 发行版本 / 制作人员 / 关联作品 / 出场角色 |
-| `WorkSubnav.vue` | 吸顶 tab 条（作品信息/游戏统计/编辑/截图） |
+| `WorkSubnav.vue` | 吸顶 tab 条（作品信息/游戏统计/启动设置/编辑/截图） |
 | `WorkScreenshots.vue` | 截图 tab：缩略图网格 + 图片灯箱（FLIP 放大/左右切换/删除/Esc）+ 打开文件夹（`services/screenshotService.ts`） |
 | `WorkInfoSidebar.vue` | 左窄栏：作品信息 / 库与游玩 / 标签 / 同社团 / 制作信息 |
 | `WorkInfoPanel.vue` | 作品信息 tab 右主栏：简介评分 / 信息表 / 短评 / 出场角色 |
@@ -116,6 +115,9 @@
 
 ### `todo/`
 `TodoList`（列表容器/筛选/拖拽/批量）、`TodoInput`（标题+描述+草稿）、`TodoItem`（卡片）、`TodoStats`、`FilterBar`、`FilterChipGroup`（单选 chip 组，UnoCSS shortcut 提供 `.filter-label`）。
+
+### `home/`
+`HomeHeatmap`（首页左下应用启动时长热力图：最近一年每天 SilverRoom 自身运行时长，数据来自 `appRuntimeService.dayTotals`；按容器尺寸自动把周块分段铺满区域，砖块配色用 `--color-primary`）。
 
 ### `settings/`
 `SettingsPage`（页面外壳）、`SettingsSection` / `SettingsItem`、`ThemePalettePicker`（四色圆盘 + 自定义）、`ThemeModeSelector` / `ThemeToggle`、`CloseActionSelect` / `LanguageSelect`（占位）/ `TagLimitInput` / `CacheCleanup` / `VersionInfo`、`SourceSettingsPanel`（数据源开关/顺序 + Bangumi / Hikarinagi 用户级 OAuth 授权区：只显示授权状态+授权登录/重新授权/退出登录，不提供开发者配置（凭据/回调/scope））、`settingsCollapseSpacer.ts`。
@@ -142,7 +144,7 @@
 
 ## 布局与样式约定
 
-- 响应式用容器查询（`@container`，命名容器 `lib-body` / `workpage` / `stats-body` 等），不用 `@media`（DPR 1.25 + 侧栏折叠改宽度）。
+- 响应式用容器查询（`@container`，命名容器 `home-page` / `lib-body` / `workpage` / `stats-body` 等），不用 `@media`（DPR 1.25 + 侧栏折叠改宽度）。
 - 页面根常被 MainLayout 合并 `flex-1 min-w-0 ... p-6` 类；fullBleed 页（/works）`p-0`。
 - 跨组件共享样式放 `global.css`（`.multi-chip*`、`.work-pick-option*`、`.work-card`、`.source-select`、`.app-date-picker--capsule` 等）；其余放各自 scoped。
 - 点击反馈只用颜色/缩放(.97)/波纹，不改布局宽度；数字 tabular-nums；加载文字固定。

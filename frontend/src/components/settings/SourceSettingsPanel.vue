@@ -499,7 +499,7 @@ onUnmounted(() => {
 .source-docs {
   width: fit-content;
   font-size: 11px;
-  color: var(--color-brand);
+  color: var(--color-brand-text);
   text-decoration: underline;
   text-underline-offset: 2px;
 }

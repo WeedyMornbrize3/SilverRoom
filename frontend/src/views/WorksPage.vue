@@ -204,9 +204,7 @@ import { toastError, toastSuccess, toastWarning } from '../utils/toast'
 import { renderRichDropdownRow } from '../utils/dropdownMenu'
 import { useLibraryStore } from '../stores/libraryStore'
 import { useCollectionStore, collectionWorkKey } from '../stores/collectionStore'
-import { useLayoutStore } from '../stores/layoutStore'
 import { getWorkTabs } from '../extensions/registry'
-import type { WorkTabManifest } from '../extensions/types'
 import { useGameStatusPolling } from '../composables/useGameStatusPolling'
 import { useWorkPalette } from '../composables/useWorkPalette'
 import { useWorkHeroImage } from '../composables/useWorkHeroImage'
@@ -233,7 +231,6 @@ const router = useRouter()
 const meta = useMetaStore()
 const library = useLibraryStore()
 const collectionStore = useCollectionStore()
-const layoutStore = useLayoutStore()
 
 /** 收藏按钮：当前作品所在的收藏库 */
 const favoriteCollections = computed(() => {
@@ -267,23 +264,8 @@ function openFavoritePicker() {
  */
 const activeTab = ref<string>('info')
 
-/** 可见作品 tab：注册表顺序 + 布局偏好的显隐 */
-const visibleTabs = computed<WorkTabManifest[]>(() =>
-  layoutStore.workTabOrder
-    .map((id) => getWorkTabs().find((tab) => tab.id === id))
-    .filter(
-      (tab): tab is WorkTabManifest =>
-        Boolean(tab) && !layoutStore.isHidden('workTabs', tab!.id),
-    ),
-)
-
-// 当前 tab 被隐藏（或切换作品时）回落到第一个可见 tab
-watch(visibleTabs, (tabs) => {
-  if (!tabs.length) return
-  if (!tabs.some((tab) => tab.id === activeTab.value)) {
-    activeTab.value = tabs[0].id
-  }
-})
+/** 作品详情 tab：按注册表注册顺序给出 */
+const visibleTabs = getWorkTabs()
 
 /** 存档管理弹窗（顶部栏「打开存档」发现没有可用存档时打开） */
 const saveManagerOpen = ref(false)

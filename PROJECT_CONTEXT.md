@@ -12,8 +12,8 @@
 
 **SilverRoom**（原名 WeedyBox，远程仓库 `WeedyMornbrize3/WeedyBox`）：
 Wails v3 (Go) + Vue 3 + Pinia + UnoCSS + naive-ui + 本地 SQLite 的 Windows 桌面应用，
-功能域：`/` 首页（组件网格：最近游玩 / 日历时钟 / 应用启动时长热力图 / TODO）、`/library` 游戏库、`/works` 作品详情、`/stats` 数据分析、`/settings` 设置。
-TODO 不再有独立路由与侧栏入口，完整 TodoList 作为首页组件；页面路由由扩展点注册表（`frontend/src/extensions/`）生成。
+功能域：`/` 首页（固定两列：左上最近游玩 hero（不带封面）/ 左下应用启动时长热力图 / 右侧 TODO）、`/library` 游戏库、`/works` 作品详情、`/stats` 数据分析、`/settings` 设置。
+TODO 不再有独立路由与侧栏入口，完整 TodoList 固定在首页右侧；页面路由由扩展点注册表（`frontend/src/extensions/`）生成（首页组件不注册）。
 
 - Go 1.26+（`go.mod` 要求 1.26.0），Wails CLI `v3.1.0`
 - 前端 Vue 3.5 + Vue Router 4 + Pinia + UnoCSS 66 + naive-ui 2.45 + echarts 6 / vue-echarts 8 + vue-advanced-cropper 2.8
@@ -74,9 +74,9 @@ main.ts / App.vue / router/index.ts
 layouts/MainLayout.vue          壳层（TitleBar + Sidebar + router-view；fullBleed 页 p-0）
 views/                          页面只排布：
   HomePage / SettingPage / LibraryPage / WorksPage / StatsPage
-stores/                         Pinia 唯一状态层：App / Sidebar / Theme / layoutStore / autoHeightStore /
+stores/                         Pinia 唯一状态层：App / Sidebar / Theme / autoHeightStore /
                                 todoStore / metaStore / libraryStore / scanStore / statsStore / workPlayStatsStore
-extensions/                     扩展点注册表：types / registry / builtins（页面 / 首页组件 / 作品 tab / 设置分组）
+extensions/                     扩展点注册表：types / registry / builtins（页面 / 作品 tab / 设置分组；首页不注册组件）
 services/                       唯一 Wails 入口：<domain>Service.ts 声明（类型 + XxxApi 接口 + 再导出）
                                 + <domain>Service.impl.ts 实现（todo / meta / library / scan / game / stats / save /
                                 screenshot / settings / window / appRuntime）；sources.ts = LIBRARY_SOURCES + sourceMeta/sourceLabelOf
@@ -88,8 +88,7 @@ components/
   meta/                         元数据通用积木：MetaSection / MetaSubsection / MetaKeyValueList / MetaEmptyState / MetaPager /
                                 MetaRatingStars / MetaTags / MetaTagEditor / MetaTextBlock / MetaSearchBar / MetaCandidateList /
                                 MetaCover / MetaRawJson / MetaSampleChips / MetaCoversPath
-  home/                         HomeWidgetCard（卡片壳：拖拽手柄/菜单/缩放手柄）/ HomeClockCalendar / HomeHeatmap /
-                                HomeLibraryHeroWidget / HomeTodoWidget
+  home/                         HomeHeatmap（应用启动时长热力图；首页其余两块直接复用 LibraryHeroCarousel 与 TodoList）
   works/                        WorksPage 专用：WorkHero / WorkTopBar / WorkActions / WorkStatus / WorkPlayStats / WorkLaunchSettings / WorkEditorForm /
                                 WorkDetails / WorkOverview / WorkVndbDetails / WorkSteamStats / WorkDownloadButton / WorkSavedNotice /
                                 WorkCoverFigure / WorkImageConfirmModal / WorkImageCropModal / WorkSubnav / WorkInfoSidebar / WorkInfoPanel
@@ -99,7 +98,7 @@ components/
                                 DayDurationChart / HourDistributionChart / WeekdayDurationChart /
                                 TagSharePieChart / WorkSharePieChart / TagWordCloud / WorkRankList / StatsSplitBar
   todo/                         TodoList / TodoInput / TodoItem / TodoStats / FilterBar / FilterChipGroup
-  settings/                     SettingsPage(壳) / SettingsSection / SettingsItem / LayoutSettingsPanel / sections/（按分组拆出的组件）/ ThemePalettePicker / ThemeModeSelector /
+  settings/                     SettingsPage(壳) / SettingsSection / SettingsItem / sections/（按分组拆出的组件）/ ThemePalettePicker / ThemeModeSelector /
                                 ThemeToggle / CloseActionSelect / LanguageSelect(占位) / TagLimitInput / CacheCleanup / VersionInfo
 utils/                          storage（localStorage 封装）、ripple（全站按钮波纹）、scrollFade（v-scroll-fade）、
                                 dropdownMenu（richOption + 富行渲染）、toast、color、clipboard、metaFormat、
@@ -223,8 +222,8 @@ styles/                         global.css（全局规则/动画/naive 覆盖）
 
 ### 首页 / TODO
 
-- 首页 2 列组件网格（`grid-auto-rows: 156px`，宽窗两列、窄窗 `@container home-page (max-width: 720px)` 回落单列但保留尺寸设置）：默认最近游玩（`LibraryHeroCarousel` 不带封面）/ 日历与时间 / 应用启动时长热力图 / TODO；卡片左上手柄拖拽换位、右下角按网格吸附改宽（1/2 列）高（1–4 行），布局存 `app_settings` 的 `ui.layout`。
-- TODO 组件复用完整 `TodoList`（hide-header），/todo 路由与 `TodoPage.vue` 已删除；数据仍在 todoStore / todos 表。
+- 首页固定两列布局（`grid-template-columns: 3fr 2fr`，左列上下 1:1）：左上最近游玩 hero（`LibraryHeroCarousel` 不带封面、保留自身圆角边框）/ 左下应用启动时长热力图（按容器宽高自动把 53 周分成若干段周块，砖块取最接近方形的一种排布并铺满左下区域；砖块配色用 `--color-primary`）/ 右侧 TODO 跨两行；页面铺满内容区、页面本身不滚动，TODO 内部滚动；窄窗 `@container home-page (max-width: 720px)` 回落单列（hero → 热力图 → TODO）。已移除首页组件注册、添加 / 隐藏 / 拖拽 / 缩放 / 恢复默认、卡片外壳与「界面与导航」设置分组，`ui.layout` 不再读取（旧数据忽略，不迁移）。
+- TODO 复用完整 `TodoList`（自带页头），/todo 路由与 `TodoPage.vue` 已删除；数据仍在 todoStore / todos 表。
 - 应用启动时长：`AppRuntimeService`（`internal/service/appruntime`）在启动时开一条 `app_runtime_sessions`（unix 秒），每 30 秒心跳，关闭时结算；上次未结算记录用心跳时间收尾；`DayTotals(from,to)` 按本地日切分汇总。
 
 ---

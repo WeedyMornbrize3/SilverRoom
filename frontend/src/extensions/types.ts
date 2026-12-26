@@ -1,5 +1,5 @@
 // frontend/src/extensions/types.ts
-// 扩展点清单类型：页面、首页组件、作品详情 tab、设置分组的公共结构。
+// 扩展点清单类型：页面、作品详情 tab、设置分组的公共结构。
 
 import type { Component } from 'vue'
 
@@ -26,24 +26,6 @@ export interface PageManifest {
   order: number
   /** 是否铺满内容区（不套 MainLayout 的 p-6） */
   fullBleed?: boolean
-}
-
-/** 首页组件默认尺寸：w 列数（1 / 2），h 行数（按行高单位） */
-export interface WidgetSize {
-  w: 1 | 2
-  h: number
-}
-
-/** 首页组件卡片声明 */
-export interface HomeWidgetManifest {
-  id: string
-  title: string
-  icon: string
-  description?: string
-  component: Component
-  /** 默认占用的列数与行数 */
-  defaultSize: WidgetSize
-  order: number
 }
 
 /** 作品详情页 tab 声明 */

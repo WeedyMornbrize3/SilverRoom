@@ -21,6 +21,7 @@
         </button>
         <n-dropdown
           v-if="showBinding"
+          v-model:show="bindingOpen"
           trigger="click"
           placement="bottom-start"
           :options="bindingMenuOptions"
@@ -29,11 +30,17 @@
           <button
             type="button"
             class="lib-shelf-title-btn"
+            data-dropdown-trigger
             :aria-label="`切换陈列架绑定的收藏库（当前：${title}）`"
+            :aria-expanded="bindingOpen"
           >
             <span class="lib-shelf-title">{{ title }}</span>
             <span class="lib-shelf-count tabular-nums">({{ count }})</span>
-            <span class="i-lucide-chevron-down icon-xs text-tertiary" aria-hidden="true" />
+            <span
+              class="i-lucide-chevron-down icon-xs text-tertiary lib-shelf-title-arrow"
+              :class="{ 'lib-shelf-title-arrow--open': bindingOpen }"
+              aria-hidden="true"
+            />
           </button>
         </n-dropdown>
         <span v-else class="lib-shelf-title-btn lib-shelf-title-btn--static">
@@ -108,7 +115,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { NButton, NDropdown } from 'naive-ui'
 import { useLibraryStore } from '../../stores/libraryStore'
 import type { LibraryWork } from '../../services/libraryService'
@@ -175,6 +182,7 @@ const emit = defineEmits<{
 }>()
 
 const library = useLibraryStore()
+const bindingOpen = ref(false)
 
 const bindingMenuOptions = computed(() => {
   const items: Array<
@@ -279,6 +287,14 @@ function onBindingSelect(key: string | number) {
 }
 .lib-shelf-title-btn--static:hover {
   background: transparent;
+}
+
+/* 折角箭头：随下拉开合上下旋转（与 n-select 的箭头同一曲线） */
+.lib-shelf-title-arrow {
+  transition: transform var(--motion-base) var(--ease-enter);
+}
+.lib-shelf-title-arrow--open {
+  transform: rotate(180deg);
 }
 
 .lib-shelf-title {

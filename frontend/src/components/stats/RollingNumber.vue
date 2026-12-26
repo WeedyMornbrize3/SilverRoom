@@ -68,7 +68,7 @@ let animations: Animation[] = []
 let runToken = 0
 
 const ariaText = computed(() => `${targetValue.value}${props.suffix}`)
-const flashStyle = computed(() => (flashing.value ? { color: 'var(--color-brand)' } : undefined))
+const flashStyle = computed(() => (flashing.value ? { color: 'var(--color-brand-text)' } : undefined))
 
 function setStripEl(el: Element | ComponentPublicInstance | null, index: number) {
   if (el instanceof HTMLElement) strips.set(index, el)

@@ -1,20 +1,14 @@
 /* @unocss-include */
 // frontend/src/extensions/builtins.ts
-// 内置扩展注册：页面 / 首页组件 / 作品 tab / 设置分组全部在这里登记到注册表。
+// 内置扩展注册：页面 / 作品 tab / 设置分组全部在这里登记到注册表。
 
 import {
-  registerHomeWidget,
   registerPage,
   registerSettingsSection,
   registerWorkTab,
 } from './registry'
-import HomeLibraryHeroWidget from '../components/home/HomeLibraryHeroWidget.vue'
-import HomeClockCalendar from '../components/home/HomeClockCalendar.vue'
-import HomeHeatmap from '../components/home/HomeHeatmap.vue'
-import HomeTodoWidget from '../components/home/HomeTodoWidget.vue'
 import AppearanceSection from '../components/settings/sections/AppearanceSection.vue'
 import GeneralSection from '../components/settings/sections/GeneralSection.vue'
-import LayoutSection from '../components/settings/sections/LayoutSection.vue'
 import NetworkSection from '../components/settings/sections/NetworkSection.vue'
 import SourcesSection from '../components/settings/sections/SourcesSection.vue'
 import StorageSection from '../components/settings/sections/StorageSection.vue'
@@ -74,44 +68,6 @@ registerPage({
   order: 100,
 })
 
-// ===== 首页组件 =====
-registerHomeWidget({
-  id: 'library-hero',
-  title: '最近游玩',
-  icon: 'i-lucide-history',
-  description: '最近启动过的游戏 hero（不带封面）',
-  component: HomeLibraryHeroWidget,
-  defaultSize: { w: 1, h: 2 },
-  order: 10,
-})
-registerHomeWidget({
-  id: 'clock-calendar',
-  title: '日历与时间',
-  icon: 'i-lucide-clock',
-  description: '实时数字时钟与月份日历',
-  component: HomeClockCalendar,
-  defaultSize: { w: 1, h: 2 },
-  order: 20,
-})
-registerHomeWidget({
-  id: 'runtime-heatmap',
-  title: '应用启动时长',
-  icon: 'i-lucide-grid-3x3',
-  description: '最近一年每天 SilverRoom 自身运行时长',
-  component: HomeHeatmap,
-  defaultSize: { w: 1, h: 2 },
-  order: 30,
-})
-registerHomeWidget({
-  id: 'todo',
-  title: 'TODO',
-  icon: 'i-lucide-list-todo',
-  description: '待办输入、筛选与列表',
-  component: HomeTodoWidget,
-  defaultSize: { w: 1, h: 2 },
-  order: 40,
-})
-
 // ===== 作品详情 tab =====
 registerWorkTab({ id: 'info', label: '作品信息', order: 10 })
 registerWorkTab({ id: 'stats', label: '游戏统计', order: 20 })
@@ -135,37 +91,30 @@ registerSettingsSection({
   order: 20,
 })
 registerSettingsSection({
-  id: 'layout',
-  title: '界面与导航',
-  icon: 'i-lucide-layout-dashboard',
-  component: LayoutSection,
-  order: 30,
-})
-registerSettingsSection({
   id: 'network',
   title: '网络',
   icon: 'i-lucide-globe',
   component: NetworkSection,
-  order: 40,
+  order: 30,
 })
 registerSettingsSection({
   id: 'sources',
   title: '数据源',
   icon: 'i-lucide-database',
   component: SourcesSection,
-  order: 50,
+  order: 40,
 })
 registerSettingsSection({
   id: 'storage',
   title: '存储',
   icon: 'i-lucide-hard-drive',
   component: StorageSection,
-  order: 60,
+  order: 50,
 })
 registerSettingsSection({
   id: 'logs',
   title: '日志',
   icon: 'i-lucide-scroll-text',
   component: LogsSection,
-  order: 70,
+  order: 60,
 })

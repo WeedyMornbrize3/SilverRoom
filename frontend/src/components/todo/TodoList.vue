@@ -4,7 +4,7 @@
 <template>
   <div class="todo-container select-none h-full min-h-0 flex flex-col gap-3">
     <!-- 页头 -->
-    <header v-if="!hideHeader" class="flex items-center gap-2 flex-shrink-0">
+    <header class="flex items-center gap-2 flex-shrink-0">
       <span class="i-lucide-list-todo icon-lg text-brand" aria-hidden="true" />
       <h2 class="text-xl font-semibold text-primary m-0">TODO 列表</h2>
     </header>
@@ -183,13 +183,6 @@ import TodoStats from './TodoStats.vue'
 import FilterBar from './FilterBar.vue'
 
 const todoStore = useTodoStore()
-withDefaults(
-  defineProps<{
-    /** 首页组件卡片里使用时不重复渲染自己的页头（标题由卡片头提供） */
-    hideHeader?: boolean
-  }>(),
-  { hideHeader: false },
-)
 // 展开/收起过渡钩子（frontend/src/stores/autoHeightStore.ts）
 const collapse = useAutoHeightStore()
 

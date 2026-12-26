@@ -93,8 +93,7 @@ SQLite 走 **Wails 内置 `github.com/wailsapp/wails/v3/pkg/services/sqlite`**�
 
 | 位置 | 问题 |
 | --- | --- |
-| 收藏功能 | 后端 `LibraryService.GetFavorite` / `SetFavorite` 返回 `ErrNotImplemented`（暂未实现），前端仅占位按钮 |
+| 收藏功能 | 后端 `LibraryService.GetFavorite` / `SetFavorite` 返回 `ErrNotImplemented`（暂未实现），前端 service 已封装但暂无界面入口（收藏库 / 陈列架走 collection 相关接口） |
 | `frontend/src/components/settings/LanguageSelect.vue` | 仅占位，未接 i18n |
-| `frontend/src/views/HomePage.vue` | 仍是引导页（只引导去 /todo） |
 | `components/meta/` 部分积木 | `MetaRawJson` / `MetaSampleChips` / `MetaCoversPath` 当前无引用（保留待复用） |
 | `global.css` 启动底色 | `html, body, #app` 用 `--color-bg-primary` 兜底深色 `#101418`（与窗口 `BackgroundColour` 一致），主题变量写入后跟随当前主题主背景，不是缺陷 |

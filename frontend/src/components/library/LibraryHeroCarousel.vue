@@ -390,12 +390,10 @@ onMounted(async () => {
   isolation: isolate;
 }
 
-/* 首页组件卡片内：高度交给卡片，去掉外层边框圆角 */
+/* 首页固定布局：高度交给网格区域，保留 hero 自身的边框与圆角 */
 .lib-hero--fill {
   height: 100%;
-  min-height: 200px;
-  border: 0;
-  border-radius: 0;
+  min-height: 0;
 }
 
 .lib-hero--no-cover .lib-hero-body {

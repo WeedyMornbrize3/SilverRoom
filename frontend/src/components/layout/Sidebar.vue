@@ -63,16 +63,13 @@ import { computed, h } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { NCollapseTransition, NButton, NMenu, type MenuNodeProps, type MenuOption } from 'naive-ui'
 import { useSidebarStore } from '../../stores/Sidebar'
-import { useLayoutStore } from '../../stores/layoutStore'
-import { getPageById, getPages } from '../../extensions/registry'
+import { getPages } from '../../extensions/registry'
 import type { PageManifest } from '../../extensions/types'
 import SidebarBrand from './SidebarBrand.vue'
 
 const sidebarStore = useSidebarStore()
 const router = useRouter()
 const route = useRoute()
-
-const layoutStore = useLayoutStore()
 
 /** 图标尺寸：同时喂给 n-menu 的 icon-size / collapsed-icon-size（折叠态靠它居中） */
 const ICON_SIZE = 20
@@ -85,17 +82,9 @@ const MENU_COLLAPSED_WIDTH = 56
 /** 展开态项左内边距：8px 容器内边距 + 12px */
 const MENU_INDENT = 12
 
-/**
- * 可见页面（按布局表顺序）：侧栏菜单与文字映射都由页面注册表 + 布局偏好生成，
- * 隐藏的页面只在布局设置里出现。
- */
+/** 可见页面（按页面注册表顺序）：侧栏菜单与文字映射都由页面注册表生成。 */
 const visiblePages = computed<PageManifest[]>(() =>
-  layoutStore.navOrder
-    .map((id) => getPageById(id))
-    .filter(
-      (page): page is PageManifest =>
-        Boolean(page) && page!.nav !== 'hidden' && !layoutStore.isHidden('nav', page!.id),
-    ),
+  getPages().filter((page) => page.nav !== 'hidden'),
 )
 
 /** 上导航菜单项（主页面，按用户顺序） */

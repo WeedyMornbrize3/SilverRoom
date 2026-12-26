@@ -648,7 +648,7 @@ function formatPreviewValue(field: SupplementPreviewField): string {
 }
 
 .src-candidate:hover {
-  border-color: var(--color-brand);
+  border-color: var(--color-primary);
 }
 
 .src-candidate:disabled {
@@ -674,7 +674,7 @@ function formatPreviewValue(field: SupplementPreviewField): string {
 .src-cand-action {
   flex-shrink: 0;
   font-size: 11px;
-  color: var(--color-brand);
+  color: var(--color-brand-text);
 }
 
 /* ===== 候选详情预览弹窗 ===== */

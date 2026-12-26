@@ -127,7 +127,7 @@ function toggle() {
 }
 
 .settings-section-head:hover .text-primary {
-  color: var(--color-brand);
+  color: var(--color-brand-text);
 }
 
 .settings-section-chevron {

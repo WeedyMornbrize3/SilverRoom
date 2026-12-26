@@ -503,7 +503,7 @@ onUnmounted(() => {
 
 .shot-thumb:hover {
   transform: translateY(-2px);
-  border-color: var(--color-brand);
+  border-color: var(--color-primary);
   box-shadow: 0 8px 20px color-mix(in srgb, #000 18%, transparent);
 }
 

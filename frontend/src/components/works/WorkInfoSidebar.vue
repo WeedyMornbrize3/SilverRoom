@@ -265,7 +265,7 @@ const {
 }
 
 .work-info-attribution a {
-  color: var(--color-brand);
+  color: var(--color-brand-text);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
